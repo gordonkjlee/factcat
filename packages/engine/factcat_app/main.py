@@ -47,7 +47,7 @@ from .layout import (
     write_access_from_form,
 )
 from .extras import extra_commands, install_command, run_install
-from .config import config_path, load, mapping_ready, save, warehouse_kind
+from .config import config_path, load, mapping_ready, merged_with, save, warehouse_kind
 from .build import BUILD_ID, build_info
 from .filters import filter_ui
 from .sql_display import apply_sql_keyword_case, sql_chrome, sql_plain
@@ -511,7 +511,9 @@ def preferences(request: Request) -> HTMLResponse:
 @app.post("/api/save")
 async def api_save(request: Request) -> JSONResponse:
     form = await request.json()
-    refusal = await run_in_threadpool(_job_refusal, form)
+    # Judge the mapping that will be written: a field disabled mid-load is absent
+    # from the form but keeps its stored value, and the verdict is keyed on it.
+    refusal = await run_in_threadpool(_job_refusal, merged_with(form))
     if refusal:
         return JSONResponse({"ok": False, "error": refusal})
     save(form)
