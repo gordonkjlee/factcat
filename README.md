@@ -635,6 +635,14 @@ mutation guards: disable the `retained` predicate and February's period 1 report
 retention on a payment that failed**, which is what the naive "any event retains" model
 tells you.
 
+The default run leaves out the browser screenshots. To take them (the warehouse is mocked,
+PNGs land in `packages/engine/test-results/ui/`):
+
+```bash
+pip install playwright && python -m playwright install chromium
+cd packages/engine && python -m pytest -m ui tests/ui
+```
+
 Three rules the code is held to, so a contribution knows what a review will ask:
 
 - **One emitter per construct.** Portability comes from sqlglot. Per-dialect SQL text
