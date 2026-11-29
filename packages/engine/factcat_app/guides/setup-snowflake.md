@@ -38,7 +38,9 @@ and greyed until the previous step is set (same as BigQuery dataset → table).
 Each list loads as soon as the previous field is set the first time
 (database → schema → table → columns), then is cached. Returning to Setup
 does not re-query. **Refresh** on a field reloads that list.
-Do not type those names. Sign-in does not fill database, table, or grain;
+Do not type those names. Once a warehouse is picked, Setup opens a session on
+that role and warehouse and will not save a mapping whose role has no USAGE on it.
+Sign-in does not fill database, table, or grain;
 mapping persists as you pick fields. Events prompts until the mapping is ready.
 
 ## Table shape
