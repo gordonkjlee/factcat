@@ -317,7 +317,10 @@ class EventsSpec:
                     monthly figure as of some day is the caller's pick from
                     the daily series.
         report_from: SQL DATE expression; for ``active`` only the days on or
-                    after it are reported. Optional.
+                    after it are reported. Optional. It does not widen the
+                    scan: ``where`` must reach ``window_days - 1`` days before
+                    it, or the first reported days count only part of their
+                    window.
         report_until: SQL DATE expression; for ``active`` only the days
                     before it (exclusive) are reported. Optional. Without
                     it the series runs ``window_days - 1`` days past the last
