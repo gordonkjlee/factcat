@@ -343,12 +343,13 @@ _JOB_VERDICTS: dict[str, str] = {}
 @app.post("/api/job_access")
 async def api_job_access(request: Request) -> JSONResponse:
     form = await request.json()
+    mapping = merged_with(form)
     try:
-        payload = await run_in_threadpool(job_access_from_form, form)
+        payload = await run_in_threadpool(job_access_from_form, mapping)
     except (ValueError, AdapterError, LookupError, ImportError) as exc:
         return _catalog_error(exc, form)
     if payload.get("status") in ("ok", "denied"):
-        _JOB_VERDICTS[job_access_key(merged_with(form))] = payload["status"]
+        _JOB_VERDICTS[job_access_key(mapping)] = payload["status"]
     return JSONResponse({"ok": True, **payload})
 
 
