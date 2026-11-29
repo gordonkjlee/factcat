@@ -166,10 +166,10 @@
   </select>
 
   <div id="bq-conn">
-    <label for="project">GCP project that runs the query (billing) <span id="job-access-loading-bq" class="loading" hidden aria-label="Checking whether this login can run queries"></span></label>
+    <label for="project">GCP project that runs the query (billing) <span id="job-access-loading-bq" class="loading" role="img" hidden aria-label="Checking whether this login can run queries"></span></label>
     <input id="project" name="project" autocomplete="off" value="{{ config.project }}">
     <span class="hint">Pre-filled from ADC, <code>GOOGLE_CLOUD_PROJECT</code>, or <code>gcloud config get-value project</code> when we can read them. Dataset and table are not part of that.</span>
-    <div class="callout" id="job-access-hint-bq" role="status" hidden></div>
+    <div id="job-access-live-bq" role="status"><div class="callout" id="job-access-hint-bq" hidden></div></div>
     <label for="data_project">Project that holds the table (blank = same as billing)</label>
     <input id="data_project" name="data_project" autocomplete="off" value="{{ config.data_project }}">
     <input type="hidden" name="location" id="location" value="{{ config.location }}">
@@ -195,12 +195,12 @@
       <option value=""></option>
       {% if config.role %}<option value="{{ config.role }}" selected>{{ config.role }}</option>{% endif %}
     </select>
-    <label for="warehouse">Compute warehouse <span id="warehouse-loading" class="loading" hidden aria-label="Loading"></span> <span id="job-access-loading-sf" class="loading" hidden aria-label="Checking whether this role can run queries here"></span> <button type="button" class="linkish catalog-refresh" data-catalog="warehouse" hidden>Refresh</button></label>
+    <label for="warehouse">Compute warehouse <span id="warehouse-loading" class="loading" role="img" hidden aria-label="Loading warehouses"></span> <span id="job-access-loading-sf" class="loading" role="img" hidden aria-label="Checking whether this role can run queries here"></span> <button type="button" class="linkish catalog-refresh" data-catalog="warehouse" hidden>Refresh</button></label>
     <select id="warehouse" name="warehouse" disabled>
       <option value=""></option>
       {% if config.warehouse %}<option value="{{ config.warehouse }}" selected>{{ config.warehouse }}</option>{% endif %}
     </select>
-    <div class="callout" id="job-access-hint-sf" role="status" hidden></div>
+    <div id="job-access-live-sf" role="status"><div class="callout" id="job-access-hint-sf" hidden></div></div>
   </div>
   <input type="hidden" name="table" id="table" value="{{ config.table }}">
 
@@ -481,6 +481,7 @@ function setLoading(sel, on) {
     return;
   }
   hint.hidden = !on;
+  if (sel.id === "warehouse") syncJobAccessRing();
 }
 function hideSelect(sel) {
   setLoading(sel, false);
@@ -1445,14 +1446,20 @@ async function requestWriteAccess() {
 // and a verdict for another value does not count. The pickers need only browse rights.
 let jobAccessGen = 0;
 let jobAccessTimer = 0;
-let jobAccess = {key: "", state: "idle"};  // idle | pending | ok | denied | error
+// pending covers the debounce too (the gate blocks); sent means the probe is in flight.
+let jobAccess = {key: "", state: "idle", sent: false};  // idle | pending | ok | denied | error
 let jobAccessShown = null;  // the verdict the callout paints, for repaints
 function setJobAccess(next) {
   jobAccess = next;
-  const busy = next.state === "pending";
+  syncJobAccessRing();
+}
+// One ring per label: the warehouse list's ring wins while both run on that label.
+function syncJobAccessRing() {
+  const running = jobAccess.state === "pending" && !!jobAccess.sent;
+  const listing = !document.getElementById("warehouse-loading").hidden;
   ["job-access-loading-bq", "job-access-loading-sf"].forEach((id) => {
     const el = document.getElementById(id);
-    if (el) el.hidden = !busy || id !== jobAccessSpinnerId();
+    if (el) el.hidden = !running || id !== jobAccessSpinnerId() || (id === "job-access-loading-sf" && listing);
   });
 }
 function jobAccessSpinnerId() {
@@ -1518,7 +1525,7 @@ async function requestJobAccess() {
     return;
   }
   const key = jobAccessKey();
-  setJobAccess({key, state: "pending"});
+  setJobAccess({key, state: "pending", sent: true});
   paintJobAccess(null);
   let data;
   try {
@@ -1545,7 +1552,7 @@ function scheduleJobAccess() {
   // A verdict about another billing project, or role and warehouse, is no
   // longer true of the form: take it down now, not when the probe answers.
   if (key !== jobAccess.key) paintJobAccess(null);
-  setJobAccess({key, state: "pending"});
+  setJobAccess({key, state: "pending", sent: false});
   jobAccessTimer = setTimeout(requestJobAccess, 500);
 }
 function jobAccessGate() {

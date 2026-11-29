@@ -310,6 +310,26 @@ def test_setup_page_carries_the_callouts_and_the_gate():
     assert "/api/job_access" in text
 
 
+def test_job_access_verdicts_land_inside_a_live_region_that_is_always_there():
+    """A status region shown in the same tick its text is set is often not announced.
+    Mutation: put ``role="status"`` back on the hidden callout and this goes red."""
+    text = TestClient(app).get("/setup").text
+    for kind in ("bq", "sf"):
+        assert f'<div id="job-access-live-{kind}" role="status"><div class="callout" id="job-access-hint-{kind}" hidden></div></div>' in text
+    assert 'class="callout" id="job-access-hint-bq" role="status"' not in text
+
+
+def test_job_access_rings_are_named_and_turn_on_only_when_the_probe_is_sent():
+    """The ring is the check running, not the debounce before it; on the warehouse label
+    only one ring turns at a time. The browser harness proves the behaviour; these pin the shape."""
+    text = TestClient(app).get("/setup").text
+    for ring in ("job-access-loading-bq", "job-access-loading-sf", "warehouse-loading"):
+        assert f'<span id="{ring}" class="loading" role="img" hidden aria-label=' in text
+    assert 'const running = jobAccess.state === "pending" && !!jobAccess.sent;' in text
+    assert 'setJobAccess({key, state: "pending", sent: false});\n  jobAccessTimer' in text
+    assert '(id === "job-access-loading-sf" && listing)' in text
+
+
 # --- layout probe billing split ---------------------------------------------
 
 
