@@ -303,12 +303,19 @@ def test_snowflake_denial_blocks_a_save_whose_role_and_warehouse_were_disabled(m
     full = {"kind": "snowflake", "account": "xy", "user": "U", "role": "R", "warehouse": "WH"}
     monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "ok"})
     assert client.post("/api/save", json=full).json()["ok"] is True
-    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "denied", "role": "R", "warehouse": "WH"})
+    asked: list[tuple] = []
+
+    def denied(form):
+        asked.append((form.get("role"), form.get("warehouse")))
+        return {"status": "denied", "role": "R", "warehouse": "WH"}
+
+    monkeypatch.setattr(main_mod, "job_access_from_form", denied)
     client.post("/api/job_access", json=full)
     partial = {k: v for k, v in full.items() if k not in ("role", "warehouse")}
     partial["database"] = "DB"
     res = client.post("/api/save", json=partial).json()
     assert res["ok"] is False and "R has no USAGE on WH" in res["error"]
+    assert asked == [("R", "WH"), ("R", "WH")]  # the save's re-check asks about the stored target
     assert json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8")).get("database") != "DB"
 
 
