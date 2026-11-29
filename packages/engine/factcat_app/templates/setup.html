@@ -441,6 +441,12 @@ const catalogLists = (saved.catalog_lists && typeof saved.catalog_lists === "obj
   ? Object.assign({}, saved.catalog_lists)
   : {};
 let catalogArmed = false;
+// Job-access state sits with the catalogue state: setLoading reads it for the warehouse ring.
+let jobAccessGen = 0;
+let jobAccessTimer = 0;
+// pending covers the debounce too (the gate blocks); sent means the probe is in flight.
+let jobAccess = {key: "", state: "idle", sent: false};  // idle | pending | ok | denied | error
+let jobAccessShown = null;  // the verdict the callout paints, for repaints
 let suppressChange = false;
 
 function setError(text) {
@@ -1444,11 +1450,6 @@ async function requestWriteAccess() {
 }
 // Autosave waits on the job-access verdict for the current value; a denial blocks it,
 // and a verdict for another value does not count. The pickers need only browse rights.
-let jobAccessGen = 0;
-let jobAccessTimer = 0;
-// pending covers the debounce too (the gate blocks); sent means the probe is in flight.
-let jobAccess = {key: "", state: "idle", sent: false};  // idle | pending | ok | denied | error
-let jobAccessShown = null;  // the verdict the callout paints, for repaints
 function setJobAccess(next) {
   jobAccess = next;
   syncJobAccessRing();
