@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from .sql_display import SQL_MARK, sql_chrome, sql_plain
