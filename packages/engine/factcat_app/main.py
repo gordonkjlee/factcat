@@ -348,7 +348,7 @@ async def api_job_access(request: Request) -> JSONResponse:
     except (ValueError, AdapterError, LookupError, ImportError) as exc:
         return _catalog_error(exc, form)
     if payload.get("status") in ("ok", "denied"):
-        _JOB_VERDICTS[job_access_key(form)] = payload["status"]
+        _JOB_VERDICTS[job_access_key(merged_with(form))] = payload["status"]
     return JSONResponse({"ok": True, **payload})
 
 
@@ -358,11 +358,14 @@ def _job_refusal(form: dict[str, Any]) -> str:
     Only a verdict of ``denied`` blocks, and only after asking again, so a
     grant made in the console clears it without a restart.
     """
-    key = job_access_key(form)
+    # Judge what save will write: a field disabled mid-load is absent from the
+    # form but keeps its stored value, and the probe's verdict is keyed the same way.
+    mapping = merged_with(form)
+    key = job_access_key(mapping)
     if _JOB_VERDICTS.get(key) != "denied":
         return ""
     try:
-        payload = job_access_from_form(form)
+        payload = job_access_from_form(mapping)
     except (ValueError, AdapterError, LookupError, ImportError):
         return ""
     if payload.get("status") in ("ok", "denied"):
@@ -511,9 +514,7 @@ def preferences(request: Request) -> HTMLResponse:
 @app.post("/api/save")
 async def api_save(request: Request) -> JSONResponse:
     form = await request.json()
-    # Judge the mapping that will be written: a field disabled mid-load is absent
-    # from the form but keeps its stored value, and the verdict is keyed on it.
-    refusal = await run_in_threadpool(_job_refusal, merged_with(form))
+    refusal = await run_in_threadpool(_job_refusal, form)
     if refusal:
         return JSONResponse({"ok": False, "error": refusal})
     save(form)
