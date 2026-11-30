@@ -995,34 +995,16 @@ function shiftIso(iso, days) {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
-function weekStartIso(iso) {
-  const d = new Date(iso + "T00:00:00Z");
-  const sunday = (document.getElementById("week_start").value || "monday") === "sunday";
-  const back = sunday ? d.getUTCDay() : (d.getUTCDay() + 6) % 7;
-  return shiftIso(iso, -back);
-}
-// The range's first and last day, as the server bounds it (day grain).
-function rangeDays(r) {
-  const today = todayIso();
-  if (r.range_mode === "custom") return [r.start_date, r.end_date];
-  if (r.range_mode === "last") return [shiftIso(today, -(Number(r.range_n) || 30)), today];
-  const unit = r.range_unit || "day";
-  let start = today;
-  if (unit === "week") start = weekStartIso(today);
-  else if (unit === "month") start = today.slice(0, 8) + "01";
-  if (r.range_mode === "this") return [start, today];
-  if (unit === "day") return [shiftIso(today, -1), shiftIso(today, -1)];
-  const prevEnd = shiftIso(start, -1);
-  return [unit === "week" ? weekStartIso(prevEnd) : prevEnd.slice(0, 8) + "01", prevEnd];
-}
 function dayLabel(iso) {
   const d = new Date(iso + "T00:00:00Z");
   const opts = {day: "numeric", month: "short", timeZone: "UTC"};
   if (iso.slice(0, 4) !== todayIso().slice(0, 4)) opts.year = "numeric";
   return d.toLocaleDateString("en-GB", opts);
 }
-function captionFor(body) {
-  const [from, to] = rangeDays(body.funnel_range);
+// The range's days come from the server, which bounds the query with them.
+function captionFor(body, data) {
+  const from = data.range_first;
+  const to = data.range_last || todayIso();
   const when = from === to ? "on " + dayLabel(from) : "between " + dayLabel(from) + " and " + dayLabel(to);
   const head = ENTITIES + " that did step 1 " + when + "; ";
   if (body.funnel_no_limit) {
@@ -1107,7 +1089,7 @@ form.addEventListener("submit", async (e) => {
     lastRun = body;
     renderTable(rows);
     const caption = document.getElementById("funnel-caption");
-    caption.textContent = captionFor(body);
+    caption.textContent = captionFor(body, data);
     caption.hidden = false;
     if (!rows.length || !rows[0].entities) {
       if (chart) {

@@ -74,6 +74,7 @@ from .query import (
     events_sql_from_form,
     fill_cyclic_buckets,
     form_kind,
+    funnel_range_days,
     funnel_rows,
     funnel_sql_from_form,
     infer_epoch_from_form,
@@ -994,9 +995,10 @@ async def api_funnel_sql(request: Request) -> JSONResponse:
     try:
         form = await run_in_threadpool(ensure_epoch, form)
         sql = funnel_sql_from_form(form)
+        days = funnel_range_days(form)
     except ValueError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
-    return JSONResponse({"ok": True, "sql": _sql_for_pane(sql, form)})
+    return JSONResponse({"ok": True, "sql": _sql_for_pane(sql, form), **days})
 
 
 @app.post("/api/funnel/estimate")
@@ -1033,6 +1035,7 @@ async def api_funnel_run(request: Request) -> JSONResponse:
         form = await run_in_threadpool(ensure_epoch, form)
         conn = connection_from_form(form)
         sql = funnel_sql_from_form(form)
+        days = funnel_range_days(form)
         save({key: form[key] for key in FUNNEL_KEYS if key in form})
         warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
         result = await run_in_threadpool(warehouse.run, sql)
@@ -1048,6 +1051,7 @@ async def api_funnel_run(request: Request) -> JSONResponse:
             "rows": funnel_rows(list(result.rows)),
             "truncated": len(result.rows) >= limit,
             "limit": limit,
+            **days,
         }
     )
 
