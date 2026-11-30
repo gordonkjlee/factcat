@@ -59,5 +59,5 @@ testpaths = ["tests"]
 addopts = "-q -m 'not live and not ui' --strict-markers"
 markers = [
   "live: touches a real warehouse; run by hand with -m live before a release PR merges",
-  "ui: Playwright screenshots of the main flow (-m ui); the ui-ux-review gate reads the PNGs",
+  "ui: Playwright browser tests (-m ui): main-flow screenshots the ui-ux-review gate reads, and Setup's job-access gate",
 ]

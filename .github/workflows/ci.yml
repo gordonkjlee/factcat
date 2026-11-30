@@ -83,8 +83,9 @@ jobs:
           print("wheel ok", whls[0])
           PY
 
-  # Screenshots of the main flow with the warehouse mocked: fails on a page
-  # script error or horizontal overflow, and uploads the PNGs for review.
+  # Browser tests with the warehouse mocked: main-flow screenshots (fails on a
+  # page script error or horizontal overflow, uploads the PNGs for review) and
+  # Setup's job-access gate holding back autosave.
   ui-screenshots:
     runs-on: ubuntu-latest
     steps:
