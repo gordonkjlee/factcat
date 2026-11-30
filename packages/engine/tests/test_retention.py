@@ -1,4 +1,4 @@
-"""Ground truth for the elapsed-day retention clock.
+"""Ground truth for cohort entry, the elapsed-day clock and On / On or after.
 
 Every expected value below was counted by hand from the fixture rows, which
 are built from the cases the definition has to get right, not from the SQL.
@@ -13,6 +13,51 @@ import pytest
 
 from factcat import RetentionSpec, retention_sql
 
+# entity_id, event_name, occurred_at. Seven-day periods, entry at a signup.
+EVENTS = [
+    # P skips period 2: returns on day 8 (period 1) and day 23 (period 3).
+    ("P", "signup", "2026-03-02 10:00:00"),
+    ("P", "session", "2026-03-10 10:00:00"),
+    ("P", "session", "2026-03-25 10:00:00"),
+    # Q returns two hours after entry: period 0.
+    ("Q", "signup", "2026-03-05 10:00:00"),
+    ("Q", "session", "2026-03-05 12:00:00"),
+    # R was active before it signed up; that row precedes its entry.
+    ("R", "session", "2026-02-20 10:00:00"),
+    ("R", "signup", "2026-03-09 10:00:00"),
+    ("R", "session", "2026-03-17 10:00:00"),  # day 8: period 1
+    # S first signed up in February and signed up again in March.
+    ("S", "signup", "2026-02-25 10:00:00"),
+    ("S", "signup", "2026-03-10 10:00:00"),
+    ("S", "session", "2026-03-12 10:00:00"),  # day 15 from 25 Feb: period 2
+]
+
+SIGNUP = "event_name = 'signup'"
+MARCH = "cohort_ts >= TIMESTAMP '2026-03-01' AND cohort_ts < TIMESTAMP '2026-04-01'"
+
+
+@pytest.fixture()
+def con() -> duckdb.DuckDBPyConnection:
+    c = duckdb.connect()
+    c.execute("CREATE TABLE ev (entity_id VARCHAR, event_name VARCHAR, occurred_at TIMESTAMP)")
+    c.executemany("INSERT INTO ev VALUES (?, ?, ?)", EVENTS)
+    return c
+
+
+def _spec(**overrides) -> RetentionSpec:
+    base = dict(
+        table="ev",
+        entity="entity_id",
+        entity_time="occurred_at",
+        event_time="occurred_at",
+        period_days=7,
+        n_periods=3,
+        retained="event_name = 'session'",
+    )
+    base.update(overrides)
+    return RetentionSpec(**base)
+
+
 def _grid(con, spec: RetentionSpec) -> dict[str, tuple[int, list[float]]]:
     """cohort month -> (cohort size, retention % by period)."""
     out: dict[str, tuple[int, list[float]]] = {}
@@ -22,6 +67,71 @@ def _grid(con, spec: RetentionSpec) -> dict[str, tuple[int, list[float]]]:
         assert int(period) == len(pcts)
         pcts.append(float(pct))
     return out
+
+
+def test_entry_where_picks_entries_but_not_returns(con):
+    # Feb: S (25 Feb); its 12 Mar session is day 15, period 2.
+    # Mar: P, Q, R. P0 Q; P1 P and R (day 8 each); P2 nobody; P3 P (day 23).
+    # R's 20 Feb session is before its entry and never counts.
+    assert _grid(con, _spec(entry_where=SIGNUP)) == {
+        "2026-02": (1, [0.0, 0.0, 100.0, 0.0]),
+        "2026-03": (3, [33.33, 66.67, 0.0, 33.33]),
+    }
+
+
+def test_without_entry_where_the_first_row_ever_is_the_entry(con):
+    # R enters on its 20 Feb session (period 0, retained) and returns on day 25
+    # (period 3); S enters on 25 Feb. March keeps P and Q.
+    assert _grid(con, _spec()) == {
+        "2026-02": (2, [50.0, 0.0, 50.0, 50.0]),
+        "2026-03": (2, [50.0, 50.0, 0.0, 50.0]),
+    }
+
+
+def test_cohort_where_reports_by_first_entry_ever(con):
+    """S's first signup is in February, so its March signup does not put it in
+    the March cohort. First entry inside the range would make March four
+    entities, with S retained in period 0."""
+    assert _grid(con, _spec(entry_where=SIGNUP, cohort_where=MARCH)) == {
+        "2026-03": (3, [33.33, 66.67, 0.0, 33.33]),
+    }
+
+
+def test_where_still_narrows_entries_and_returns(con):
+    # P's 25 Mar session is filtered out with the rest of the source.
+    spec = _spec(entry_where=SIGNUP, cohort_where=MARCH,
+                 where="occurred_at < TIMESTAMP '2026-03-20'")
+    assert _grid(con, spec) == {"2026-03": (3, [33.33, 66.67, 0.0, 0.0])}
+
+
+def test_on_counts_only_the_period_returned_in(con):
+    # P skipped period 2 and is not counted there.
+    spec = _spec(entry_where=SIGNUP, cohort_where=MARCH, on_or_after=False)
+    assert _grid(con, spec)["2026-03"][1][2] == 0.0
+
+
+def test_on_or_after_counts_every_period_up_to_the_latest_return(con):
+    # P (latest period 3) counts in 0-3, Q (0) in 0, R (1) in 0-1.
+    spec = _spec(entry_where=SIGNUP, cohort_where=MARCH, on_or_after=True)
+    assert _grid(con, spec) == {"2026-03": (3, [100.0, 66.67, 33.33, 33.33])}
+
+
+def test_on_or_after_sees_returns_past_the_last_period_shown(con):
+    # Periods 0-2 only: P's period-3 return still counts it in all three.
+    spec = _spec(entry_where=SIGNUP, cohort_where=MARCH, on_or_after=True, n_periods=2)
+    assert _grid(con, spec) == {"2026-03": (3, [100.0, 66.67, 33.33])}
+
+
+def test_cohort_first_and_last_entry_are_appended(con):
+    cur = con.execute(retention_sql(_spec(entry_where=SIGNUP, cohort_where=MARCH)))
+    assert [d[0] for d in cur.description] == [
+        "cohort", "period_index", "cohort_size", "retained_entities", "retention_pct",
+        "cohort_first_at", "cohort_last_at",
+    ]
+    # March entries: P on 2 Mar, Q on 5 Mar, R on 9 Mar; every period row says so.
+    assert {(r[5], r[6]) for r in cur.fetchall()} == {
+        (datetime(2026, 3, 2, 10), datetime(2026, 3, 9, 10)),
+    }
 
 
 # entity_id, event_name, occurred_at. Counted against the elapsed clock.
@@ -115,3 +225,31 @@ def test_a_date_entry_with_a_timestamp_return_counts_from_midnight():
                          retained="paid_at >= TIMESTAMP '2026-03-02'")
     got = [float(pct) for _, _, _, _, pct, *_ in con.execute(retention_sql(spec)).fetchall()]
     assert got == [0.0, 100.0, 0.0]
+
+
+def test_a_row_with_no_entity_or_no_entry_time_never_enters():
+    """A NULL entity would join a cohort it can never be retained in, and a
+    NULL entry time would make a cohort of its own."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE n (entity_id VARCHAR, event_name VARCHAR, occurred_at TIMESTAMP)")
+    con.executemany("INSERT INTO n VALUES (?, ?, ?)", [
+        ("A", "start", "2026-03-01 09:00:00"), ("A", "ret", "2026-03-02 10:00:00"),
+        (None, "start", "2026-03-01 08:00:00"), (None, "ret", "2026-03-02 09:00:00"),
+        ("B", "start", None),
+    ])
+    spec = RetentionSpec(table="n", entity="entity_id", entity_time="occurred_at",
+                         event_time="occurred_at", period_days=1, n_periods=1,
+                         retained="event_name = 'ret'")
+    rows = con.execute(retention_sql(spec)).fetchall()
+    # One cohort (March), one entity, retained in period 1; its first entry is
+    # A's, not the NULL entity's earlier one.
+    assert [(str(c)[:7], int(p), int(size), float(pct), first) for c, p, size, _, pct, first, _ in rows] == [
+        ("2026-03", 0, 1, 0.0, datetime(2026, 3, 1, 9)),
+        ("2026-03", 1, 1, 100.0, datetime(2026, 3, 1, 9)),
+    ]
+
+
+@pytest.mark.parametrize("field", ["entry_where", "cohort_where"])
+def test_a_blank_condition_is_refused(field):
+    with pytest.raises(ValueError, match=field):
+        _spec(**{field: "  "})

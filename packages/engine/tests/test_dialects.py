@@ -47,6 +47,13 @@ RETENTION = RetentionSpec(
     retained="status = 'collected' AND within_period_offset <= 5",
 )
 
+RETENTION_ENTRY = dataclasses.replace(
+    RETENTION,
+    entry_where="status = 'collected'",
+    cohort_where="cohort_ts >= DATE '2026-01-01'",
+    on_or_after=True,
+)
+
 FUNNEL = FunnelSpec(
     table="events",
     entity="entity_id",
@@ -443,6 +450,16 @@ def test_retention_emits_without_warnings(dialect, sqlglot_warnings):
     )
     assert GRID_RELATION in sql, "the period grid CTE was not attached"
     assert "GENERATE_SERIES" not in sql.upper() or dialect in ("duckdb", "postgres")
+
+
+@pytest.mark.parametrize("dialect", SUPPORTED)
+def test_retention_entry_and_on_or_after_emit_without_warnings(dialect, sqlglot_warnings):
+    sql = retention_sql(RETENTION_ENTRY, dialect=dialect)
+    assert sqlglot_warnings.messages == [], (
+        f"sqlglot warned while emitting for {dialect}: {sqlglot_warnings.messages}"
+    )
+    assert "factcat_elapsed_operand" not in sql.lower(), "an elapsed operand was not spliced"
+    assert "fc_last_period" in sql
 
 
 def test_bigquery_elapsed_days_take_timestamp_operands():

@@ -41,7 +41,8 @@ print(retention_sql(spec, dialect="snowflake"))
 
 `retained` is arbitrary SQL over any column in your table, plus the derived columns
 `offset_days`, `period_index` and `within_period_offset`. Periods are elapsed 24-hour days
-from each entity's entry.
+from each entity's first entry ever; `entry_where` picks the start event, `cohort_where`
+the cohorts reported, and `on_or_after=True` counts a later return in every earlier period.
 
 **Status.** Factcat is 0.x. The SQL-generation API — `RetentionSpec`, `FunnelSpec`,
 `EventsSpec` and the `*_sql` functions — is the surface that stays stable. A minor

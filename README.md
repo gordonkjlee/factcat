@@ -85,6 +85,13 @@ window is `within_period_offset <= 5`. That is the whole idea.
 
 Periods are elapsed time from each entity's own entry: `offset_days` counts whole 24-hour
 spans, so 23:59 to 00:01 is still day 0 and a daylight-saving change does not move a row.
+Each entity enters once, at its first `entity_time` ever. `entry_where` says which rows may
+be an entry (a start event) without narrowing returns; `cohort_where` picks which cohorts
+are reported by `cohort_ts` (a date range), so an entity whose first entry was before the
+range stays out instead of entering again. `on_or_after=True` counts an entity in every
+period up to its latest return. Each row also carries `cohort_first_at` and
+`cohort_last_at`, the first and last entry in the cohort, so you can tell which periods
+every member has finished.
 
 Funnels work the same way - ordered steps as arbitrary predicates, at whatever grain you
 choose, with the completion window measured from the first step in elapsed days (24-hour

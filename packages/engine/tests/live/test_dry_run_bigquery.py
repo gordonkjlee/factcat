@@ -316,7 +316,8 @@ def test_funnel_dry_run(kind, within_days, time_of, live, sqlglot_warnings):
 
 @pytest.mark.parametrize("kind", list(ADAPTERS))
 @pytest.mark.parametrize("time_of", ["instant", "date", "date_entry"])
-def test_retention_dry_run(kind, time_of, live, sqlglot_warnings):
+@pytest.mark.parametrize("entry", [False, True])
+def test_retention_dry_run(kind, entry, time_of, live, sqlglot_warnings):
     """The elapsed clock differences two instants that may be DATEs, or a DATE
     entry and an instant return; only the warehouse can say both types fit."""
     _ready(kind, live)
@@ -330,6 +331,9 @@ def test_retention_dry_run(kind, time_of, live, sqlglot_warnings):
     elif time_of == "date_entry":
         entity_time = f"DATE({event_time})"
     probe = f"{event_column} = '{PROBE_EVENT}'" if event_column else "TRUE"
+    extra: dict[str, Any] = {}
+    if entry:
+        extra = dict(entry_where=probe, cohort_where="cohort_ts IS NOT NULL", on_or_after=True)
     spec = RetentionSpec(
         table=qualified_table(form),
         entity=form["entity"],
@@ -338,6 +342,7 @@ def test_retention_dry_run(kind, time_of, live, sqlglot_warnings):
         period_days=7,
         n_periods=8,
         retained=f"{probe} AND within_period_offset <= 5",
+        **extra,
     )
     _dry(live, retention_sql(spec, dialect=live.adapter.dialect), sqlglot_warnings)
 
