@@ -223,9 +223,13 @@ class FunnelSpec:
         event_time:    expression giving the instant of an observation.
         steps:         ordered SQL boolean expressions, one per step. At least two.
         step_labels:   optional display labels, defaulting to ``step_0``, ``step_1``...
-        within_days:   optional completion window, measured from the first step. None
-                       means unbounded.
-        where:         optional filter applied to the source relation.
+        within_days:   optional completion window in elapsed days (24-hour spans),
+                       measured from the first step's event. None means unbounded.
+        where:         optional filter applied to the source relation, so to every step.
+        entry_where:   optional SQL boolean applied to step 1 only: it picks who enters
+                       (a date range, typically) while later steps may land after it,
+                       bounded by ``within_days``. Each entity enters once, at its
+                       earliest step-1 event that passes it.
     """
 
     table: str
@@ -235,6 +239,7 @@ class FunnelSpec:
     step_labels: tuple[str, ...] | None = None
     within_days: int | None = None
     where: str | None = None
+    entry_where: str | None = None
 
     def __post_init__(self) -> None:
         if len(self.steps) < 2:

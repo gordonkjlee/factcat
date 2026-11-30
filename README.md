@@ -84,7 +84,10 @@ columns: `offset_days`, `period_index`, and `within_period_offset`. A five-day d
 window is `within_period_offset <= 5`. That is the whole idea.
 
 Funnels work the same way - ordered steps as arbitrary predicates, at whatever grain you
-choose, with the completion window measured from the first step:
+choose, with the completion window measured from the first step in elapsed days (24-hour
+spans). Each later step is the earliest matching event at or after the previous one.
+`entry_where` limits step 1 only, so a date range there picks who enters and later steps
+may land after it, up to the window; `where` filters every step:
 
 ```python
 from factcat import FunnelSpec, funnel_sql
@@ -96,6 +99,7 @@ spec = FunnelSpec(
     steps=("event = 'trial_start'", "event = 'invited_teammate'", "event = 'paid'"),
     step_labels=("trial", "invited a teammate", "converted"),
     within_days=30,
+    entry_where="occurred_at >= TIMESTAMP '2026-11-01' AND occurred_at < TIMESTAMP '2026-12-01'",
 )
 ```
 
