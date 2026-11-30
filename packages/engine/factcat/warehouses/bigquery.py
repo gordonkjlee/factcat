@@ -575,6 +575,8 @@ def test_project_iam(
     wanted = permissions or [JOBS_CREATE]
     try:
         client = _make_client(project, credentials)
+        # The client keeps its authorised session private; if a release drops it,
+        # this raises and the caller falls back to a dry run.
         http = getattr(client, "_http", None)
         if http is None:
             raise AdapterError("could not check project permissions")
