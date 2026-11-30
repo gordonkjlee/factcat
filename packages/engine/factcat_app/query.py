@@ -541,15 +541,15 @@ def _normalize_range(
     return mode, unit, 1
 
 
-def _window_recipes(
+def _window_bounds(
     form: dict[str, Any],
 ) -> tuple[tuple[str, Any], tuple[str, Any] | None]:
-    """Boundary recipes for the chart window: (start, end-exclusive).
+    """The chart window as abstract boundaries: (start, end-exclusive).
 
-    Each recipe is ``("date", date_sql)``, ``("hours_ago", n)``, or
+    Each is ``("period", (unit, shift))`` - the start of today's ``unit``
+    shifted ``shift`` units - ``("day", date)``, ``("hours_ago", n)`` or
     ``("hour_start", None)``; the end is ``None`` when the window runs to
-    now. One definition — the window WHERE clauses and the breakdown
-    anchor expressions both render from these, so they cannot drift.
+    now. The SQL recipes and the calendar dates both evaluate these.
     """
     mode, unit, n = _normalize_range(form)
     if mode == "custom":
@@ -559,9 +559,9 @@ def _window_recipes(
             end_n = _rel_n(form, "rel_end_n", 0)
             if start_n < end_n:
                 raise ValueError("relative from must be at least as far back as to")
-            start = ("date", _ps("current_date", unit, form, -start_n))
+            start = ("period", (unit, -start_n))
             if end_n > 0:
-                return start, ("date", _ps("current_date", unit, form, -(end_n - 1)))
+                return start, ("period", (unit, -(end_n - 1)))
             return start, None
         start_d = date.fromisoformat(
             _iso_date(str(form.get("start_date") or ""), "start_date")
@@ -572,31 +572,100 @@ def _window_recipes(
         if start_d > end_d:
             raise ValueError("start_date must be on or before end_date")
         week_start = _week_start(form)
-        start_d = _grain_start(start_d, unit, week_start)
-        end_exclusive = _grain_next(end_d, unit, week_start)
         return (
-            ("date", "DATE " + _sql_string(start_d.isoformat())),
-            ("date", "DATE " + _sql_string(end_exclusive.isoformat())),
+            ("day", _grain_start(start_d, unit, week_start)),
+            ("day", _grain_next(end_d, unit, week_start)),
         )
     if mode == "this":
-        return ("date", _ps("current_date", unit, form, 0)), None
+        return ("period", (unit, 0)), None
     if mode == "previous":
-        return (
-            ("date", _ps("current_date", unit, form, -1)),
-            ("date", _ps("current_date", unit, form, 0)),
-        )
+        return ("period", (unit, -1)), ("period", (unit, 0))
     if unit == "hour":
         end = ("hour_start", None) if _exclude_current(form, unit) else None
         return ("hours_ago", n), end
     if unit == "day":
-        end = ("date", _today_sql(form)) if _exclude_current(form, unit) else None
-        return ("date", _ps("current_date", "day", form, -n)), end
+        end = ("period", ("day", 0)) if _exclude_current(form, unit) else None
+        return ("period", ("day", -n)), end
     if _exclude_current(form, unit):
-        return (
-            ("date", _ps("current_date", unit, form, -n)),
-            ("date", _ps("current_date", unit, form, 0)),
-        )
-    return ("date", _ps("current_date", unit, form, -(n - 1))), None
+        return ("period", (unit, -n)), ("period", (unit, 0))
+    return ("period", (unit, -(n - 1))), None
+
+
+def _bound_recipe(bound: tuple[str, Any], form: dict[str, Any]) -> tuple[str, Any]:
+    kind, payload = bound
+    if kind == "period":
+        unit, shift = payload
+        return ("date", _ps("current_date", unit, form, shift))
+    if kind == "day":
+        return ("date", "DATE " + _sql_string(payload.isoformat()))
+    return bound
+
+
+def _window_recipes(
+    form: dict[str, Any],
+) -> tuple[tuple[str, Any], tuple[str, Any] | None]:
+    """``_window_bounds`` as SQL recipes: (start, end-exclusive).
+
+    Each recipe is ``("date", date_sql)``, ``("hours_ago", n)``, or
+    ``("hour_start", None)``; the end is ``None`` when the window runs to
+    now. The window WHERE clauses and the breakdown anchor expressions both
+    render from these, so they cannot drift.
+    """
+    start, end = _window_bounds(form)
+    return _bound_recipe(start, form), (
+        None if end is None else _bound_recipe(end, form)
+    )
+
+
+def _period_start_shifted(d: date, unit: str, week_start: str, shift: int) -> date:
+    """``factcat_period_start_shifted`` on a calendar date."""
+    if unit == "day":
+        return d + timedelta(days=shift)
+    if unit == "week":
+        return _grain_start(d, "week", week_start) + timedelta(days=7 * shift)
+    size = {"month": 1, "quarter": 3, "year": 12}[unit]
+    months = d.year * 12 + d.month - 1
+    months = months - months % size + shift * size
+    return date(months // 12, months % 12 + 1, 1)
+
+
+def window_days(
+    form: dict[str, Any], now: datetime | None = None
+) -> tuple[date, date | None]:
+    """The window's first and last day in the reporting time zone, inclusive.
+
+    The last day is ``None`` when the window runs to now. ``now`` defaults
+    to the reporting zone's clock.
+    """
+    if now is None:
+        now = _now_in_zone(form)
+    today = now.date()
+    week_start = _week_start(form)
+    hour_start = now.replace(minute=0, second=0, microsecond=0)
+
+    def instant(bound: tuple[str, Any]) -> datetime | date:
+        kind, payload = bound
+        if kind == "period":
+            unit, shift = payload
+            return _period_start_shifted(today, unit, week_start, shift)
+        if kind == "day":
+            return payload
+        if kind == "hours_ago":
+            # Through UTC, so an hour across a clock change is an elapsed hour.
+            back = now.astimezone(timezone.utc) - timedelta(hours=payload)
+            return back.astimezone(now.tzinfo)
+        return hour_start
+
+    start, end = _window_bounds(form)
+    first = instant(start)
+    if isinstance(first, datetime):
+        first = first.date()
+    if end is None:
+        return first, None
+    stop = instant(end)
+    if isinstance(stop, datetime):
+        return first, (stop - timedelta(microseconds=1)).date()
+    return first, stop - timedelta(days=1)
 
 
 def _window_rhs(recipe: tuple[str, Any], form: dict[str, Any]) -> str:
@@ -2358,6 +2427,18 @@ def _funnel_range_form(form: dict[str, Any]) -> dict[str, Any]:
     scope.setdefault("range_mode", "last")
     scope["grain"] = "day"
     return scope
+
+
+def funnel_range_days(
+    form: dict[str, Any], now: datetime | None = None
+) -> dict[str, str | None]:
+    """The Funnel range's first and last day as ISO dates for the caption;
+    ``range_last`` is None when the range runs to now."""
+    first, last = window_days(_funnel_range_form(form), now)
+    return {
+        "range_first": first.isoformat(),
+        "range_last": None if last is None else last.isoformat(),
+    }
 
 
 def funnel_window_days(form: dict[str, Any]) -> int | None:

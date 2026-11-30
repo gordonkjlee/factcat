@@ -2749,7 +2749,7 @@ def test_setup_and_events_carry_the_managed_chrome(monkeypatch, tmp_path):
     assert "renderManaged();" in load_js.split("managedSetLoading(true);")[1]
     assert "if (managedListLoading) return;" in setup.split("function renderManaged")[1]
     assert 'managedSetStatus((err && err.message) || "The action did not run.", true, false)' in setup
-    assert "appendMarked(box, text" in events.split("function setRunNote")[1][:260]
+    assert "appendMarked(box, text" in events.split("function setRunNote")[1][:500]
     assert events.split("function setRunningCopy")[1][:700].count("appendMarked(copy") == 2
 
 
@@ -3232,6 +3232,80 @@ def test_the_cap_override_is_offered_while_an_estimate_is_in_flight(monkeypatch,
     assert "if (gen === estimateGen) setEstimatePending(false);" in events
     cancel = events.split("function cancelEstimate")[1][:260]
     assert "setEstimatePending(false)" in cancel
+
+
+_RUN_NOTE_HARNESS = r"""
+const box = {kids: [], appendChild(n) { this.kids.push(n); },
+  set textContent(v) { this.kids = v ? [{textContent: v}] : []; },
+  get textContent() { return this.kids.map((k) => k.textContent).join(""); }};
+const note = {hidden: true, firstElementChild: box, cls: new Set(),
+  classList: {toggle(c, on) { on ? note.cls.add(c) : note.cls.delete(c); }}};
+const document = {
+  getElementById: (id) => (id === "run-note" ? note : null),
+  createElement: () => ({textContent: ""}),
+  createTextNode: (t) => ({textContent: t}),
+};
+const shown = () => (note.hidden ? "" : box.textContent);
+const seen = [];
+"""
+
+
+def test_a_run_note_outranks_a_late_estimate_for_the_same_query(monkeypatch, tmp_path):
+    """The run note is the only place a user is told their index was rebuilt,
+    and an estimate for the query just run used to replace it with a cost
+    line. The run's note holds until the query changes; an estimate for a new
+    query may replace it. Executes the page's own setRunNote under node.
+    Mutation: drop the estimate-key check in setRunNote, or stop the run
+    response passing its key."""
+    import shutil
+    import subprocess
+
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
+    events = TestClient(app).get("/events").text
+    start = events.index("function appendMarked(")
+    owner = events[start:events.index("function runningPrefix(")]
+    assert "function setRunNote(" in owner
+
+    # The two writers name the fingerprint they answer for.
+    assert '!!grainSnapNote, {estimate: key});' in events
+    # A late estimate for the run's own query must not reset the build labels the run made stale.
+    assert "if (key !== runNoteKey) managedBuildLabels = " in events
+    assert "const ran = {run: estimateKey(body)};" in events
+    assert events.count(", ran);") == 3
+    assert events.count("setRunNote(") == 6  # the definition, the grain snap, estimate, three run branches
+
+    script = _RUN_NOTE_HARNESS + owner + r"""
+setRunNote("Builds `x` first", false, {estimate: "K"}); seen.push(shown());
+setRunNote("Indexed `x` - later runs ~1 GB", false, {run: "K"}); seen.push(shown());
+setRunNote("Builds `x` first", false, {estimate: "K"}); seen.push(shown());
+setRunNote("", false, {estimate: "K"}); seen.push(shown());
+setRunNote("Other cost", false, {estimate: "K2"}); seen.push(shown());
+setRunNote("Back again", false, {estimate: "K"}); seen.push(shown());
+setRunNote("", false, {run: "K"}); seen.push(shown());
+setRunNote("Builds `x` first", false, {estimate: "K"}); seen.push(shown());
+setRunNote("Time grain moved", true); seen.push(shown());
+setRunNote("Grain cost", true, {estimate: "K"}); seen.push(shown());
+console.log(JSON.stringify(seen));
+"""
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == [
+        "Builds x first",
+        "Indexed x - later runs ~1 GB",
+        "Indexed x - later runs ~1 GB",  # same query: the run's note stands
+        "Indexed x - later runs ~1 GB",  # nor may it be blanked
+        "Other cost",  # the query changed: the hold lifts
+        "Back again",
+        "",  # a run with nothing to say still holds the slot for its query
+        "",
+        "Time grain moved",  # a form-side note releases the hold
+        "Grain cost",
+    ]
 
 
 def test_the_calendar_settings_live_on_preferences_and_reach_the_query(monkeypatch, tmp_path):

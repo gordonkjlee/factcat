@@ -681,7 +681,7 @@ Three rules the code is held to, so a contribution knows what a review will ask:
 
 Bugs and requests go to [Issues](https://github.com/gordonkjlee/factcat/issues); the plan lives in
 [ROADMAP.md](ROADMAP.md). [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, the review rules and
-the weekly cycle, and the [code of conduct](CODE_OF_CONDUCT.md) applies. A report that says which
+how the project is maintained, and the [code of conduct](CODE_OF_CONDUCT.md) applies. A report that says which
 warehouse, which version (`pip show factcat`), and what the chart or Setup page said is enough.
 
 ## Licence

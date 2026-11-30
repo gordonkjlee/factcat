@@ -7,6 +7,8 @@ warehouse adapters are mocked, as everywhere in this suite.
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import duckdb
@@ -18,6 +20,7 @@ from factcat_app.config import DEFAULTS, FUNNEL_KEYS
 from factcat_app.main import app
 from factcat_app.query import (
     WAREHOUSE_KINDS,
+    funnel_range_days,
     funnel_rows,
     funnel_spec_from_form,
     funnel_sql_from_form,
@@ -601,3 +604,71 @@ def test_a_lower_case_entity_plural_still_starts_the_heading_and_caption_capital
     html = TestClient(app).get("/funnel").text
     assert ">Accounts</th>" in html
     assert 'const ENTITIES = "Accounts";' in html
+
+
+# --- range days for the caption ----------------------------------------------
+
+_CLOCK = datetime(2026, 11, 18, 10, 30, tzinfo=timezone.utc)  # a Wednesday
+
+
+@pytest.mark.parametrize(
+    ("funnel_range", "first", "last"),
+    [
+        ({"range_mode": "last", "range_n": 30, "range_unit": "day", "include_current": True},
+         "2026-10-19", None),
+        ({"range_mode": "last", "range_n": 7, "range_unit": "day", "include_current": False},
+         "2026-11-11", "2026-11-17"),
+        # A funnel has no buckets: a hand-edited week or month Last-N is
+        # bounded as the day default, so the caption must say those days.
+        ({"range_mode": "last", "range_n": 2, "range_unit": "week"}, "2026-10-19", None),
+        ({"range_mode": "this", "range_unit": "month"}, "2026-11-01", None),
+        ({"range_mode": "previous", "range_unit": "week"}, "2026-11-09", "2026-11-15"),
+        ({"range_mode": "custom", "custom_kind": "relative", "rel_start_n": 10,
+          "rel_end_n": 3}, "2026-11-08", "2026-11-15"),
+        ({"range_mode": "custom", "custom_kind": "absolute",
+          "start_date": "2026-11-01", "end_date": "2026-11-30"}, "2026-11-01", "2026-11-30"),
+    ],
+)
+def test_range_days_are_the_days_the_entry_bound_admits(funnel_range, first, last):
+    assert funnel_range_days(_form(funnel_range=funnel_range), _CLOCK) == {
+        "range_first": first,
+        "range_last": last,
+    }
+
+
+def test_range_days_honour_sunday_weeks():
+    form = _form(week_start="sunday", funnel_range={"range_mode": "previous", "range_unit": "week"})
+    assert funnel_range_days(form, _CLOCK) == {
+        "range_first": "2026-11-08",
+        "range_last": "2026-11-14",
+    }
+
+
+_WEEK = {"range_mode": "this", "range_unit": "week"}
+
+
+def test_sql_endpoint_returns_the_range_days(monkeypatch):
+    monkeypatch.setattr("factcat_app.query._now_in_zone", lambda form: _CLOCK)
+    body = TestClient(app).post("/api/funnel/sql", json=_form(funnel_range=_WEEK)).json()
+    assert body["range_first"] == "2026-11-16"
+    assert body["range_last"] is None
+
+
+def test_run_returns_the_range_days(monkeypatch):
+    monkeypatch.setattr("factcat_app.query._now_in_zone", lambda form: _CLOCK)
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(rows=[])
+    monkeypatch.setattr("factcat_app.main.connect", lambda *a, **kw: warehouse)
+    prev = {"range_mode": "previous", "range_unit": "month"}
+    body = TestClient(app).post("/api/funnel/run", json=_form(funnel_range=prev)).json()
+    assert body["ok"] is True
+    assert (body["range_first"], body["range_last"]) == ("2026-10-01", "2026-10-31")
+
+
+def test_caption_takes_its_days_from_the_server():
+    """A second derivation of the range in the page drifts from the query."""
+    from factcat_app.main import APP_DIR
+
+    text = (Path(APP_DIR) / "templates" / "funnel.html").read_text(encoding="utf-8")
+    assert "rangeDays" not in text
+    assert "data.range_first" in text and "data.range_last" in text

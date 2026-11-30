@@ -3,7 +3,7 @@
 Factcat is product analytics on the event model already in a data warehouse: it generates SQL,
 runs it in the caller's warehouse, never ingests, and the three things every other tool
 hard-codes — the entity, the period, and what "retained" means — are caller-supplied SQL. This
-file is the public plan; releases are weekly, and each version's notes are on the
+file is the public plan; releases go out when ready, and each version's notes are on the
 [Releases](https://github.com/gordonkjlee/factcat/releases) page. Bugs and requests go to
 [Issues](https://github.com/gordonkjlee/factcat/issues).
 
