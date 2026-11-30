@@ -524,12 +524,20 @@ function readRange() {
 function noLimit() {
   return noLimitEl.getAttribute("aria-pressed") === "true";
 }
+// No limit shows a dash in the days field; the days it held come back when it is turned off.
+let keptDays = windowEl.value || "7";
 function syncWindow() {
+  if (noLimit()) {
+    if (windowEl.value) keptDays = windowEl.value;
+    windowEl.value = "";
+  } else if (!windowEl.value) {
+    windowEl.value = keptDays;
+  }
   windowEl.disabled = noLimit();
   windowEl.placeholder = noLimit() ? "–" : "";
 }
 function windowDays() {
-  const n = Number(windowEl.value);
+  const n = Number(noLimit() ? keptDays : windowEl.value);
   return Number.isInteger(n) && n >= 1 && n <= 365 ? n : null;
 }
 
