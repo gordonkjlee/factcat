@@ -3273,6 +3273,8 @@ def test_a_run_note_outranks_a_late_estimate_for_the_same_query(monkeypatch, tmp
 
     # The two writers name the fingerprint they answer for.
     assert '!!grainSnapNote, {estimate: key});' in events
+    # A late estimate for the run's own query must not reset the build labels the run made stale.
+    assert "if (key !== runNoteKey) managedBuildLabels = " in events
     assert "const ran = {run: estimateKey(body)};" in events
     assert events.count(", ran);") == 3
     assert events.count("setRunNote(") == 6  # the definition, the grain snap, estimate, three run branches
