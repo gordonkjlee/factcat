@@ -1,0 +1,185 @@
+"""Setup's job-access gate in a real browser: a denial for the current key blocks autosave.
+
+The probe and the save are intercepted, so no warehouse is asked and the
+mapping file is never written; what is asserted is whether the page sends the
+save at all.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.ui
+sync_api = pytest.importorskip("playwright.sync_api")
+
+# Longer than the probe debounce plus the save debounce, so a save the gate
+# let through has been sent by the time we look.
+SETTLE_MS = 1500
+
+
+def _write_mapping(mapping: dict) -> None:
+    # The autouse fixture points FACTCAT_CONFIG at this test's tmp_path.
+    Path(os.environ["FACTCAT_CONFIG"]).write_text(json.dumps(mapping), encoding="utf-8")
+
+
+class SetupPage:
+    def __init__(self, page, verdict):
+        self.page = page
+        self.verdict = verdict
+        self.probes: list[dict] = []
+        self.saves: list[dict] = []
+        self.errors: list[str] = []
+        page.on("pageerror", lambda e: self.errors.append(str(e)))
+        page.route("**/api/job_access", self._job_access)
+        page.route("**/api/save", self._save)
+        for endpoint, key, items in (("roles", "roles", ["ANALYST", "LOADER"]),
+                                     ("warehouses", "warehouses", ["WH", "WH2"])):
+            page.route(f"**/api/{endpoint}", self._list(key, items))
+
+    def _job_access(self, route):
+        body = json.loads(route.request.post_data or "{}")
+        self.probes.append(body)
+        answer = self.verdict(body)
+        if answer is None:
+            route.abort()
+        else:
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
+
+    def _save(self, route):
+        body = json.loads(route.request.post_data or "{}")
+        # The catalogue cache posts {catalog_lists} on its own; only the form save counts.
+        if "kind" in body:
+            self.saves.append(body)
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True}))
+
+    @staticmethod
+    def _list(key, items):
+        def handler(route):
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({"ok": True, key: items}))
+        return handler
+
+    def edit_row_limit(self, value: str) -> None:
+        # Not a field the probe reads: the gate alone decides whether this saves.
+        self.page.fill("#query_row_limit", value)
+
+    def settle(self, probes: int) -> None:
+        # Route handlers run while Playwright waits, so poll with waits, not sleeps.
+        waited = 0
+        while len(self.probes) < probes and waited < 10_000:
+            self.page.wait_for_timeout(100)
+            waited += 100
+        assert len(self.probes) >= probes, f"expected {probes} job-access probes, saw {len(self.probes)}"
+        self.page.wait_for_timeout(SETTLE_MS)
+
+
+@pytest.fixture()
+def browser():
+    with sync_api.sync_playwright() as p:
+        b = p.chromium.launch()
+        yield b
+        b.close()
+
+
+def _open(browser, base_url, mapping, verdict) -> SetupPage:
+    _write_mapping(mapping)
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    setup = SetupPage(page, verdict)
+    page.goto(base_url + "/setup")
+    page.wait_for_load_state("load")
+    page.wait_for_timeout(300)
+    return setup
+
+
+BQ = {"kind": "bigquery", "project": "proj-a"}
+SF = {
+    "kind": "snowflake",
+    "account": "xy12345",
+    "user": "ANALYST_USER",
+    "snowflake_auth": "key_pair",
+    "private_key_path": "rsa_key.p8",
+    "role": "ANALYST",
+    "warehouse": "WH",
+}
+
+
+def _bq_by_project(table):
+    return lambda body: {"ok": True, "status": table[body.get("project")], "project": body.get("project")}
+
+
+def test_bigquery_denial_blocks_autosave(browser, base_url):
+    s = _open(browser, base_url, BQ, _bq_by_project({"proj-a": "denied"}))
+    s.edit_row_limit("5000")
+    s.settle(probes=1)
+    assert s.probes[0]["project"] == "proj-a"
+    assert s.saves == [], "a denied billing project must not autosave"
+    callout = s.page.locator("#job-access-hint-bq")
+    assert callout.is_visible()
+    assert "Cannot run queries in proj-a" in callout.inner_text()
+    assert s.errors == []
+
+
+def test_new_billing_project_clears_the_denial_once_its_verdict_is_ok(browser, base_url):
+    s = _open(browser, base_url, BQ, _bq_by_project({"proj-a": "denied", "proj-b": "ok"}))
+    s.edit_row_limit("5000")
+    s.settle(probes=1)
+    assert s.saves == []
+    s.page.fill("#project", "proj-b")
+    s.settle(probes=2)
+    assert s.probes[-1]["project"] == "proj-b"
+    assert s.saves, "the new key's ok verdict must let the save through"
+    assert s.saves[-1]["project"] == "proj-b"
+    assert s.page.locator("#job-access-hint-bq").is_hidden()
+    assert s.errors == []
+
+
+def test_an_ok_verdict_for_another_key_does_not_count(browser, base_url):
+    s = _open(browser, base_url, BQ, _bq_by_project({"proj-a": "ok", "proj-b": "denied"}))
+    s.edit_row_limit("5000")
+    s.settle(probes=1)
+    assert s.saves, "proj-a may run jobs, so the edit saves"
+    saved = len(s.saves)
+    # Changed with no input event, as a catalogue fill or prefill does: the
+    # stored verdict is about proj-a and must not wave proj-b's save through.
+    s.page.evaluate("document.getElementById('project').value = 'proj-b'")
+    s.edit_row_limit("6000")
+    s.settle(probes=2)
+    assert s.probes[-1]["project"] == "proj-b"
+    assert len(s.saves) == saved, "a save went out on proj-a's verdict for proj-b"
+    assert s.errors == []
+
+
+def test_snowflake_denial_on_role_and_warehouse_blocks_autosave(browser, base_url):
+    def verdict(body):
+        return {"ok": True, "status": "denied", "role": body.get("role"), "warehouse": body.get("warehouse")}
+
+    s = _open(browser, base_url, SF, verdict)
+    s.edit_row_limit("5000")
+    s.settle(probes=1)
+    probe = s.probes[0]
+    assert (probe["kind"], probe["role"], probe["warehouse"]) == ("snowflake", "ANALYST", "WH")
+    assert s.saves == [], "a role with no USAGE on the warehouse must not autosave"
+    callout = s.page.locator("#job-access-hint-sf")
+    assert callout.is_visible()
+    assert "ANALYST has no USAGE on WH" in callout.inner_text()
+    assert s.errors == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [{"ok": False, "error": "token expired"}, {"ok": True, "status": "error", "error": "token expired"}, None],
+    ids=["route-error", "probe-error", "no-answer"],
+)
+def test_a_check_that_could_not_run_says_so_and_saves(browser, base_url, answer):
+    s = _open(browser, base_url, BQ, lambda body: answer)
+    s.edit_row_limit("5000")
+    s.settle(probes=1)
+    assert s.saves, "only a definite denial blocks; a failed check must save"
+    callout = s.page.locator("#job-access-hint-bq")
+    assert callout.is_visible()
+    assert "Could not check whether this login can run queries" in callout.inner_text()
+    assert s.errors == []
