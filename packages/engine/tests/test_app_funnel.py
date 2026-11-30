@@ -144,6 +144,19 @@ def test_range_comes_from_funnel_range_not_the_events_range_keys():
     assert "2026-11-01" in spec.entry_where
 
 
+def test_an_events_range_key_does_not_leak_into_the_funnel_range():
+    """Mutation: keep the form's Events range keys under ``funnel_range`` -> red."""
+    spec = funnel_spec_from_form(
+        _form(
+            funnel_range={"range_mode": "last", "range_n": 7, "range_unit": "day"},
+            include_current=False,
+            exclude_current=True,
+        )
+    )
+    # Last 7 days runs to now unless the Funnel's own range says otherwise.
+    assert " < " not in spec.entry_where
+
+
 def test_missing_range_defaults_to_the_last_30_days():
     spec = funnel_spec_from_form(_form(funnel_range={}))
     assert "INTERVAL 30 DAY" in funnel_sql_from_form(_form(funnel_range={}))
