@@ -14,7 +14,7 @@ pytestmark = pytest.mark.ui
 sync_api = pytest.importorskip("playwright.sync_api")
 
 OUT = Path("test-results/ui")
-SCREENS = {"setup": "/setup", "events": "/events", "funnel": "/funnel"}
+SCREENS = {"setup": "/setup", "events": "/events", "funnel": "/funnel", "retention": "/retention"}
 WIDTHS = (390, 1440)
 
 

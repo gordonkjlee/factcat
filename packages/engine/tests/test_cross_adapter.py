@@ -7,6 +7,7 @@ clients only — no live warehouse in CI.
 
 from __future__ import annotations
 
+import re
 
 import pytest
 
@@ -30,6 +31,7 @@ from factcat_app.query import (
     event_values_sql,
     events_sql_from_form,
     funnel_sql_from_form,
+    retention_sql_from_form,
 )
 
 
@@ -382,6 +384,158 @@ def test_funnel_run_executes_on_every_kind(kind, monkeypatch, tmp_path):
     assert seen["kind"] == kind
     assert ("maximum_bytes_billed" in seen) == (CAP_SCAN_CAP in capabilities(kind))
     assert body["rows"][1]["pct_of_previous"] == 25.0
+
+
+def _other_table(kind: str, **extra):
+    """Another table on the Retention screen: its own table, entity, times."""
+    table = "BILLING.MARTS.PAYMENTS" if kind == "snowflake" else "billing.payments"
+    src = {
+        "mode": "table",
+        "table": table,
+        "entity": "subscription_id",
+        "event_time": "paid_at",
+        "entry_time": "sub_start",
+        "event_time_tz": "instant",
+        "columns": [
+            {"name": "paid_at", "type": "TIMESTAMP"},
+            {"name": "sub_start", "type": "DATE"},
+        ],
+        **extra,
+    }
+    return {
+        "retention_source": src,
+        "retention_start": {"mode": "any"},
+        "retention_return": {"mode": "sql", "sql": "status = 'collected' AND within_period_offset <= 5"},
+        "retention_period_days": 35,
+    }
+
+
+RETENTION_VARIANTS = {
+    "events_and_chips": {
+        "retention_start": {
+            "mode": "event",
+            "event": "signup",
+            "filters": [{"column": "country", "type": "STRING", "op": "is_any_of", "value": "DE, FR"}],
+        },
+    },
+    "any_event": {"retention_start": {"mode": "any"}, "retention_return": {"mode": "any"}},
+    "sql_cards": {
+        "retention_start": {"mode": "sql", "sql": "plan = 'pro'"},
+        "retention_return": {"mode": "sql", "sql": "amount > 0 AND within_period_offset <= 5"},
+    },
+    "entry_column": {"retention_start": {"mode": "event", "event": "signup", "entry_time": "signed_up_at"}},
+    "on_or_after": {"retention_on_or_after": True},
+    "custom_period_monthly": {"retention_period_days": 35, "retention_cohort_bucket": "month"},
+    "daily": {"retention_period_days": 1, "retention_n_periods": 60, "retention_cohort_bucket": "day"},
+    "custom_range": {
+        "retention_range": {
+            "range_mode": "custom",
+            "custom_kind": "absolute",
+            "start_date": "2026-06-01",
+            "end_date": "2026-11-30",
+        },
+    },
+    "previous_month": {"retention_range": {"range_mode": "previous", "range_unit": "month"}},
+    "zoned_datetime": {"event_time_tz": "Europe/Berlin"},
+    "epoch_seconds": {"event_time_epoch": "seconds"},
+    "epoch_millis": {"event_time_epoch": "milliseconds"},
+    "another_table": "other",
+    "another_table_named_zone": "other_zone",
+    "another_table_epoch": "other_epoch",
+}
+
+
+def _retention_variant(kind: str, variant: str) -> dict:
+    spec = RETENTION_VARIANTS[variant]
+    if spec == "other":
+        return _other_table(kind)
+    if spec == "other_zone":
+        return _other_table(kind, event_time_tz="America/New_York", entry_time="")
+    if spec == "other_epoch":
+        return _other_table(
+            kind,
+            event_time="paid_ts",
+            entry_time="",
+            event_time_tz="utc",
+            event_time_epoch="milliseconds",
+            columns=[{"name": "paid_ts", "type": "INT64" if kind == "bigquery" else "NUMBER"}],
+        )
+    return spec
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("variant", sorted(RETENTION_VARIANTS))
+def test_retention_sql_from_form_compiles(kind, variant, sqlglot_warnings):
+    """The Retention screen's SQL per shipped adapter: cards, period, grouping,
+    the range on cohort_ts, another table, a named zone and an epoch, with no
+    app placeholder left for the warehouse to choke on."""
+    retention = {
+        "retention_start": {"mode": "event", "event": "signup"},
+        "retention_return": {"mode": "event", "event": "session"},
+        "retention_period_days": 7,
+        "retention_n_periods": 8,
+        **_retention_variant(kind, variant),
+    }
+    sql = retention_sql_from_form(_form(kind, project="p", location="EU", **retention))
+    # The period grid is a relation named factcat_period_grid; a placeholder is a call.
+    assert not re.search(r"(?i)factcat_\w+\s*\(", sql), sql
+    assert "retained_periods" in sql and "cohort_ts" in sql
+    assert "-- safety cap, not meant to be hit" in sql
+    assert sqlglot_warnings.messages == [], (
+        f"sqlglot warned for {kind}: {sqlglot_warnings.messages}"
+    )
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_retention_estimate_gated_on_dry_run_capability(kind, monkeypatch):
+    """Retention's estimate follows the capability, as Events' and Funnel's do."""
+    def _boom(*a, **kw):
+        raise AssertionError(f"{kind} must not connect to estimate")
+
+    if CAP_DRY_RUN in capabilities(kind):
+        return
+    monkeypatch.setattr("factcat_app.main.connect", _boom)
+    res = TestClient(main_app).post(
+        "/api/retention/estimate",
+        json=_form(kind, project="p", location="EU", retention_return={"mode": "any"}),
+    )
+    assert res.json()["supported"] is False
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("source", ["setup", "other"])
+def test_retention_run_executes_on_every_kind(kind, source, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import MagicMock
+
+    from factcat.warehouses import QueryResult
+
+    first = datetime.now(timezone.utc) - timedelta(days=100)
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(
+        rows=[
+            {"cohort": first.date(), "period_index": n, "cohort_size": 4, "retained_entities": k,
+             "retention_pct": 25.0 * k, "cohort_first_at": first, "cohort_last_at": first}
+            for n, k in enumerate((4, 2))
+        ]
+    )
+    seen = {}
+
+    def fake_connect(k, **kw):
+        seen["kind"] = k
+        seen.update(kw)
+        return warehouse
+
+    monkeypatch.setattr("factcat_app.main.connect", fake_connect)
+    extra = _other_table(kind) if source == "other" else {"retention_return": {"mode": "any"}}
+    body = TestClient(main_app).post(
+        "/api/retention/run",
+        json=_form(kind, project="p", location="EU", retention_n_periods=1, **extra),
+    ).json()
+    assert body["ok"] is True, body
+    assert seen["kind"] == kind
+    assert ("maximum_bytes_billed" in seen) == (CAP_SCAN_CAP in capabilities(kind))
+    assert [a["retention_pct"] for a in body["average"]] == [100.0, 50.0]
 
 
 @pytest.mark.parametrize("kind", list(ADAPTERS))

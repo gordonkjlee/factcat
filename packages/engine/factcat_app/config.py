@@ -121,9 +121,51 @@ DEFAULTS: dict[str, Any] = {
         "range_unit": "day",
         "include_current": True,
     },
+    # The Retention screen's own form, saved only by /api/retention/save.
+    # ``retention_source`` is Setup's table (mode "setup") or another table
+    # this screen alone reads; Setup's keys never change for it.
+    "retention_source": {
+        "mode": "setup",
+        "dataset": "",
+        "database": "",
+        "schema": "",
+        "table_name": "",
+        "table": "",
+        "location": "",
+        "entity": "",
+        "event_time": "",
+        "entry_time": "",
+        "event_time_tz": "utc",
+        "event_time_epoch": "",
+        "entity_label_plural": "",
+        "columns": [],
+        "lists": {},
+    },
+    "retention_start": {"mode": "any", "event": "", "filters": [], "sql": "", "entry_time": ""},
+    "retention_return": {"mode": "event", "event": "", "filters": [], "sql": ""},
+    "retention_period_days": 1,
+    "retention_n_periods": 7,
+    "retention_on_or_after": False,
+    "retention_cohort_bucket": "auto",
+    "retention_range": {
+        "range_mode": "last",
+        "range_n": 30,
+        "range_unit": "day",
+        "include_current": True,
+    },
 }
 
 FUNNEL_KEYS = ("funnel_steps", "funnel_window_days", "funnel_no_limit", "funnel_range")
+RETENTION_KEYS = (
+    "retention_source",
+    "retention_start",
+    "retention_return",
+    "retention_period_days",
+    "retention_n_periods",
+    "retention_on_or_after",
+    "retention_cohort_bucket",
+    "retention_range",
+)
 
 WAREHOUSE_KINDS = tuple(ADAPTERS)
 

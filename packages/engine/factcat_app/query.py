@@ -15,8 +15,10 @@ from factcat import (
     Breakdown,
     EventsSpec,
     FunnelSpec,
+    RetentionSpec,
     events_sql,
     funnel_sql,
+    retention_sql,
     shared_top_labels_sql,
 )
 from factcat.spec import BREAKDOWN_AT, MAX_WINDOW_DAYS
@@ -470,6 +472,11 @@ def _window_time_lhs(event_time: str, form: dict[str, Any]) -> str:
     if kind.startswith("unix_"):
         return f"factcat_as_instant({event_time}, '{kind}')"
     return event_time
+
+
+def _instant_kind(kind: str) -> str:
+    """The time kind of a value ``_event_time_lhs`` has already converted."""
+    return "utc" if kind in UNIX_KINDS or "/" in kind else kind
 
 
 def _ps(
@@ -2181,8 +2188,7 @@ def spec_from_form(
     # Every other kind keeps its name. "reporting" denotes wall clock the cast
     # preserves, and "instant" is a column that was already an instant, whose
     # single-target CONVERT_TIMEZONE is deliberate and separately tested.
-    converted = kind in UNIX_KINDS or "/" in kind
-    bucket_kind = "utc" if converted else kind
+    bucket_kind = _instant_kind(kind)
     if measure == "active":
         # Days are the unit of an active count; Week and Month reduce to a
         # point per period afterwards (collapse_active_rows).
@@ -2416,8 +2422,14 @@ def _funnel_range_form(form: dict[str, Any]) -> dict[str, Any]:
     """The form ``_time_clauses`` reads, with the Funnel's own range in place
     of any Events range keys. Day grain: a funnel has no buckets, so the range
     keeps whatever unit the preset names."""
-    raw = form.get("funnel_range")
-    chosen = raw if isinstance(raw, dict) and raw else DEFAULTS["funnel_range"]
+    return _report_range_form(form, "funnel_range")
+
+
+def _report_range_form(form: dict[str, Any], key: str) -> dict[str, Any]:
+    """``form`` with the range object a report screen saves under ``key`` in
+    place of the Events range keys, at day grain."""
+    raw = form.get(key)
+    chosen = raw if isinstance(raw, dict) and raw else DEFAULTS[key]
     scope = {
         k: v
         for k, v in form.items()
@@ -2561,6 +2573,455 @@ def funnel_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         out.append(item)
         prev = n
     return out
+
+
+RETENTION_PERIOD_PRESETS = (1, 7, 14, 30, 35)
+RETENTION_PERIOD_MAX = 365
+RETENTION_N_PERIODS_MAX = 60
+RETENTION_GROUPINGS = ("day", "week", "month")
+# Grouping only labels the rows; it never decides which period a return is in.
+_RETENTION_AUTO_GROUPING = {1: "day", 7: "week", 30: "month"}
+RETENTION_ENTERED = "Entered when"
+RETENTION_RETAINED = "Counts as retained when"
+
+
+def retention_source(form: dict[str, Any]) -> dict[str, Any]:
+    raw = form.get("retention_source")
+    src = dict(raw) if isinstance(raw, dict) else {}
+    mode = str(src.get("mode") or "setup").strip().lower()
+    if mode not in ("setup", "table"):
+        raise ValueError("The Retention source must be Setup's table or another table")
+    src["mode"] = mode
+    return src
+
+
+def retention_source_form(form: dict[str, Any]) -> dict[str, Any]:
+    """``form`` with the Retention screen's source in Setup's keys: Setup's
+    own mapping as sent, or another table's. Another table has no event-name
+    column, because the event-name list belongs to Setup's table."""
+    src = retention_source(form)
+    if src["mode"] == "setup":
+        return form
+    out = dict(form)
+    out.update(
+        table=str(src.get("table") or ""),
+        entity=str(src.get("entity") or ""),
+        event_time=str(src.get("event_time") or ""),
+        event_time_tz=str(src.get("event_time_tz") or "utc"),
+        event_time_epoch=str(src.get("event_time_epoch") or ""),
+        event_column="",
+        columns=src.get("columns") if isinstance(src.get("columns"), list) else [],
+    )
+    # A BigQuery job runs where its data is.
+    location = str(src.get("location") or "").strip()
+    if location:
+        out["location"] = location
+    return out
+
+
+def _column_type(form: dict[str, Any], name: str) -> str:
+    for col in form.get("columns") or []:
+        if isinstance(col, dict) and str(col.get("name") or "") == name:
+            return str(col.get("type") or "").upper().split("(", 1)[0].strip()
+    return ""
+
+
+def _is_unix_type(form: dict[str, Any], typ: str) -> bool:
+    from factcat_app.catalog import type_sets
+
+    return typ in type_sets(form_kind(form))["event_time_unix"]
+
+
+def retention_ensure_epoch(form: dict[str, Any]) -> dict[str, Any]:
+    """``ensure_epoch`` for the screen's source. Another table's unit is the
+    one this screen inferred for it, never Setup's."""
+    if retention_source(form)["mode"] == "setup":
+        return ensure_epoch(form)
+    sf = retention_source_form(form)
+    name = sf["event_time"]
+    if sf["event_time_epoch"] or not _is_unix_type(sf, _column_type(sf, name)):
+        return form
+    raise ValueError(
+        f"Timestamp column {name} is a Unix epoch but its unit is not known yet. "
+        "Pick the timestamp again under Another table, which samples it once."
+    )
+
+
+def retention_entities(form: dict[str, Any]) -> str:
+    """What the screen calls its entities: Setup's plural label on Setup's
+    table, the source's own label on another table, else Entities."""
+    src = retention_source(form)
+    if src["mode"] == "setup":
+        raw = str(form.get("entity_label_plural") or "") if form.get("entity_label") else ""
+    else:
+        raw = str(src.get("entity_label_plural") or "")
+    raw = raw.strip() or "Entities"
+    return raw[:1].upper() + raw[1:]
+
+
+def _retention_whole(
+    form: dict[str, Any], key: str, lo: int, hi: int, refusal: str
+) -> int:
+    raw = form.get(key)
+    if raw in (None, ""):
+        raw = DEFAULTS[key]
+    if isinstance(raw, bool):
+        raise ValueError(refusal)
+    try:
+        n = int(raw)
+        whole = float(raw) == n
+    except (TypeError, ValueError):
+        raise ValueError(refusal) from None
+    if not whole or n < lo or n > hi:
+        raise ValueError(refusal)
+    return n
+
+
+def retention_period_days(form: dict[str, Any]) -> int:
+    """Any whole number of days: the presets are shortcuts, not the domain."""
+    return _retention_whole(
+        form,
+        "retention_period_days",
+        1,
+        RETENTION_PERIOD_MAX,
+        f"Period must be a whole number of days, 1 to {RETENTION_PERIOD_MAX}.",
+    )
+
+
+def retention_n_periods(form: dict[str, Any]) -> int:
+    return _retention_whole(
+        form,
+        "retention_n_periods",
+        1,
+        RETENTION_N_PERIODS_MAX,
+        f"Show periods must be 1 to {RETENTION_N_PERIODS_MAX}.",
+    )
+
+
+def retention_grouping(form: dict[str, Any]) -> str:
+    raw = str(form.get("retention_cohort_bucket") or "auto").strip().lower()
+    if raw == "auto":
+        return _RETENTION_AUTO_GROUPING.get(retention_period_days(form), "week")
+    if raw not in RETENTION_GROUPINGS:
+        raise ValueError("Group cohorts by must be Day, Week or Month.")
+    return raw
+
+
+def _retention_card_dict(form: dict[str, Any], key: str) -> dict[str, Any]:
+    raw = form.get(key)
+    return raw if isinstance(raw, dict) else dict(DEFAULTS[key])
+
+
+def _retention_card_mode(card: dict[str, Any]) -> str:
+    sql = str(card.get("sql") or "")
+    mode = str(card.get("mode") or ("sql" if sql.strip() else "event")).strip().lower()
+    if mode not in ("event", "any", "sql"):
+        raise ValueError("A card is an event, every row, or a SQL condition")
+    return mode
+
+
+def _retention_card(
+    card: dict[str, Any], label: str, empty: str, sf: dict[str, Any]
+) -> str | None:
+    """One card as a predicate; None is every row. Caller SQL is
+    interpolated as typed, behind the same guard as a Funnel step."""
+    mode = _retention_card_mode(card)
+    filters = card.get("filters") if isinstance(card.get("filters"), list) else []
+    if mode == "sql":
+        try:
+            pred = _single_expr(str(card.get("sql") or ""), label)
+        except ValueError:
+            raise ValueError(
+                f"{label}: a condition cannot contain ; -- /* or start with SELECT."
+            ) from None
+        if not pred:
+            raise ValueError(empty)
+        return pred
+    if mode == "any":
+        return _and_filters(filters, sf) or None
+    event_column = str(sf.get("event_column") or "").strip()
+    event = str(card.get("event") or "").strip()
+    if not event:
+        raise ValueError(empty)
+    if not event_column:
+        raise ValueError(
+            f"{label}: this table has no event-name list, so pick every row "
+            "or write a SQL condition."
+        )
+    pred, _ = _card_predicate({"event": event, "filters": filters}, event_column, sf)
+    return pred
+
+
+def _retention_entry_column(
+    form: dict[str, Any], sf: dict[str, Any], event_time: str
+) -> str:
+    src = retention_source(form)
+    raw = (
+        src.get("entry_time")
+        if src["mode"] == "table"
+        else _retention_card_dict(form, "retention_start").get("entry_time")
+    )
+    name = str(raw or "").strip()
+    if not name:
+        return event_time
+    name = _ident_column(name, "entry time")
+    # One time kind reads both columns, so an epoch cannot pair with a date.
+    entry_type, time_type = _column_type(sf, name), _column_type(sf, event_time)
+    if entry_type and time_type and (
+        _is_unix_type(sf, entry_type) != _is_unix_type(sf, time_type)
+    ):
+        raise ValueError(
+            "Entry time and the timestamp must both be Unix epochs, or neither."
+        )
+    return name
+
+
+def _cohort_where(rf: dict[str, Any], kind: str) -> str:
+    """The range on ``cohort_ts``, each entity's first entry ever, in
+    reporting-zone days."""
+    start, end = _window_recipes(rf)
+    if start[0] != "date" or (end is not None and end[0] != "date"):
+        raise ValueError(
+            "Cohorts are picked by day. Choose a range in days, weeks or months."
+        )
+    day = f"CAST({_ps('cohort_ts', 'day', rf, 0, kind)} AS DATE)"
+    clauses = [f"{day} >= {start[1]}"]
+    if end is not None:
+        clauses.append(f"{day} < {end[1]}")
+    return " AND ".join(clauses)
+
+
+def retention_spec_from_form(form: dict[str, Any]) -> RetentionSpec:
+    """The Retention screen as a ``RetentionSpec``: its source, the two
+    cards, any whole number of days per period, and the range on each
+    entity's first entry ever."""
+    src = retention_source(form)
+    sf = retention_source_form(form)
+    if src["mode"] == "table" and not str(sf.get("table") or "").strip():
+        raise ValueError("Pick a table under Another table, or use Setup's table.")
+    entity = str(sf.get("entity") or "").strip()
+    if not entity:
+        raise ValueError("entity is required (no default column)")
+    entity = _ident_column(entity, "entity")
+    event_time = _ident_column(str(sf.get("event_time") or ""), "event_time")
+    entry_column = _retention_entry_column(form, sf, event_time)
+    entry_where = _retention_card(
+        _retention_card_dict(form, "retention_start"),
+        RETENTION_ENTERED,
+        "Say who enters a cohort.",
+        sf,
+    )
+    retained = _retention_card(
+        _retention_card_dict(form, "retention_return"),
+        RETENTION_RETAINED,
+        "Say what counts as retained.",
+        sf,
+    )
+    rf = _report_range_form(sf, "retention_range")
+    kind = _instant_kind(_event_time_kind(sf))
+    grouping = retention_grouping(form)
+    return RetentionSpec(
+        table=qualified_table(sf),
+        entity=entity,
+        entity_time=_event_time_lhs(entry_column, sf),
+        event_time=_event_time_lhs(event_time, sf),
+        period_days=retention_period_days(form),
+        n_periods=retention_n_periods(form),
+        retained=retained or "TRUE",
+        cohort_bucket=f"CAST({_ps('cohort_ts', grouping, rf, 0, kind)} AS DATE)",
+        entry_where=entry_where,
+        cohort_where=_cohort_where(rf, kind),
+        on_or_after=_bool(form, "retention_on_or_after"),
+    )
+
+
+def retention_sql_from_form(form: dict[str, Any]) -> str:
+    """Retention SQL for the mapped warehouse. The row fuse keeps the most
+    recent cohorts."""
+    dialect = form_kind(form)
+    sql = splice_placeholders(
+        retention_sql(retention_spec_from_form(form), dialect), dialect
+    )
+    inner = _indent_sql(sql.rstrip(), 4)
+    return (
+        f"SELECT * FROM (\n"
+        f"  SELECT * FROM (\n{inner}\n  ) AS _fc_inner\n"
+        f"  ORDER BY cohort DESC, period_index\n"
+        f"  LIMIT {query_row_limit(form)} {ROW_CAP_NOTE}\n"
+        f") AS _fc_recent\n"
+        f"ORDER BY cohort, period_index"
+    )
+
+
+def retention_range_days(
+    form: dict[str, Any], now: datetime | None = None
+) -> dict[str, str | None]:
+    """The cohort range's first and last day as ISO dates; ``range_last`` is
+    None when the range runs to now."""
+    first, last = window_days(_report_range_form(form, "retention_range"), now)
+    return {
+        "range_first": first.isoformat(),
+        "range_last": None if last is None else last.isoformat(),
+    }
+
+
+def _retention_instant(value: Any, tz: Any) -> datetime | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        moment = value
+    elif isinstance(value, date):
+        moment = datetime(value.year, value.month, value.day)
+    else:
+        try:
+            moment = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=tz)
+
+
+def retention_rows(
+    rows: list[dict[str, Any]], form: dict[str, Any], now: datetime | None = None
+) -> dict[str, Any]:
+    """Each cell's state against ``now``, and the Average row.
+
+    A period has not started for anyone in a cohort while even its earliest
+    entry is younger than the period's start, and is complete once its latest
+    entry is older than the period's end. A not-started cell has no rate
+    (blank, never 0%). The Average weights by cohort size over complete cells.
+    """
+    sf = retention_source_form(form)
+    period = timedelta(days=retention_period_days(form))
+    if _event_time_kind(sf) == "reporting":
+        from zoneinfo import ZoneInfo
+
+        tz: Any = ZoneInfo(_reporting_timezone(sf))
+    else:
+        tz = timezone.utc
+    if now is None:
+        now = datetime.now(timezone.utc)
+    cells: list[dict[str, Any]] = []
+    for row in rows:
+        n = int(row.get("period_index") or 0)
+        size = int(row.get("cohort_size") or 0)
+        first = _retention_instant(row.get("cohort_first_at"), tz)
+        last = _retention_instant(row.get("cohort_last_at"), tz)
+        if first is None or first + n * period > now:
+            state = "not_started"
+        elif last is None or last + (n + 1) * period > now:
+            state = "in_progress"
+        else:
+            state = "complete"
+        started = state != "not_started"
+        pct = row.get("retention_pct")
+        cohort = row.get("cohort")
+        cells.append(
+            {
+                "cohort": (
+                    cohort.isoformat()
+                    if isinstance(cohort, date)
+                    else str(cohort or "")[:10]
+                ),
+                "period_index": n,
+                "cohort_size": size,
+                "retained_entities": (
+                    int(row.get("retained_entities") or 0) if started else None
+                ),
+                "retention_pct": float(pct) if started and pct is not None else None,
+                "state": state,
+            }
+        )
+    cells.sort(key=lambda c: (c["cohort"], c["period_index"]))
+    sizes: dict[str, int] = {}
+    totals: dict[int, list[int]] = {}
+    for cell in cells:
+        sizes.setdefault(cell["cohort"], cell["cohort_size"])
+        acc = totals.setdefault(cell["period_index"], [0, 0])
+        if cell["state"] == "complete":
+            acc[0] += cell["retained_entities"] or 0
+            acc[1] += cell["cohort_size"]
+    average = [
+        {
+            "period_index": n,
+            "cohort_size": size,
+            "retention_pct": round(100.0 * kept / size, 2) if size else None,
+        }
+        for n, (kept, size) in sorted(totals.items())
+    ]
+    return {"rows": cells, "average": average, "entities": sum(sizes.values())}
+
+
+_MONTH_ABBR = (
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+)
+
+
+def _caption_day(d: date, today: date) -> str:
+    text = f"{d.day} {_MONTH_ABBR[d.month - 1]}"
+    return text if d.year == today.year else f"{text} {d.year}"
+
+
+def retention_caption(
+    form: dict[str, Any],
+    days: dict[str, str | None],
+    cells: list[dict[str, Any]],
+    today: date | None = None,
+) -> dict[str, str]:
+    """The sentence under the chart, and the empty state's, from the days the
+    query was bounded by. SQL is marked with backticks."""
+    if today is None:
+        today = _now_in_zone(form).date()
+    sf = retention_source_form(form)
+    who = retention_entities(form)
+    first = date.fromisoformat(str(days["range_first"]))
+    last = date.fromisoformat(str(days["range_last"])) if days.get("range_last") else today
+    if first == last:
+        when = f"on {_caption_day(first, today)}"
+    else:
+        when = f"between {_caption_day(first, today)} and {_caption_day(last, today)}"
+    start = _retention_card_dict(form, "retention_start")
+    ret = _retention_card_dict(form, "retention_return")
+
+    def filtered(card: dict[str, Any]) -> str:
+        return " (filtered)" if card.get("filters") else ""
+
+    event_time = str(sf.get("event_time") or "")
+    smode = _retention_card_mode(start)
+    if smode == "event":
+        verb = f"first did {start.get('event')}{filtered(start)}"
+    elif smode == "sql":
+        verb = f"first matched `{str(start.get('sql') or '').strip()}`"
+    elif _retention_entry_column(form, sf, event_time) != event_time:
+        verb = "started" + filtered(start)
+    else:
+        verb = "were first seen" + filtered(start)
+    grouping = retention_grouping(form)
+    grouped = (
+        f"week starting {_week_start(form).capitalize()}" if grouping == "week" else grouping
+    )
+    span = f"that {retention_period_days(form)}-day period"
+    if _bool(form, "retention_on_or_after"):
+        span += " or a later one"
+    rmode = _retention_card_mode(ret)
+    if rmode == "sql":
+        rule = f"a row where `{str(ret.get('sql') or '').strip()}` falls in {span}"
+    elif rmode == "any":
+        anything = "did any event" if str(sf.get("event_column") or "").strip() else "had any row"
+        rule = f"{anything}{filtered(ret)} during {span}"
+    else:
+        rule = f"did {ret.get('event')}{filtered(ret)} during {span}"
+    parts = [
+        f"{who} that {verb} {when}, grouped by {grouped}.",
+        f"Retained in a period: {rule} after their own entry (24-hour days).",
+    ]
+    states = {c["state"] for c in cells}
+    if "in_progress" in states:
+        tail = "Hatched cells* are still in progress and left out of the Average"
+        parts.append(tail + ("; blank cells have not started." if "not_started" in states else "."))
+    elif "not_started" in states:
+        parts.append("Blank cells have not started.")
+    return {"caption": " ".join(parts), "empty": f"No {who.lower()} {verb} {when}."}
 
 
 def job_bytes_cap(form: dict[str, Any]) -> int | None:
