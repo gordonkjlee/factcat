@@ -23,7 +23,7 @@ from factcat.warehouses.snowflake import (
     can_run_statement,
     schema_write_privileges,
 )
-from factcat_app.catalog import sf_auth, columns_from_form, form_kind
+from factcat_app.catalog import columns_from_form, form_kind, sf_auth
 from factcat_app.query import (
     _ident_column,
     _ident_table,
