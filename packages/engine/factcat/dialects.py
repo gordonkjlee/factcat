@@ -35,7 +35,13 @@ window functions. These constructs do not survive cleanly:
 9. **Elapsed time across DATE and TIMESTAMP.** BigQuery refuses a sub-day
    ``DATE_DIFF`` on DATE, and no portable cast fixes it: a zoned cast moves a
    DATE by the session zone's offset, a naive one drops a zoned instant's.
-   Only the operands are per dialect; the difference itself is transpiled.
+   Only the operands are per dialect; the difference itself is transpiled,
+   in milliseconds (Trino and Presto refuse microseconds). Known gaps on
+   generation-only and unverified kinds: sqlglot casts both operands to a
+   naive TIMESTAMP on Postgres, so a TIMESTAMPTZ column is read as wall clock
+   in the session zone and a daylight-saving change can move a row by an
+   hour there; on Snowflake a DATE meets a zoned timestamp at the session
+   zone's midnight, while BigQuery reads it as midnight UTC.
 
 Everything else is one emitter.
 """
@@ -799,7 +805,8 @@ ELAPSED_OPERAND = "factcat_elapsed_operand"
 
 def elapsed_operand(expr: str, dialect: str) -> str:
     """One side of an elapsed-time difference. On BigQuery a DATE becomes
-    midnight UTC; elsewhere the value's own type is kept."""
+    midnight UTC; elsewhere nothing is added here (sqlglot's own casts still
+    apply, as on Postgres)."""
     if dialect == "bigquery":
         return f"CAST({expr} AS TIMESTAMP)"
     return expr

@@ -211,6 +211,9 @@ class RetentionSpec:
     ``retained_entities``, ``retention_pct``, ``cohort_first_at`` and
     ``cohort_last_at`` (the earliest and latest entry in the cohort, so a caller
     can tell which periods every member has finished).
+
+    A DATE ``entity_time`` against a zoned ``event_time`` is midnight UTC on
+    BigQuery and the session zone's midnight on other warehouses.
     """
 
     table: str

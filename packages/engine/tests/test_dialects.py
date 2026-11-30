@@ -468,7 +468,22 @@ def test_bigquery_elapsed_days_take_timestamp_operands():
     sql = " ".join(retention_sql(RETENTION, dialect="bigquery").split())
     assert "CAST(b.fc_event_ts AS TIMESTAMP)" in sql
     assert "CAST(c.cohort_ts AS TIMESTAMP)" in sql
-    assert "MICROSECOND" in sql
+    assert "MILLISECOND" in sql
+
+
+@pytest.mark.parametrize("dialect", SUPPORTED)
+def test_retention_elapsed_clock_uses_a_unit_every_dialect_accepts(dialect):
+    """Trino and Presto's date_diff stops at milliseconds; sqlglot passes a finer
+    unit through without a warning. Mutation: count in microseconds -> red."""
+    for spec in (RETENTION, RETENTION_ENTRY):
+        sql = retention_sql(spec, dialect=dialect).upper()
+        assert "MICROSECOND" not in sql and "NANOSECOND" not in sql
+
+
+def test_snowflake_elapsed_days_keep_the_operands_and_count_milliseconds():
+    """Pins Snowflake's shape: no operand cast, a millisecond DATEDIFF."""
+    sql = "".join(retention_sql(RETENTION, dialect="snowflake").split()).upper()
+    assert "DATEDIFF(MILLISECOND,C.COHORT_TS,B.FC_EVENT_TS)" in sql
 
 
 @pytest.mark.parametrize("dialect", SUPPORTED)

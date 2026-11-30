@@ -17,18 +17,20 @@ from .dialects import ELAPSED_OPERAND, period_grid
 GRID_RELATION = "factcat_period_grid"
 
 
-MICROS_PER_DAY = 86_400_000_000
+MILLIS_PER_DAY = 86_400_000
 
 
 def elapsed_days(start: str, end: str) -> str:
     """Whole elapsed 24-hour days from ``start`` to ``end``, floored, in DuckDB
     dialect. The result still holds ``ELAPSED_OPERAND`` calls to splice after
     transpiling. A ``'day'`` difference would count calendar boundaries."""
-    micros = (
-        f"date_diff('microsecond', {ELAPSED_OPERAND}({start}), "
+    # Milliseconds, the finest unit every SUPPORTED dialect's date_diff takes
+    # (Trino and Presto refuse microseconds).
+    millis = (
+        f"date_diff('millisecond', {ELAPSED_OPERAND}({start}), "
         f"{ELAPSED_OPERAND}({end}))"
     )
-    return floor_div(micros, MICROS_PER_DAY)
+    return floor_div(millis, MILLIS_PER_DAY)
 
 
 def floor_div(numerator: str, divisor: int) -> str:

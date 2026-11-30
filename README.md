@@ -84,7 +84,8 @@ columns: `offset_days`, `period_index`, and `within_period_offset`. A five-day d
 window is `within_period_offset <= 5`. That is the whole idea.
 
 Periods are elapsed time from each entity's own entry: `offset_days` counts whole 24-hour
-spans, so 23:59 to 00:01 is still day 0 and a daylight-saving change does not move a row.
+spans, so 23:59 to 00:01 is still day 0 and, on BigQuery and Snowflake timestamps, a
+daylight-saving change does not move a row.
 Each entity enters once, at its first `entity_time` ever. `entry_where` says which rows may
 be an entry (a start event) without narrowing returns; `cohort_where` picks which cohorts
 are reported by `cohort_ts` (a date range), so an entity whose first entry was before the
