@@ -94,7 +94,6 @@ function stepRunDots(gen, n) {
   dots.forEach((d, i) => d.classList.toggle("on", i < n));
   catLater(gen, 550, () => stepRunDots(gen, n >= 3 ? 1 : n + 1));
 }
-// Managed tables: what the next run would prepare (from the
 function startRunCat() {
   stopCatMotion();
   const gen = catGen;

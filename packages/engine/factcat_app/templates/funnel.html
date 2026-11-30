@@ -53,7 +53,7 @@
       width: auto; min-width: 0; max-width: 9rem; margin: 0; padding: 0.1rem 0.25rem;
       font-size: 0.75rem; border: 0; background: transparent;
     }
-    .chip input { width: 6rem; }
+    .chip input.chip-value, .chip input.chip-value-to { width: 6rem; }
     .chip input[hidden] { display: none !important; }
     .chip .chip-remove {
       margin: 0; padding: 0 0.3rem; background: none; border: 0;
@@ -96,6 +96,7 @@
 {% include "_chart_empty.css" %}
     #chart-empty { min-height: 22rem; }
     #empty-copy { margin: 0; }
+    #error { margin: 0.6rem 0 0; }
     .funnel-caption { font-size: 0.8rem; color: var(--fc-ink-soft); margin: 0.5rem 0 0; }
     .funnel-caption[hidden] { display: none !important; }
     #result-table { width: 100%; margin-top: 0; }
@@ -906,7 +907,7 @@ function drawChart(rows) {
       layout: {padding: {top: 22}},
       interaction: {mode: "index", intersect: false},
       scales: {
-        x: {stacked: true, ticks: {color: ink, maxRotation: 0, autoSkip: false}, border: {color: line}, grid: {display: false}},
+        x: {stacked: true, ticks: {color: ink, maxRotation: 60, autoSkip: false}, border: {color: line}, grid: {display: false}},
         y: {stacked: true, beginAtZero: true, ticks: {color: ink, callback: (v) => fmtInt(v)}, border: {color: line}, grid: {color: line}},
       },
       plugins: {
@@ -945,7 +946,10 @@ function drawChart(rows) {
         kept.data.forEach((el, i) => {
           const r = rows[i];
           const top = c.scales.y.getPixelForValue(r.entities + (r.dropped || 0));
-          const text = i === 0 ? fmtInt(r.entities) : fmtInt(r.entities) + " · " + fmtPct(r.pct_of_first, 0);
+          let text = i === 0 ? fmtInt(r.entities) : fmtInt(r.entities) + " · " + fmtPct(r.pct_of_first, 0);
+          // A narrow bar keeps the count and drops the rate; the tooltip and Table carry both.
+          if (g.measureText(text).width > el.width) text = fmtInt(r.entities);
+          if (g.measureText(text).width > el.width) return;
           g.fillText(text, el.x, top - 6);
         });
         g.restore();
