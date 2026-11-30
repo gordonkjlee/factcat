@@ -75,6 +75,12 @@ def test_project_iam_http_failure_names_the_failure(google_stack):
         bq.test_project_iam(project="p")
 
 
+def test_project_iam_without_the_client_session_raises_for_the_dry_run_fallback(google_stack):
+    google_stack.client._http = None
+    with pytest.raises(AdapterError, match="could not check project permissions"):
+        bq.test_project_iam(project="p")
+
+
 # --- the verdict ------------------------------------------------------------
 
 
