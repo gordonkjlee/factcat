@@ -710,7 +710,7 @@ def test_another_table_renders_its_source_box(tmp_path):
     _mapped(tmp_path, retention_source={**PAYMENTS_SOURCE})
     html = TestClient(app).get("/retention").text
     assert 'id="source-box" class="source">' in html
-    assert 'id="source-setup-line" hidden' in html or 'id="source-setup-line"' in html
+    assert 'id="source-setup-line" hidden>' in html
     assert "both cards below are SQL conditions here" in html
 
 
