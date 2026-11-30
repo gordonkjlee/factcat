@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.8.0](https://github.com/gordonkjlee/factcat/compare/v0.7.0...v0.8.0) (2026-11-30)
+
+
+### Features
+
+* **app:** Active users in the Events measure menu ([#113](https://github.com/gordonkjlee/factcat/issues/113)) ([c2182ef](https://github.com/gordonkjlee/factcat/commit/c2182ef1f02913560e046167947c3a1b30c39880))
+* **app:** Funnel screen on Setup's table, entity and timestamp ([3942768](https://github.com/gordonkjlee/factcat/commit/3942768326f72efce99489167beb332a05681bba))
+* **engine:** funnel entry_where limits who enters at step 1 ([2b1d50f](https://github.com/gordonkjlee/factcat/commit/2b1d50f178c9ff0e877ccae1a4dc4f01b8f214e2))
+
+
+### Bug Fixes
+
+* **app:** announce Setup's job-access refusal and turn its spinner only while the check runs ([#125](https://github.com/gordonkjlee/factcat/issues/125)) ([b67d4f2](https://github.com/gordonkjlee/factcat/commit/b67d4f23ec550f158075c403dcdd0ee8dd20dbc5))
+* **app:** caption the Funnel range with the days the server bounds ([#132](https://github.com/gordonkjlee/factcat/issues/132)) ([9d663b2](https://github.com/gordonkjlee/factcat/commit/9d663b24b190dd643545eaa0ef885c834ade7292))
+* **app:** clear a catalogue ring when its step is reset mid-load ([#126](https://github.com/gordonkjlee/factcat/issues/126)) ([67c68c2](https://github.com/gordonkjlee/factcat/commit/67c68c2663863ceda5fee5a7fbf37529ccfa84f3))
+* **app:** judge a Setup save by the mapping it will write ([#115](https://github.com/gordonkjlee/factcat/issues/115)) ([d154ae0](https://github.com/gordonkjlee/factcat/commit/d154ae0b4e3fac10637dad088cc28df2096410c2))
+* **app:** keep the run's note when an estimate for the same query lands after it ([#131](https://github.com/gordonkjlee/factcat/issues/131)) ([f655483](https://github.com/gordonkjlee/factcat/commit/f65548324046a54dfc3f53ea8ae724abe810cbc8))
+* **engine:** funnel within_days counted calendar-day boundaries; it now counts elapsed 24-hour spans ([2b1d50f](https://github.com/gordonkjlee/factcat/commit/2b1d50f178c9ff0e877ccae1a4dc4f01b8f214e2))
+* **engine:** rows with a NULL entity or event time no longer enter a funnel ([3942768](https://github.com/gordonkjlee/factcat/commit/3942768326f72efce99489167beb332a05681bba))
+
+
+### Documentation
+
+* **app:** say in both Setup guides that Setup checks job rights before saving ([#117](https://github.com/gordonkjlee/factcat/issues/117)) ([9e3160d](https://github.com/gordonkjlee/factcat/commit/9e3160d9778634ee16b013ca2aed8cac64048324))
+
 ## [0.7.0](https://github.com/gordonkjlee/factcat/compare/v0.6.1...v0.7.0) (2026-11-19)
 
 
