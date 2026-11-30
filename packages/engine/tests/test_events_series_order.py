@@ -152,6 +152,26 @@ def test_legend_and_table_follow_card_order(grain):
 
 
 @needs_node
+def test_card_one_leads_the_legend_when_its_first_row_comes_late():
+    source = TEMPLATE.read_text(encoding="utf-8")
+    script = "\n".join(
+        [
+            "let tableRows = [];",
+            'let seriesOrder = ["Daily", "Weekly"];',
+            'function resultGrain() { return "day"; }',
+            _js_function(source, "isCyclicGrain"),
+            _js_function(source, "seriesRank"),
+            _js_function(source, "orderRowsByCard"),
+            _js_function(source, "seriesNames"),
+            'const raw = [["Weekly", "b1"], ["Weekly", "b2"], ["Daily", "b2"]];',
+            "tableRows = orderRowsByCard(raw.map(([s, b]) => ({ series: s, bucketRaw: b, rank: seriesRank(s) })));",
+            "console.log(JSON.stringify(seriesNames()));",
+        ]
+    )
+    assert _node(script) == ["Daily", "Weekly"]
+
+
+@needs_node
 def test_saved_cards_reload_as_saved(monkeypatch, tmp_path):
     """Three separate cards on one event come back as three cards, and an
     any-of group comes back as one group: save, render the page, seed it."""
