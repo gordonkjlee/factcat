@@ -1441,10 +1441,21 @@ function selectTab(name) {
 ["chart", "table", "sql"].forEach((t) => {
   document.getElementById("tab-" + t).addEventListener("click", () => selectTab(t));
 });
-function setCaption(text) {
+// The server sends caller SQL as its own segment: shown as code, never parsed.
+function setCaption(segments) {
   const el = document.getElementById("retention-caption");
-  setMarked(el, text);
-  el.hidden = !text;
+  el.textContent = "";
+  (segments || []).forEach((seg) => {
+    if (seg.sql != null) {
+      const code = document.createElement("code");
+      code.className = "fc-sql";
+      code.textContent = seg.sql;
+      el.appendChild(code);
+    } else {
+      el.appendChild(document.createTextNode(seg.text || ""));
+    }
+  });
+  el.hidden = !el.textContent;
 }
 function clearResults() {
   if (chart) {
@@ -1496,7 +1507,7 @@ form.addEventListener("submit", async (e) => {
       failCopy = msg;
       lastRun = null;
       clearResults();
-      setCaption("");
+      setCaption([]);
       renderTable(null);
       document.getElementById("table-empty").classList.add("fail");
       setChartEmpty("fail");
@@ -1518,9 +1529,9 @@ form.addEventListener("submit", async (e) => {
     document.getElementById("results").hidden = false;
     renderHeatmap(data);
     drawCurve(data);
-    setCaption(data.caption + (data.truncated
-      ? " Only the most recent cohorts are shown: the result reached the " + fmtInt(data.limit) + "-row limit."
-      : ""));
+    setCaption((data.caption || []).concat(data.truncated
+      ? [{text: " Only the most recent cohorts are shown: the result reached the " + fmtInt(data.limit) + "-row limit."}]
+      : []));
   } catch (err) {
     failCopy = "Query failed.";
     setChartEmpty("fail");

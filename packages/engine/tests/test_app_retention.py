@@ -530,29 +530,63 @@ def test_rows_are_json_ready():
 # --- caption -------------------------------------------------------------------
 
 
+def _plain(segments) -> str:
+    """Segments as one string, caller SQL in backticks, for comparing copy."""
+    return "".join(f"`{seg['sql']}`" if "sql" in seg else seg["text"] for seg in segments)
+
+
 def test_caption_names_entry_grouping_rule_and_marks():
     form = _form(retention_cohort_bucket="week")
     cells = retention_rows(_two_cohorts(), form, _NOW)["rows"]
     days = {"range_first": "2026-11-01", "range_last": "2026-11-30"}
     got = retention_caption(form, days, cells, date(2026, 11, 30))
-    assert got["caption"] == (
+    assert _plain(got["caption"]) == (
         "Accounts that first did signup_completed between 1 Nov and 30 Nov, grouped by week "
         "starting Monday. Retained in a period: did session_started during that 7-day period "
         "after their own entry (24-hour days). Hatched cells* are still in progress and left "
         "out of the Average; blank cells have not started."
     )
-    assert got["empty"] == "No accounts first did signup_completed between 1 Nov and 30 Nov."
+    assert _plain(got["empty"]) == "No accounts first did signup_completed between 1 Nov and 30 Nov."
+    assert all("sql" not in seg for seg in got["caption"])
 
 
-def test_caption_on_another_table_marks_the_sql():
-    form = _other(retention_cohort_bucket="month", retention_on_or_after=True)
+def test_caption_on_another_table_carries_the_sql_as_its_own_segment():
+    form = _other(retention_cohort_bucket="month")
     days = {"range_first": "2026-06-01", "range_last": None}
     got = retention_caption(form, days, [], date(2026, 11, 30))
-    assert got["caption"] == (
+    assert {"sql": RETAINED} in got["caption"]
+    assert _plain(got["caption"]) == (
         "Subscriptions that started between 1 Jun and 30 Nov, grouped by month. Retained in a "
-        f"period: a row where `{RETAINED}` falls in that 35-day period or a later one after "
-        "their own entry (24-hour days)."
+        f"period: a row where `{RETAINED}` falls in that 35-day period after their own entry "
+        "(24-hour days)."
     )
+
+
+def test_caller_sql_with_back_quoted_names_survives_the_caption_whole():
+    """BigQuery quotes names with backticks; marking SQL with backticks split it.
+
+    Mutation: render the caption as backtick-marked text -> red."""
+    sql = "account_id IN (SELECT id FROM `my-project.ds.t`)"
+    entry = "plan = `my-project.ds.plans`.tier"
+    form = _form(
+        retention_start={"mode": "sql", "sql": entry},
+        retention_return={"mode": "sql", "sql": sql},
+    )
+    got = retention_caption(form, {"range_first": "2026-11-01", "range_last": "2026-11-30"}, [], date(2026, 11, 30))
+    assert [seg["sql"] for seg in got["caption"] if "sql" in seg] == [entry, sql]
+    assert [seg["sql"] for seg in got["empty"] if "sql" in seg] == [entry]
+    assert all("`" not in seg.get("text", "") for seg in got["caption"])
+
+
+def test_on_or_after_says_a_finished_period_can_still_rise():
+    """A complete cell under On or after rises when a later return lands."""
+    days = {"range_first": "2026-11-01", "range_last": "2026-11-30"}
+    off = _plain(retention_caption(_form(), days, [], date(2026, 11, 30))["caption"])
+    on = _plain(retention_caption(_form(retention_on_or_after=True), days, [], date(2026, 11, 30))["caption"])
+    sentence = "With On or after, a finished period can still rise as later returns arrive."
+    assert sentence not in off
+    assert on.endswith(sentence)
+    assert "during that 7-day period or a later one" in on
 
 
 # --- persistence --------------------------------------------------------------
@@ -828,7 +862,7 @@ def test_run_returns_states_average_and_caption(monkeypatch):
     assert body["entities"] == 10
     assert body["grouping"] == "week" and body["period_days"] == 7
     assert body["entities_label"] == "Accounts"
-    assert body["caption"].startswith("Accounts that first did signup_completed between 1 Nov and 30 Nov")
+    assert _plain(body["caption"]).startswith("Accounts that first did signup_completed between 1 Nov and 30 Nov")
     assert body["truncated"] is False
     assert captured["kind"] == "bigquery"
     assert captured["maximum_bytes_billed"] == 10 * 1024**3
@@ -845,7 +879,7 @@ def test_run_on_another_table_connects_where_its_data_is(monkeypatch):
     body = TestClient(app).post("/api/retention/run", json=_other()).json()
     assert body["ok"] is True
     assert captured["location"] == "US"
-    assert body["rows"] == [] and body["empty"].startswith("No subscriptions started between")
+    assert body["rows"] == [] and _plain(body["empty"]).startswith("No subscriptions started between")
 
 
 def test_run_without_a_retained_card_is_a_400_with_the_copy(monkeypatch):

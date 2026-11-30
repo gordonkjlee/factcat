@@ -2962,14 +2962,32 @@ def _caption_day(d: date, today: date) -> str:
     return text if d.year == today.year else f"{text} {d.year}"
 
 
+Segment = dict[str, str]
+
+
+def _segments(*parts: str | tuple[str, str]) -> list[Segment]:
+    """Caption text as ``{"text": …}`` and ``{"sql": …}`` segments. Caller SQL
+    travels as its own segment, so nothing inside it (a back-quoted BigQuery
+    name, say) can be read as our marking."""
+    out: list[Segment] = []
+    for part in parts:
+        if isinstance(part, tuple):
+            out.append({"sql": part[1]})
+        elif out and "text" in out[-1]:
+            out[-1]["text"] += part
+        elif part:
+            out.append({"text": part})
+    return out
+
+
 def retention_caption(
     form: dict[str, Any],
     days: dict[str, str | None],
     cells: list[dict[str, Any]],
     today: date | None = None,
-) -> dict[str, str]:
+) -> dict[str, list[Segment]]:
     """The sentence under the chart, and the empty state's, from the days the
-    query was bounded by. SQL is marked with backticks."""
+    query was bounded by, as segments (``_segments``)."""
     if today is None:
         today = _now_in_zone(form).date()
     sf = retention_source_form(form)
@@ -2988,40 +3006,49 @@ def retention_caption(
 
     event_time = str(sf.get("event_time") or "")
     smode = _retention_card_mode(start)
+    verb: list[str | tuple[str, str]]
     if smode == "event":
-        verb = f"first did {start.get('event')}{filtered(start)}"
+        verb = [f"first did {start.get('event')}{filtered(start)}"]
     elif smode == "sql":
-        verb = f"first matched `{str(start.get('sql') or '').strip()}`"
+        verb = ["first matched ", ("sql", str(start.get("sql") or "").strip())]
     elif _retention_entry_column(form, sf, event_time) != event_time:
-        verb = "started" + filtered(start)
+        verb = ["started" + filtered(start)]
     else:
-        verb = "were first seen" + filtered(start)
+        verb = ["were first seen" + filtered(start)]
     grouping = retention_grouping(form)
     grouped = (
         f"week starting {_week_start(form).capitalize()}" if grouping == "week" else grouping
     )
+    on_or_after = _bool(form, "retention_on_or_after")
     span = f"that {retention_period_days(form)}-day period"
-    if _bool(form, "retention_on_or_after"):
+    if on_or_after:
         span += " or a later one"
     rmode = _retention_card_mode(ret)
+    rule: list[str | tuple[str, str]]
     if rmode == "sql":
-        rule = f"a row where `{str(ret.get('sql') or '').strip()}` falls in {span}"
+        rule = ["a row where ", ("sql", str(ret.get("sql") or "").strip()), f" falls in {span}"]
     elif rmode == "any":
         anything = "did any event" if str(sf.get("event_column") or "").strip() else "had any row"
-        rule = f"{anything}{filtered(ret)} during {span}"
+        rule = [f"{anything}{filtered(ret)} during {span}"]
     else:
-        rule = f"did {ret.get('event')}{filtered(ret)} during {span}"
-    parts = [
-        f"{who} that {verb} {when}, grouped by {grouped}.",
-        f"Retained in a period: {rule} after their own entry (24-hour days).",
-    ]
+        rule = [f"did {ret.get('event')}{filtered(ret)} during {span}"]
+    tail: list[str] = []
     states = {c["state"] for c in cells}
     if "in_progress" in states:
-        tail = "Hatched cells* are still in progress and left out of the Average"
-        parts.append(tail + ("; blank cells have not started." if "not_started" in states else "."))
+        hatched = " Hatched cells* are still in progress and left out of the Average"
+        tail.append(hatched + ("; blank cells have not started." if "not_started" in states else "."))
     elif "not_started" in states:
-        parts.append("Blank cells have not started.")
-    return {"caption": " ".join(parts), "empty": f"No {who.lower()} {verb} {when}."}
+        tail.append(" Blank cells have not started.")
+    if on_or_after:
+        # A return in a later period lifts every earlier one, finished or not.
+        tail.append(" With On or after, a finished period can still rise as later returns arrive.")
+    return {
+        "caption": _segments(
+            f"{who} that ", *verb, f" {when}, grouped by {grouped}. Retained in a period: ",
+            *rule, " after their own entry (24-hour days).", *tail,
+        ),
+        "empty": _segments(f"No {who.lower()} ", *verb, f" {when}."),
+    }
 
 
 def job_bytes_cap(form: dict[str, Any]) -> int | None:
