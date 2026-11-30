@@ -1,7 +1,8 @@
-"""Overlay series keep card order.
+"""Overlay series keep card order, and saved cards come back as they were saved.
 
 Mutations that must fail here: drop ``series_order`` from the run body; sort
-``seriesNames`` by first arrival instead of rank.
+``seriesNames`` by first arrival instead of rank; drop ``series`` from the
+page's ``saved`` seed (cards then reload as one any-of group).
 """
 
 from __future__ import annotations
@@ -149,3 +150,39 @@ def test_legend_and_table_follow_card_order(grain):
         want = [[s, b] for b in ("b1", "b2") for s in lines]
     assert got["table"] == want
 
+
+@needs_node
+def test_saved_cards_reload_as_saved(monkeypatch, tmp_path):
+    """Three separate cards on one event come back as three cards, and an
+    any-of group comes back as one group: save, render the page, seed it."""
+    monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
+    client = TestClient(app)
+    assert client.post("/api/save", json={**MAPPING, "series": CARDS}).json()["ok"] is True
+    html = client.get("/events").text
+    seed = re.search(r"^const saved = \{.*?^\};$", html, re.S | re.M)
+    assert seed, "the page's saved seed is missing"
+    source = TEMPLATE.read_text(encoding="utf-8")
+    script = "\n".join(
+        [
+            seed.group(0),
+            _js_function(source, "savedEventNames"),
+            _js_function(source, "formMeasureValue"),
+            _js_function(source, "savedMeasureFields"),
+            _js_function(source, "withMeasure"),
+            # Stand-ins for the DOM builders: record what each card would hold.
+            "const built = [];",
+            "function addEventCard(u) { built.push({ event: u.event, measure: u.measure }); }",
+            "function addAnyOf(members, u) {"
+            " built.push({ kind: 'any_of', members: members.map((m) => m.event), measure: u.measure }); }",
+            _js_function(source, "seedSeries"),
+            "seedSeries();",
+            "console.log(JSON.stringify(built));",
+        ]
+    )
+    assert _node(script) == [
+        {"event": "page_view", "measure": "active_1"},
+        {"event": "page_view", "measure": "active_7"},
+        {"event": "page_view", "measure": "active_30"},
+        {"kind": "any_of", "members": ["signup", "checkout"], "measure": "total"},
+        {"event": "checkout", "measure": "uniques"},
+    ]
