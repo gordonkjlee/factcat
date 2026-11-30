@@ -8,6 +8,7 @@ warehouse adapters are mocked, as everywhere in this suite.
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -736,13 +737,32 @@ def test_retention_page_includes_the_shared_partials_never_copies_them():
         assert defined not in text, defined
 
 
+_KIND_BRANCH = re.compile(r"""(?i)\bkind\s*[!=]==?\s*["']snowflake|["']snowflake["']\s*[!=]==?\s*\w*kind\b""")
+_JINJA_KIND_BRANCH = re.compile(r"(?i)\{%-?\s*(?:if|elif|set)\b[^%]*['\"]snowflake['\"]")
+
+
 def test_write_dest_and_location_checks_live_in_one_partial():
+    """Mutation: put one ``KIND === "snowflake"`` back in a report page -> red."""
     for page in ("index.html", "funnel.html", "retention.html"):
         text = _template(page)
         assert '{% include "_mapping_checks.js" %}' in text, page
         assert "function writeDestReady" not in text, page
-        assert 'kind === "snowflake"' not in text and 'kind !== "snowflake"' not in text, page
+        assert not _KIND_BRANCH.search(text), (page, _KIND_BRANCH.search(text).group(0))
+    assert not _JINJA_KIND_BRANCH.search(_template("retention.html"))
     assert "function writeDestReady" in _template("_mapping_checks.js")
+
+
+@pytest.mark.parametrize(("kind", "fields"), [
+    ("bigquery", ["dataset", "table_name"]),
+    ("snowflake", ["database", "schema", "table_name"]),
+])
+def test_another_table_fields_are_the_kinds_catalog_steps(tmp_path, kind, fields):
+    """The picker renders one select per table-naming catalog step, in order."""
+    _mapped(tmp_path, kind=kind)
+    html = TestClient(app).get("/retention").text
+    found = re.findall(r'<select id="src-([a-z_]+)" data-step=', html)
+    assert found == fields
+    assert "TABLE_PARTS" in html and "COLUMNS_STEP" in html
 
 
 def test_retention_page_gates_chrome_on_capabilities_not_kind():

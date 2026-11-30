@@ -166,6 +166,9 @@ RETENTION_KEYS = (
     "retention_cohort_bucket",
     "retention_range",
 )
+# Catalog calls the Retention screen makes about its own table carry this
+# scope, so their answers never land in Setup's mapping.
+RETENTION_SCOPE = "retention"
 
 WAREHOUSE_KINDS = tuple(ADAPTERS)
 

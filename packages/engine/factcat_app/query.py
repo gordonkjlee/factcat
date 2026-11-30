@@ -237,7 +237,7 @@ def _event_time_is_unix(form: dict[str, Any]) -> bool:
 
 
 def infer_epoch_sql(form: dict[str, Any]) -> str:
-    table = _ident_table(str(form.get("table") or ""), "table")
+    table = qualified_table(form)
     event_time = _ident_column(str(form.get("event_time") or ""), "event_time")
     sql = (
         f"SELECT {event_time} AS fc_n FROM {table} "

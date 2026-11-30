@@ -561,6 +561,23 @@ def test_type_sets_declared(kind):
         assert isinstance(sets[role], frozenset)
 
 
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_table_steps_name_a_table_on_every_kind(kind):
+    """A report picking its own table reads the kind's catalog chain: the
+    table-naming steps in order, each needing the one before, then columns."""
+    from factcat_app.catalog import table_steps
+
+    steps = table_steps(kind)
+    parts = steps["parts"]
+    assert parts and parts[-1]["id"] == "table_name"
+    ids = [p["id"] for p in parts]
+    for before, step in zip(ids, parts[1:]):
+        assert before in step["needs"], (kind, step["id"])
+    assert all(p["table_part"] and p["endpoint"] and p["values"] for p in parts)
+    assert steps["columns"]["endpoint"] == "columns"
+    assert steps["columns"]["needs"] == ["table_name"]
+
+
 def test_catalog_steps_cover_every_adapter():
     assert set(catalog_steps_by_kind()) == set(ADAPTERS)
     for kind in ADAPTERS:

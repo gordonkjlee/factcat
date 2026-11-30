@@ -147,7 +147,6 @@
   {% set fc_entities = ((config.entity_label_plural or "Entities") if config.entity_label else "Entities") %}{% set fc_entities = fc_entities[:1]|upper ~ fc_entities[1:] %}
   {% set src = config.retention_source or {} %}
   {% set other = (src.mode == "table") %}
-  {% set snowflake = (config.kind == "snowflake") %}
   <form id="f" class="retention-form">
     <h1>Retention</h1>
     {% if not mapping_ready %}
@@ -174,22 +173,12 @@
         <button type="button" id="src-refresh" class="linkish">Refresh lists</button>
       </div>
       <div class="source-grid">
-        <div class="src-field"{% if snowflake %} hidden{% endif %}>
-          <label for="src-dataset">Dataset <span id="src-dataset-loading" class="loading" hidden aria-label="Loading"></span></label>
-          <select id="src-dataset"></select>
-        </div>
-        <div class="src-field"{% if not snowflake %} hidden{% endif %}>
-          <label for="src-database">Database <span id="src-database-loading" class="loading" hidden aria-label="Loading"></span></label>
-          <select id="src-database"></select>
-        </div>
-        <div class="src-field"{% if not snowflake %} hidden{% endif %}>
-          <label for="src-schema">Schema <span id="src-schema-loading" class="loading" hidden aria-label="Loading"></span></label>
-          <select id="src-schema"></select>
-        </div>
+        {% for step in table_steps.parts %}
         <div class="src-field">
-          <label for="src-table">Table <span id="src-table-loading" class="loading" hidden aria-label="Loading"></span></label>
-          <select id="src-table"></select>
+          <label for="src-{{ step.id }}">{{ step.table_part }} <span id="src-{{ step.id }}-loading" class="loading" hidden aria-label="Loading"></span></label>
+          <select id="src-{{ step.id }}" data-step="{{ step.id }}"></select>
         </div>
+        {% endfor %}
         <div class="src-field">
           <label for="src-entity">Entity <span id="src-columns-loading" class="loading" hidden aria-label="Loading"></span></label>
           <select id="src-entity"></select>
@@ -214,7 +203,7 @@
           <option value="{{ tz }}">{{ tz }}</option>
           {% endfor %}
         </select>
-        <span class="hint">{% if snowflake %}TIMESTAMP_NTZ / DATETIME have no zone on the column.{% else %}DATETIME has no zone on the column.{% endif %}</span>
+        <span class="hint">{{ (type_sets[config.kind or "bigquery"].event_time_wallclock or [])|join(" / ") }} values have no zone on the column.</span>
       </div>
       <p class="hint">Saved with this screen only; Events, Funnel and Setup keep their table. The event-name list belongs to Setup's table, so both cards below are SQL conditions here.</p>
     </div>
@@ -353,6 +342,10 @@ const TYPE_SETS = {{ type_sets|tojson }};
 const SETUP_ENTITIES = {{ fc_entities|tojson }};
 const SETUP_ENTITY = {{ (config.entity_label or "")|tojson }};
 const SETUP_EVENT_TIME = {{ (config.event_time or "")|tojson }};
+const TABLE_PARTS = {{ table_steps.parts|tojson }};
+const TABLE_PART_IDS = new Set(TABLE_PARTS.map((step) => step.id));
+const COLUMNS_STEP = {{ table_steps.columns|tojson }};
+const RETENTION_SCOPE = {{ retention_scope|tojson }};
 const PERIOD_PRESETS = [1, 7, 14, 30, 35];
 const AUTO_GROUPING = {1: "day", 7: "week", 30: "month"};
 const saved = {
@@ -383,9 +376,8 @@ let suppressChange = true;
 let bucketChoice = saved.bucket || "auto";
 let entryChoice = (saved.start && saved.start.entry_time) || "";
 let source = Object.assign(
-  {mode: "setup", dataset: "", database: "", schema: "", table_name: "", table: "", location: "",
-   entity: "", event_time: "", entry_time: "", event_time_tz: "utc", event_time_epoch: "",
-   entity_label_plural: "", columns: [], lists: {}},
+  {mode: "setup", table: "", location: "", entity: "", event_time: "", entry_time: "",
+   event_time_tz: "utc", event_time_epoch: "", entity_label_plural: "", columns: [], lists: {}},
   saved.source || {},
 );
 if (!source.lists || typeof source.lists !== "object") source.lists = {};
@@ -454,17 +446,14 @@ function typeSet(role) {
 function colType(col) {
   return String((col && col.type) || "").toUpperCase().split("(")[0].trim();
 }
+// The steps that name a table on this kind (CATALOG_STEPS, marked table_part),
+// in order; the table is their values joined, qualified by the server.
+function partValues() {
+  return Object.fromEntries(TABLE_PARTS.map((step) => [step.id, source[step.id] || ""]));
+}
 function sourceTable() {
-  if (KIND === "snowflake") {
-    return source.database && source.schema && source.table_name
-      ? source.database + "." + source.schema + "." + source.table_name : "";
-  }
-  if (!source.dataset || !source.table_name) return "";
-  // As Setup names it: the data project only when it is not the billing one.
-  const billing = document.getElementById("project").value.trim();
-  const data = document.getElementById("data_project").value.trim() || billing;
-  const prefix = data && data !== billing ? data + "." : "";
-  return prefix + source.dataset + "." + source.table_name;
+  const parts = TABLE_PARTS.map((step) => source[step.id] || "");
+  return parts.every(Boolean) ? parts.join(".") : "";
 }
 function itemName(item) {
   if (item == null) return "";
@@ -494,10 +483,10 @@ function columnsOf(cols, roles, extra) {
 }
 function paintSource() {
   const lists = source.lists;
-  fillSelect(document.getElementById("src-dataset"), lists.datasets, source.dataset, "Pick a dataset");
-  fillSelect(document.getElementById("src-database"), lists.datasets, source.database, "Pick a database");
-  fillSelect(document.getElementById("src-schema"), lists.schemas, source.schema, "Pick a schema");
-  fillSelect(document.getElementById("src-table"), lists.tables, source.table_name, "Pick a table");
+  TABLE_PARTS.forEach((step) => {
+    fillSelect(document.getElementById("src-" + step.id), lists[step.id], source[step.id],
+      "Pick a " + step.table_part.toLowerCase());
+  });
   fillSelect(document.getElementById("src-entity"), columnsOf(source.columns, ["entity"]), source.entity, "Pick a column");
   fillSelect(document.getElementById("src-time"), columnsOf(source.columns, ["event_time"]), source.event_time, "Pick a column");
   const entryCols = columnsOf(source.columns, ["event_time"], ["DATE"]).filter((c) => c.name !== source.event_time);
@@ -527,14 +516,14 @@ function syncSourceChrome() {
 function sourceBody(extra) {
   const d = Object.fromEntries(new FormData(form).entries());
   delete d.retention_source_mode;
-  return Object.assign(d, {scope: "retention"}, extra || {});
+  return Object.assign(d, {scope: RETENTION_SCOPE}, extra || {});
 }
 function setLoading(id, on) {
   const el = document.getElementById(id + "-loading");
   if (el) el.hidden = !on;
 }
 const catalogGen = {};
-async function loadList(endpoint, key, body, loadingId) {
+async function loadList(endpoint, key, body, loadingId, values) {
   const gen = (catalogGen[key] = (catalogGen[key] || 0) + 1);
   setLoading(loadingId, true);
   try {
@@ -547,7 +536,7 @@ async function loadList(endpoint, key, body, loadingId) {
     if (key === "columns") {
       source.columns = data.columns || [];
     } else {
-      source.lists[key] = data[key] || [];
+      source.lists[key] = data[values] || [];
     }
     if (data.location) source.location = data.location;
     return true;
@@ -557,42 +546,34 @@ async function loadList(endpoint, key, body, loadingId) {
     if (gen === catalogGen[key]) setLoading(loadingId, false);
   }
 }
-async function loadDatasets() {
-  if (await loadList("datasets", "datasets", {}, KIND === "snowflake" ? "src-database" : "src-dataset")) paintSource();
+// A step loads once every step it needs has a value; needs that are not
+// table parts (the connection) are Setup's and already met.
+function stepReady(step) {
+  return (step.needs || []).every((need) => !TABLE_PART_IDS.has(need) || !!source[need]);
 }
-async function loadSchemas() {
-  if (!source.database) return;
-  if (await loadList("schemas", "schemas", {database: source.database}, "src-schema")) paintSource();
-}
-async function loadTables() {
-  const body = KIND === "snowflake"
-    ? {database: source.database, schema: source.schema}
-    : {dataset: source.dataset};
-  if (KIND === "snowflake" ? !(source.database && source.schema) : !source.dataset) return;
-  if (await loadList("tables", "tables", body, "src-table")) paintSource();
+async function loadStep(step) {
+  if (!stepReady(step)) return;
+  if (await loadList(step.endpoint, step.id, partValues(), "src-" + step.id, step.values)) paintSource();
 }
 async function loadColumns() {
-  if (!source.table_name) return;
-  const body = {
-    dataset: source.dataset, database: source.database, schema: source.schema,
-    table_name: source.table_name,
-  };
-  if (await loadList("columns", "columns", body, "src-columns")) {
+  if (!sourceTable()) return;
+  if (await loadList(COLUMNS_STEP.endpoint, "columns", partValues(), "src-columns")) {
     paintSource();
     formChanged();
   }
 }
-function resetBelow(level) {
-  const order = ["dataset", "database", "schema", "table_name"];
-  const from = order.indexOf(level);
-  if (from <= 2) {
-    if (KIND === "snowflake" && level === "database") {
-      source.schema = "";
-      source.lists.schemas = [];
-    }
-    source.table_name = "";
-    source.lists.tables = [];
-  }
+// The step after ``id`` loads next; the last table part loads the columns.
+function loadAfter(id) {
+  const next = TABLE_PARTS.find((step) => (step.needs || []).includes(id));
+  return next ? loadStep(next) : loadColumns();
+}
+// Changing a part empties every part after it and everything read from the table.
+function resetAfter(id) {
+  const from = TABLE_PARTS.findIndex((step) => step.id === id);
+  TABLE_PARTS.slice(from + 1).forEach((step) => {
+    source[step.id] = "";
+    source.lists[step.id] = [];
+  });
   source.table = "";
   source.columns = [];
   source.entity = "";
@@ -603,12 +584,10 @@ function resetBelow(level) {
 }
 function ensureSourceLists() {
   if (!otherTable() || !MAPPING_READY) return;
-  if (!(source.lists.datasets || []).length) {
-    loadDatasets();
-  }
-  if (KIND === "snowflake" && source.database && !(source.lists.schemas || []).length) loadSchemas();
-  if (!(source.lists.tables || []).length) loadTables();
-  if (source.table_name && !source.columns.length) loadColumns();
+  TABLE_PARTS.forEach((step) => {
+    if (!(source.lists[step.id] || []).length) loadStep(step);
+  });
+  if (sourceTable() && !source.columns.length) loadColumns();
 }
 let epochGen = 0;
 async function inferSourceEpoch() {
@@ -617,8 +596,7 @@ async function inferSourceEpoch() {
   const gen = ++epochGen;
   try {
     const data = await post("/api/infer_epoch", sourceBody({
-      dataset: source.dataset, database: source.database, schema: source.schema,
-      table_name: source.table_name, table: sourceTable(), event_time: source.event_time,
+      ...partValues(), table: sourceTable(), event_time: source.event_time,
       location: source.location || document.getElementById("location").value,
       columns: source.columns, event_time_epoch: "",
     }));
@@ -653,15 +631,14 @@ function bindSource() {
     syncCards();
     formChanged();
   });
-  on("src-dataset", (v) => { source.dataset = v; resetBelow("dataset"); paintSource(); loadTables(); });
-  on("src-database", (v) => { source.database = v; resetBelow("database"); paintSource(); loadSchemas(); });
-  on("src-schema", (v) => { source.schema = v; resetBelow("schema"); paintSource(); loadTables(); });
-  on("src-table", (v) => {
-    source.table_name = v;
-    resetBelow("table_name");
-    source.table = sourceTable();
-    paintSource();
-    loadColumns();
+  TABLE_PARTS.forEach((step) => {
+    on("src-" + step.id, (v) => {
+      source[step.id] = v;
+      resetAfter(step.id);
+      source.table = sourceTable();
+      paintSource();
+      loadAfter(step.id);
+    });
   });
   on("src-entity", (v) => { source.entity = v; });
   on("src-time", (v) => pickTimestamp(v));
@@ -682,9 +659,7 @@ function bindSource() {
   });
   document.getElementById("source-other").addEventListener("click", () => setSourceMode("table"));
   document.getElementById("src-refresh").addEventListener("click", async () => {
-    await loadDatasets();
-    if (KIND === "snowflake") await loadSchemas();
-    await loadTables();
+    for (const step of TABLE_PARTS) await loadStep(step);
     await loadColumns();
   });
 }

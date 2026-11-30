@@ -36,6 +36,7 @@ from .catalog import (
     datasets_from_form,
     roles_from_form,
     schemas_from_form,
+    table_steps,
     tables_from_form,
     type_sets,
     warehouses_from_form,
@@ -50,6 +51,7 @@ from .extras import extra_commands, install_command, run_install
 from .config import (
     FUNNEL_KEYS,
     RETENTION_KEYS,
+    RETENTION_SCOPE,
     config_path,
     load,
     mapping_ready,
@@ -185,6 +187,8 @@ def _page(request: Request, template: str, screen: str, cfg: dict) -> HTMLRespon
             "filter_ui": filter_ui(user),
             "mapping_ready": mapping_ready(cfg),
             "reporting_timezones": REPORTING_TIMEZONES,
+            "table_steps": table_steps(kind),
+            "retention_scope": RETENTION_SCOPE,
         },
     )
 
@@ -340,7 +344,7 @@ async def api_columns(request: Request) -> JSONResponse:
 def _other_table(form: dict[str, Any]) -> bool:
     """A catalog call about a table a report reads instead of Setup's: its
     answer belongs to that report's own saved form, not to Setup's mapping."""
-    return str(form.get("scope") or "").strip().lower() == "retention"
+    return str(form.get("scope") or "").strip().lower() == RETENTION_SCOPE
 
 
 def _layout_force(form: dict[str, Any]) -> bool:
