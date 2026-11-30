@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -72,6 +74,12 @@ def test_project_iam_http_failure_names_the_failure(google_stack):
         status=403, body={"error": {"message": "API not enabled"}}
     )
     with pytest.raises(AdapterError, match="HTTP 403.*API not enabled"):
+        bq.test_project_iam(project="p")
+
+
+def test_project_iam_without_the_client_session_raises_for_the_dry_run_fallback(google_stack):
+    google_stack.client._http = None
+    with pytest.raises(AdapterError, match="could not check project permissions"):
         bq.test_project_iam(project="p")
 
 
@@ -292,6 +300,29 @@ def test_snowflake_denial_blocks_save_with_role_and_warehouse_named(monkeypatch,
     client.post("/api/job_access", json=body)
     res = client.post("/api/save", json=body).json()
     assert res["ok"] is False and "R has no USAGE on WH, so it cannot run queries there." in res["error"]
+
+
+def test_snowflake_denial_blocks_a_save_whose_role_and_warehouse_were_disabled(monkeypatch, tmp_path):
+    """A catalogue load disables Role and Warehouse, so the autosave form omits them while
+    the stored mapping keeps them. Mutation: judge the raw form in _job_refusal and this goes red."""
+    client = _client(monkeypatch, tmp_path)
+    full = {"kind": "snowflake", "account": "xy", "user": "U", "role": "R", "warehouse": "WH"}
+    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "ok"})
+    assert client.post("/api/save", json=full).json()["ok"] is True
+    asked: list[tuple] = []
+
+    def denied(form):
+        asked.append((form.get("role"), form.get("warehouse")))
+        return {"status": "denied", "role": "R", "warehouse": "WH"}
+
+    monkeypatch.setattr(main_mod, "job_access_from_form", denied)
+    client.post("/api/job_access", json=full)
+    partial = {k: v for k, v in full.items() if k not in ("role", "warehouse")}
+    partial["database"] = "DB"
+    res = client.post("/api/save", json=partial).json()
+    assert res["ok"] is False and "R has no USAGE on WH" in res["error"]
+    assert asked == [("R", "WH"), ("R", "WH")]  # the save's re-check asks about the stored target
+    assert json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8")).get("database") != "DB"
 
 
 def test_key_separates_billing_projects_and_credentials():
