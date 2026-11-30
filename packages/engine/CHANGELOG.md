@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.0](https://github.com/gordonkjlee/factcat/compare/v0.8.0...v0.9.0) (2026-11-30)
+
+
+### Features
+
+* **app:** Retention screen ([#135](https://github.com/gordonkjlee/factcat/issues/135)) ([8242839](https://github.com/gordonkjlee/factcat/commit/8242839e404d45cee1300409bbb8cbcd4fb72aa0))
+* **engine:** retention entry_where, cohort_where and on_or_after; result rows gain cohort_first_at and cohort_last_at ([ba04d07](https://github.com/gordonkjlee/factcat/commit/ba04d077937befb524ab36a4e824bdd087c6f5d0))
+
+
+### Bug Fixes
+
+* **engine:** keep a maintainer's note out of the generated retention SQL ([#136](https://github.com/gordonkjlee/factcat/issues/136)) ([0c013e4](https://github.com/gordonkjlee/factcat/commit/0c013e45e67d816f85be4eff72f18fab289f3e08))
+* **engine:** retention periods count elapsed 24-hour days from entry, not calendar days ([ba04d07](https://github.com/gordonkjlee/factcat/commit/ba04d077937befb524ab36a4e824bdd087c6f5d0))
+
 ## [0.8.0](https://github.com/gordonkjlee/factcat/compare/v0.7.0...v0.8.0) (2026-11-30)
 
 
