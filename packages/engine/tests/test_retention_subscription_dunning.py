@@ -22,7 +22,7 @@ from .conftest import RETAINED
 
 def _run(con, spec: RetentionSpec) -> dict[tuple[str, int], float]:
     rows = con.execute(retention_sql(spec)).fetchall()
-    return {(str(cohort)[:10], int(period)): pct for cohort, period, _, _, pct in rows}
+    return {(str(cohort)[:10], int(period)): pct for cohort, period, _, _, pct, *_ in rows}
 
 
 def _spec(**overrides) -> RetentionSpec:

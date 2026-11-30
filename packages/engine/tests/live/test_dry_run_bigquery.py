@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 import pytest
 
-from factcat import FunnelSpec, funnel_sql
+from factcat import FunnelSpec, RetentionSpec, funnel_sql, retention_sql
 from factcat.warehouses import (
     ADAPTERS,
     CAP_DRY_RUN,
@@ -309,6 +309,42 @@ def test_funnel_dry_run(kind, within_days, time_of, live, sqlglot_warnings):
         entry_where=f"{event_time} IS NOT NULL",
     )
     _dry(live, funnel_sql(spec, dialect=live.adapter.dialect), sqlglot_warnings)
+
+
+# ---------------------------------------------------------------- retention
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("time_of", ["instant", "date", "date_entry"])
+@pytest.mark.parametrize("entry", [False, True])
+def test_retention_dry_run(kind, entry, time_of, live, sqlglot_warnings):
+    """The elapsed clock differences two instants that may be DATEs, or a DATE
+    entry and an instant return; only the warehouse can say both types fit."""
+    _ready(kind, live)
+    form = live.form()
+    event_column, event_time = form.get("event_column"), form["event_time"]
+    if form.get("event_time_epoch"):
+        pytest.skip("an epoch time column reaches the library through the app's instant wrapper")
+    entity_time = event_time
+    if time_of == "date":
+        event_time = entity_time = f"DATE({event_time})"
+    elif time_of == "date_entry":
+        entity_time = f"DATE({event_time})"
+    probe = f"{event_column} = '{PROBE_EVENT}'" if event_column else "TRUE"
+    extra: dict[str, Any] = {}
+    if entry:
+        extra = dict(entry_where=probe, cohort_where="cohort_ts IS NOT NULL", on_or_after=True)
+    spec = RetentionSpec(
+        table=qualified_table(form),
+        entity=form["entity"],
+        entity_time=entity_time,
+        event_time=event_time,
+        period_days=7,
+        n_periods=8,
+        retained=f"{probe} AND within_period_offset <= 5",
+        **extra,
+    )
+    _dry(live, retention_sql(spec, dialect=live.adapter.dialect), sqlglot_warnings)
 
 
 def _funnel_form(live: Any, **extra: Any) -> dict[str, Any]:

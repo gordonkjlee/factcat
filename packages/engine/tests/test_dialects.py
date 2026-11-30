@@ -47,6 +47,13 @@ RETENTION = RetentionSpec(
     retained="status = 'collected' AND within_period_offset <= 5",
 )
 
+RETENTION_ENTRY = dataclasses.replace(
+    RETENTION,
+    entry_where="status = 'collected'",
+    cohort_where="cohort_ts >= DATE '2026-01-01'",
+    on_or_after=True,
+)
+
 FUNNEL = FunnelSpec(
     table="events",
     entity="entity_id",
@@ -443,6 +450,40 @@ def test_retention_emits_without_warnings(dialect, sqlglot_warnings):
     )
     assert GRID_RELATION in sql, "the period grid CTE was not attached"
     assert "GENERATE_SERIES" not in sql.upper() or dialect in ("duckdb", "postgres")
+
+
+@pytest.mark.parametrize("dialect", SUPPORTED)
+def test_retention_entry_and_on_or_after_emit_without_warnings(dialect, sqlglot_warnings):
+    sql = retention_sql(RETENTION_ENTRY, dialect=dialect)
+    assert sqlglot_warnings.messages == [], (
+        f"sqlglot warned while emitting for {dialect}: {sqlglot_warnings.messages}"
+    )
+    assert "factcat_elapsed_operand" not in sql.lower(), "an elapsed operand was not spliced"
+    assert "fc_last_period" in sql
+
+
+def test_bigquery_elapsed_days_take_timestamp_operands():
+    """BigQuery refuses a sub-day DATE_DIFF on DATE, so both operands are cast.
+    Mutation: drop the BigQuery branch of ``elapsed_operand`` -> red."""
+    sql = " ".join(retention_sql(RETENTION, dialect="bigquery").split())
+    assert "CAST(b.fc_event_ts AS TIMESTAMP)" in sql
+    assert "CAST(c.cohort_ts AS TIMESTAMP)" in sql
+    assert "MILLISECOND" in sql
+
+
+@pytest.mark.parametrize("dialect", SUPPORTED)
+def test_retention_elapsed_clock_uses_a_unit_every_dialect_accepts(dialect):
+    """Trino and Presto's date_diff stops at milliseconds; sqlglot passes a finer
+    unit through without a warning. Mutation: count in microseconds -> red."""
+    for spec in (RETENTION, RETENTION_ENTRY):
+        sql = retention_sql(spec, dialect=dialect).upper()
+        assert "MICROSECOND" not in sql and "NANOSECOND" not in sql
+
+
+def test_snowflake_elapsed_days_keep_the_operands_and_count_milliseconds():
+    """Pins Snowflake's shape: no operand cast, a millisecond DATEDIFF."""
+    sql = "".join(retention_sql(RETENTION, dialect="snowflake").split()).upper()
+    assert "DATEDIFF(MILLISECOND,C.COHORT_TS,B.FC_EVENT_TS)" in sql
 
 
 @pytest.mark.parametrize("dialect", SUPPORTED)

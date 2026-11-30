@@ -168,25 +168,52 @@ class RetentionSpec:
                        user: a subscription, a household, a device, a seat or an
                        account are all valid, and they give different answers on the
                        same data.
-        entity_time:   expression giving the entity's cohort entry instant.
+        entity_time:   expression giving the entity's cohort entry instant. Each
+                       entity enters once, at its earliest ``entity_time`` over every
+                       row that passes ``where`` and ``entry_where``. A row with no
+                       entity or no entry instant never enters.
         event_time:    expression giving the instant of an observation.
-        period_days:   period length in days. Arbitrary. 35 is a 30-day billing cycle
+        period_days:   period length in elapsed days (24-hour spans) from each
+                       entity's own entry. Arbitrary. 35 is a 30-day billing cycle
                        plus a 5-day dunning window, and no calendar bucket expresses it.
-        n_periods:     how many periods to project.
+        n_periods:     the last period reported; periods ``0..n_periods`` are emitted.
         retained:      arbitrary SQL boolean deciding whether a row counts as retention
                        for its period. May reference any source column plus the derived
-                       columns below.
-        cohort_bucket: expression bucketing entities into cohorts.
-        where:         optional filter applied to the source relation.
+                       columns below. Period 0 is decided by it too.
+        cohort_bucket: expression bucketing entities into cohorts. May reference
+                       ``cohort_ts``, the entity's entry instant.
+        where:         optional filter applied to the source relation, so to entries
+                       and returns alike.
+        entry_where:   optional SQL boolean choosing which rows may be an entity's
+                       entry (a start event, typically). Returns still see every row
+                       that passes ``where``. An entity with no such row is in no
+                       cohort.
+        cohort_where:  optional SQL boolean over ``cohort_ts`` choosing which cohorts
+                       are reported (a date range, typically). It applies after each
+                       entity's first entry ever is found, so an entity that first
+                       entered before the range is left out rather than entering
+                       again at a later qualifying row.
+        on_or_after:   False (default) counts an entity in period N only if it is
+                       retained in N. True counts it in N if it is retained in N or
+                       any later period, shown or not.
 
     Derived columns available to ``retained``:
         ``offset_days``
-            whole days from the entity's cohort entry.
+            elapsed days (24-hour spans) since cohort entry, floored. On DATE
+            columns this is the difference in days.
         ``period_index``
             which period the observation falls in, counting from zero.
         ``within_period_offset``
-            whole days since this period opened. A 5-day dunning window is
+            elapsed days since this period opened. A 5-day dunning window is
             ``within_period_offset <= 5``.
+
+    Output columns, in order: ``cohort``, ``period_index``, ``cohort_size``,
+    ``retained_entities``, ``retention_pct``, ``cohort_first_at`` and
+    ``cohort_last_at`` (the earliest and latest entry in the cohort, so a caller
+    can tell which periods every member has finished).
+
+    A DATE ``entity_time`` against a zoned ``event_time`` is midnight UTC on
+    BigQuery and the session zone's midnight on other warehouses.
     """
 
     table: str
@@ -198,6 +225,9 @@ class RetentionSpec:
     retained: str
     cohort_bucket: str = "date_trunc('month', cohort_ts)"
     where: str | None = None
+    entry_where: str | None = None
+    cohort_where: str | None = None
+    on_or_after: bool = False
 
     def __post_init__(self) -> None:
         if self.period_days < 1:
@@ -206,6 +236,10 @@ class RetentionSpec:
             raise ValueError("n_periods must be >= 1")
         if not self.retained.strip():
             raise ValueError("retained must be a SQL boolean expression")
+        for name in ("entry_where", "cohort_where"):
+            value = getattr(self, name)
+            if value is not None and not value.strip():
+                raise ValueError(f"{name} must be a SQL boolean expression if set")
 
 
 @dataclass(frozen=True)
