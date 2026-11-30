@@ -219,7 +219,8 @@ def _creds(form: dict[str, Any]) -> str | None:
     return raw or None
 
 
-def _sf_auth(form: dict[str, Any]) -> dict[str, Any]:
+def sf_auth(form: dict[str, Any]) -> dict[str, Any]:
+    """Snowflake connection keywords from a Setup form, for every catalogue and grant call."""
     out: dict[str, Any] = {
         "account": (form.get("account") or "").strip(),
         "user": (form.get("user") or "").strip(),
@@ -240,7 +241,7 @@ def _sf_auth(form: dict[str, Any]) -> dict[str, Any]:
 def roles_from_form(form: dict[str, Any]) -> list[str]:
     if form_kind(form) != "snowflake":
         raise ValueError("roles are a Snowflake catalog step")
-    auth = _sf_auth(form)
+    auth = sf_auth(form)
     auth.pop("warehouse", None)
     auth.pop("role", None)
     return sf_list_roles(**auth)
@@ -249,14 +250,14 @@ def roles_from_form(form: dict[str, Any]) -> list[str]:
 def warehouses_from_form(form: dict[str, Any]) -> dict[str, Any]:
     if form_kind(form) != "snowflake":
         raise ValueError("compute warehouses are a Snowflake catalog step")
-    auth = _sf_auth(form)
+    auth = sf_auth(form)
     auth.pop("warehouse", None)
     return sf_list_warehouses(**auth)
 
 
 def datasets_from_form(form: dict[str, Any]) -> list[dict[str, str]]:
     if form_kind(form) == "snowflake":
-        return list_databases(**_sf_auth(form))
+        return list_databases(**sf_auth(form))
     project = (
         form.get("data_project")
         or form.get("project")
@@ -274,7 +275,7 @@ def schemas_from_form(form: dict[str, Any]) -> list[str]:
     database = (form.get("database") or form.get("write_database") or "").strip()
     if not database:
         raise ValueError("database is required")
-    return sf_list_schemas(database=database, **_sf_auth(form))
+    return sf_list_schemas(database=database, **sf_auth(form))
 
 
 def tables_from_form(form: dict[str, Any]) -> dict[str, Any]:
@@ -285,7 +286,7 @@ def tables_from_form(form: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("database is required")
         if not schema:
             raise ValueError("schema is required")
-        return sf_list_tables(database=database, schema=schema, **_sf_auth(form))
+        return sf_list_tables(database=database, schema=schema, **sf_auth(form))
     project = (form.get("data_project") or form.get("project") or "").strip()
     dataset = (form.get("dataset") or "").strip()
     if not project:
@@ -302,7 +303,7 @@ def columns_from_form(form: dict[str, Any]) -> dict[str, Any]:
             database=database,
             schema=schema,
             table=table,
-            **_sf_auth(form),
+            **sf_auth(form),
         )
     else:
         project = (form.get("data_project") or form.get("project") or "").strip()
