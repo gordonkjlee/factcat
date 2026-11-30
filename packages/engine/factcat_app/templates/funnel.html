@@ -1031,8 +1031,10 @@ function captionFor(body) {
   }
   const n = Number(body.funnel_window_days);
   const days = n + (n === 1 ? " day" : " days");
-  return head + "each later step within " + days + " of their step 1 (24-hour days). "
-    + ENTITIES + " that entered in the last " + days + " may still convert.";
+  const rule = head + "each later step within " + days + " of their step 1 (24-hour days).";
+  // Only while some entrant's window is still open is the count provisional.
+  if (to < shiftIso(todayIso(), -n)) return rule;
+  return rule + " " + ENTITIES + " that entered in the last " + days + " may still convert.";
 }
 function selectTab(name) {
   ["chart", "table", "sql"].forEach((t) => {

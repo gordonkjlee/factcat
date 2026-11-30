@@ -302,6 +302,8 @@ FUNNEL_VARIANTS = {
     "this_week": {"funnel_range": {"range_mode": "this", "range_unit": "week"}},
     "previous_month": {"funnel_range": {"range_mode": "previous", "range_unit": "month"}},
     "zoned_datetime": {"event_time_tz": "Europe/Berlin"},
+    "epoch_seconds": {"event_time_epoch": "seconds"},
+    "epoch_millis": {"event_time_epoch": "milliseconds"},
 }
 
 
