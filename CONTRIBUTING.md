@@ -1,8 +1,8 @@
 # Contributing to Factcat
 
 Factcat is product analytics on the event model already in a data warehouse. It generates
-SQL, runs it in your warehouse, and never ingests. One person maintains it on a weekly release
-cycle. This page is what you need before opening an issue or a pull request.
+SQL, runs it in your warehouse, and never ingests. One person maintains it and releases
+when ready. This page is what you need before opening an issue or a pull request.
 
 ## Set up
 
@@ -73,10 +73,10 @@ welcome; replacing the general form is not.
 
 ## How the maintainer works
 
-One person, weekly cycle. Issues are triaged on Mondays. Pull requests are reviewed within
-the week. An outside PR gets the same review gates as the maintainer's own before merge.
-Automated merges apply only to the maintainer's own small PRs; nothing from outside merges
-without a human review.
+One person maintains the project and releases when ready. Issues and pull
+requests are read as time allows. An outside PR gets the same review gates as
+the maintainer's own before merge. Automated merges apply only to the
+maintainer's own small PRs; nothing from outside merges without a human review.
 
 ## Licence
 
