@@ -15,7 +15,8 @@ project. Dataset, table, entity id, and timestamp are not in that cache —
 pick them here. Location is taken from the dataset.
 
 Need BigQuery Job User on the billing project and Data Viewer on the
-dataset.
+dataset. Setup checks `bigquery.jobs.create` on the billing project when the
+field settles (free: nothing is billed) and will not save a mapping that lacks it.
 
 **Dataset** and **table** are lists after the billing project is set.
 They stay visible and greyed until then, same as Snowflake's catalog

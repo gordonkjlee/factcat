@@ -105,7 +105,9 @@ entity, not of users. **Active** is a rolling count: on each day, the distinct
 entities with a row in the trailing `window_days` days ending that day, so
 `window_days=1`, `7` and `30` are daily, weekly and monthly active users. Keep
 the default day bucket for Active: the series is one value per day (a DATE), and a
-weekly or monthly figure is the value on the day you pick. On a
+weekly or monthly figure is the value on the day you pick. To report from a date, pass
+`report_from` and let your `where` reach `window_days - 1` days earlier, or the first
+days count only part of their window. On a
 numeric column: **Sum**, **Average**, **Median**, and
 **Distinct** (mean distinct values per entity). Not min/max.
 

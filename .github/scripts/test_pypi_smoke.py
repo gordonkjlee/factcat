@@ -94,11 +94,12 @@ def test_install_plan_pip_installs_extras_then_smokes():
 
 
 def test_install_plan_uv_uses_tool_install_and_run():
-    """The uv leg pins the same version on both the install and the run, and ignores the venv python."""
+    """The uv leg pins the same version on both the install and the run, ignores the venv python,
+    and revalidates uv's cached index answer for factcat on both (drop either flag and this fails)."""
     plan = install_plan("0.5.1", "", "uv", python="/venv/bin/python")
     assert plan == [
-        ["uv", "tool", "install", "factcat==0.5.1"],
-        ["uv", "tool", "run", "--from", "factcat==0.5.1", "python", "-c", SMOKE],
+        ["uv", "tool", "install", "--refresh-package", "factcat", "factcat==0.5.1"],
+        ["uv", "tool", "run", "--refresh-package", "factcat", "--from", "factcat==0.5.1", "python", "-c", SMOKE],
     ]
     with pytest.raises(ValueError, match="installer"):
         install_plan("0.5.1", "", "conda")
