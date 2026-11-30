@@ -70,8 +70,9 @@
     .card-actions .linkish { margin: 0; }
     .card .hint { margin: 0.35rem 0 0; font-size: 0.72rem; line-height: 1.45; }
     #entry-time { width: auto; min-width: 0; margin: 0 0.15rem; padding: 0.1rem 0.3rem; font-size: 0.72rem; }
+    /* Labels share the top line; controls without a label sit on the control line. */
     .retention-toolbar {
-      display: flex; align-items: flex-end; flex-wrap: wrap; gap: 0.6rem 1rem;
+      display: flex; align-items: flex-start; flex-wrap: wrap; gap: 0.6rem 1rem;
       margin: 0.9rem 0 0.25rem;
     }
     .toolbar-field label { margin: 0 0 0.2rem; }
@@ -110,9 +111,13 @@
     .curve-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; font-size: 0.72rem; color: var(--fc-ink-soft); margin: 0 0 0.3rem; }
     .curve-legend i { display: inline-block; width: 1rem; height: 2px; vertical-align: middle; margin-right: 0.3rem; }
     .curve-legend [hidden] { display: none !important; }
-    .curve-canvas { position: relative; height: 12rem; }
+    .retention-toolbar > .toolbar-cluster, .retention-toolbar > #run-row { align-self: flex-end; }
+    /* The curve and the grid scroll together, so a point stays over its column. */
     .hm-wrap { position: relative; overflow-x: auto; }
+    .hm-wrap > .curve-canvas, table.hm { min-width: calc(12.1rem + var(--hm-periods, 8) * 3.2rem); }
+    .curve-canvas { position: relative; height: 12rem; }
     table.hm { border-collapse: separate; border-spacing: 2px; font-size: 0.74rem; width: 100%; table-layout: fixed; margin: 0; }
+    table.hm td, table.hm th { border: 0; }
     table.hm th { font-weight: 600; color: var(--fc-slate); font-size: 0.68rem; text-align: center; padding: 0.15rem 0; }
     table.hm th.l, table.hm td.l { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 0.2rem; }
     table.hm th.size, table.hm td.size { text-align: right; padding-right: 0.5rem; }
@@ -304,8 +309,8 @@
           <span><i style="background:var(--fc-ochre)"></i>Average, completed periods</span>
           <span id="legend-row" hidden><i style="background:var(--fc-slate)"></i><span id="legend-row-text"></span></span>
         </div>
-        <div class="curve-canvas"><canvas id="chart"></canvas></div>
         <div class="hm-wrap" id="hm-wrap">
+          <div class="curve-canvas"><canvas id="chart"></canvas></div>
           <table class="hm" id="heatmap"></table>
           <div id="hm-tip" role="tooltip" hidden></div>
         </div>
@@ -1224,6 +1229,7 @@ function renderHeatmap(data) {
   const table = document.getElementById("heatmap");
   table.innerHTML = "";
   const n = (data.average || []).length;
+  document.getElementById("hm-wrap").style.setProperty("--hm-periods", String(n));
   const p = data.period_days;
   const word = (data.entities_label || entitiesWord());
   const colgroup = document.createElement("colgroup");
