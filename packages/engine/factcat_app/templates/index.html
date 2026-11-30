@@ -1333,6 +1333,8 @@ const cachedColumns = {{ config.columns|tojson }};
 let eventNameCacheMeta = {{ (config.event_name_cache or {})|tojson }};
 let chart;
 let tableRows = [];
+// The run's arm labels in card order: card 1 is always line 1 and its colour.
+let seriesOrder = [];
 let lastRun = null;
 let sortKey = "";
 let sortDir = 1;
@@ -4520,14 +4522,43 @@ const SERIES_COLORS = [
   "#3D6F8A",
 ];
 const MUTED = "#8A8178";
+// A row's card: its series cell is the arm label, or the label then its
+// groups. The longest label wins, as one label can prefix another.
+function seriesRank(cell) {
+  if (cell == null || !seriesOrder.length) return 0;
+  const text = String(cell);
+  let best = seriesOrder.length;
+  let bestLen = -1;
+  seriesOrder.forEach((label, i) => {
+    if ((text === label || text.startsWith(label + " · ")) && label.length > bestLen) {
+      best = i;
+      bestLen = label.length;
+    }
+  });
+  return best;
+}
+// Within a card, rows keep the order they arrived in, so its groups do too.
+function orderRowsByCard(rows) {
+  const firstAt = new Map();
+  rows.forEach((r, i) => { if (!firstAt.has(r.bucketRaw)) firstAt.set(r.bucketRaw, i); });
+  const byCard = isCyclicGrain(resultGrain());
+  return rows
+    .map((r, i) => [r, i])
+    .sort(([a, ai], [b, bi]) => (byCard ? 0 : firstAt.get(a.bucketRaw) - firstAt.get(b.bucketRaw))
+      || a.rank - b.rank || ai - bi)
+    .map(([r]) => r);
+}
 function seriesNames() {
   const names = [];
-  const seen = new Set();
+  const rank = new Map();
   for (const row of tableRows) {
     const s = row.series || "";
-    if (!seen.has(s)) { seen.add(s); names.push(s); }
+    if (!rank.has(s)) { rank.set(s, row.rank || 0); names.push(s); }
   }
-  return names;
+  return names
+    .map((s, i) => [s, i])
+    .sort(([a, ai], [b, bi]) => rank.get(a) - rank.get(b) || ai - bi)
+    .map(([s]) => s);
 }
 function effectiveChartType(n) {
   const chosen = document.getElementById("chart_type").value || "auto";
@@ -4966,7 +4997,8 @@ form.addEventListener("submit", async (e) => {
     document.getElementById("result-table").hidden = false;
     setTableActions("table");
     snapshotLastRun(body);
-    tableRows = (data.rows || []).map((row) => {
+    seriesOrder = Array.isArray(data.series_order) ? data.series_order : [];
+    tableRows = orderRowsByCard((data.rows || []).map((row) => {
       const dims = {};
       Object.keys(row).forEach((k) => {
         if (k !== "bucket" && k !== "value" && k !== "incomplete" && k !== "series") dims[k] = row[k];
@@ -4977,11 +5009,12 @@ form.addEventListener("submit", async (e) => {
         value: row.value,
         series: seriesFromRow(row),
         seriesCell: "series" in row ? row.series : undefined,
+        rank: seriesRank(row.series),
         dims,
         dimKeys: Object.keys(dims),
         incomplete: !!row.incomplete,
       };
-    });
+    }));
     sortKey = "";
     sortDir = 1;
     renderTable();

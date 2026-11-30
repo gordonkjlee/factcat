@@ -1,0 +1,151 @@
+"""Overlay series keep card order.
+
+Mutations that must fail here: drop ``series_order`` from the run body; sort
+``seriesNames`` by first arrival instead of rank.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from factcat.warehouses import QueryResult
+from factcat_app.main import APP_DIR, app
+
+TEMPLATE = Path(APP_DIR) / "templates" / "index.html"
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="node runs the page's own functions")
+
+MAPPING = {
+    "project": "p",
+    "location": "EU",
+    "table": "analytics.events",
+    "dataset": "analytics",
+    "table_name": "events",
+    "entity": "account_id",
+    "event_time": "occurred_at",
+    "event_column": "event_name",
+    "grain": "day",
+    "lookback_days": 30,
+}
+CARDS = [
+    {"event": "page_view", "filters": [], "measure": "active", "window_days": 1},
+    {"event": "page_view", "filters": [], "measure": "active", "window_days": 7},
+    {"event": "page_view", "filters": [], "measure": "active", "window_days": 30},
+    {
+        "kind": "any_of",
+        "members": [
+            {"event": "signup", "filters": []},
+            {"event": "checkout", "filters": []},
+        ],
+        "measure": "total",
+    },
+    {"event": "checkout", "filters": [], "measure": "uniques"},
+]
+LABELS = [
+    "page_view · Daily active users (1 day)",
+    "page_view · Weekly active users (7 days)",
+    "page_view · Monthly active users (30 days)",
+    "signup or checkout",
+    "checkout",
+]
+
+
+def _js_function(source: str, name: str) -> str:
+    """A top-level function of the page, verbatim: from its line to the closing brace."""
+    match = re.search(rf"^function {name}\(.*?^}}$", source, re.S | re.M)
+    assert match, f"{name} not found in the page"
+    return match.group(0)
+
+
+def _node(script: str):
+    out = subprocess.run(
+        [NODE, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True
+    )
+    return json.loads(out.stdout)
+
+
+def test_run_returns_series_order_in_card_order(monkeypatch, tmp_path):
+    monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
+    warehouse = MagicMock()
+    # The warehouse's order is not the cards': last card first.
+    warehouse.run.return_value = QueryResult(
+        rows=[
+            {"bucket": "2026-01-05", "series": label, "fc_roll": 0, "value": 1}
+            for label in reversed(LABELS)
+        ]
+    )
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: warehouse)
+    res = TestClient(app).post("/api/run", json={**MAPPING, "series": CARDS})
+    body = res.json()
+    assert body["ok"] is True, body
+    assert body["series_order"] == LABELS
+    # Each name is the literal its arm emits as `series`, arm by arm.
+    sql = warehouse.run.call_args.args[0]
+    at = [sql.index(f"'{label}' AS series") for label in LABELS]
+    assert at == sorted(at)
+
+
+def test_single_series_run_has_no_order(monkeypatch, tmp_path):
+    monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(rows=[{"bucket": "2026-01-05", "value": 1}])
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: warehouse)
+    body = TestClient(app).post("/api/run", json={**MAPPING, "series": CARDS[:1]}).json()
+    assert body["series_order"] == []
+
+
+def test_page_orders_rows_by_the_runs_series_order():
+    source = TEMPLATE.read_text(encoding="utf-8")
+    assert "seriesOrder = Array.isArray(data.series_order)" in source
+    assert "tableRows = orderRowsByCard(" in source
+    assert "const names = seriesNames();" in _js_function(source, "drawChart")
+
+
+@needs_node
+@pytest.mark.parametrize("grain", ["day", "day_of_week"])
+def test_legend_and_table_follow_card_order(grain):
+    """Cards Daily, Weekly, Monthly whose rows arrive Monthly, Daily, Weekly
+    draw and tabulate as Daily, Weekly, Monthly; a card's groups keep their order."""
+    source = TEMPLATE.read_text(encoding="utf-8")
+    order = ["Daily", "Weekly", "Monthly", "Daily · x"]
+    arrived = [
+        ("Monthly", "b1"), ("Daily · US", "b1"), ("Daily · DE", "b1"), ("Weekly", "b1"),
+        ("Daily · x · US", "b1"),
+        ("Monthly", "b2"), ("Weekly", "b2"), ("Daily · US", "b2"), ("Daily · DE", "b2"),
+        ("Daily · x · US", "b2"),
+    ]
+    if grain == "day_of_week":
+        # Cyclic rows arrive line by line (fill_cyclic_buckets).
+        first = [s for s, _ in arrived]
+        arrived.sort(key=lambda r: first.index(r[0]))
+    script = "\n".join(
+        [
+            "let tableRows = [];",
+            f"let seriesOrder = {json.dumps(order)};",
+            f"function resultGrain() {{ return {json.dumps(grain)}; }}",
+            _js_function(source, "isCyclicGrain"),
+            _js_function(source, "seriesRank"),
+            _js_function(source, "orderRowsByCard"),
+            _js_function(source, "seriesNames"),
+            f"const raw = {json.dumps(arrived)};",
+            "tableRows = orderRowsByCard(raw.map(([s, b]) => ({ series: s, bucketRaw: b, rank: seriesRank(s) })));",
+            "console.log(JSON.stringify({ names: seriesNames(), table: tableRows.map((r) => [r.series, r.bucketRaw]) }));",
+        ]
+    )
+    got = _node(script)
+    assert got["names"] == ["Daily · US", "Daily · DE", "Weekly", "Monthly", "Daily · x · US"]
+    lines = ["Daily · US", "Daily · DE", "Weekly", "Monthly", "Daily · x · US"]
+    if grain == "day_of_week":
+        want = [[s, b] for s in lines for b in ("b1", "b2")]
+    else:
+        want = [[s, b] for b in ("b1", "b2") for s in lines]
+    assert got["table"] == want
+
