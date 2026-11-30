@@ -229,6 +229,17 @@ def test_setup_renders(monkeypatch, tmp_path):
     assert "gcloud config get-value project" in res.text
 
 
+def test_invalidating_a_catalog_step_clears_its_ring(monkeypatch, tmp_path):
+    """The in-flight load's finally returns early once the generation moves on, so the
+    invalidation itself must hide the ring, or it spins with no load behind it."""
+    monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
+    text = TestClient(app).get("/setup").text
+    body = text.split("function invalidateStep(id) {", 1)[1].split("\n}\n", 1)[0]
+    assert "gens[id] = (gens[id] || 0) + 1;" in body
+    assert "stepTargets(step)" in body
+    assert "setLoading(el, false)" in body
+
+
 def test_setup_seeds_write_destination(monkeypatch, tmp_path):
     _map_cfg(
         tmp_path,

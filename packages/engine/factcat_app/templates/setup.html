@@ -678,6 +678,12 @@ function invalidateStep(id) {
   failed[id] = false;
   loading[id] = false;
   gens[id] = (gens[id] || 0) + 1;
+  // A load in flight now sees a newer generation and leaves its ring to us.
+  const step = Object.values(CATALOG).flat().find((s) => s.id === id);
+  for (const target of step ? stepTargets(step) : [id]) {
+    const el = document.getElementById(target);
+    if (el) setLoading(el, false);
+  }
 }
 function resetFetched() {
   for (const step of kindSteps()) invalidateStep(step.id);
