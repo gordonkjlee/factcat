@@ -19,6 +19,7 @@ from typing import Any, Callable
 
 import pytest
 
+from factcat import FunnelSpec, funnel_sql
 from factcat.warehouses import (
     ADAPTERS,
     CAP_DRY_RUN,
@@ -33,6 +34,7 @@ from factcat_app.query import (
     event_name_cache_rebuild_sql,
     event_values_sql,
     events_sql_from_form,
+    qualified_table,
 )
 
 pytestmark = pytest.mark.live
@@ -276,6 +278,33 @@ def test_events_shapes_dry_run(kind, shape, live, sqlglot_warnings):
     _ready(kind, live)
     form = EVENT_SHAPES[shape](live)
     _dry(live, events_sql_from_form(form), sqlglot_warnings)
+
+
+# ---------------------------------------------------------------- funnel
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("within_days", [7, None])
+def test_funnel_dry_run(kind, within_days, live, sqlglot_warnings):
+    """The elapsed window adds an hour interval to the mapped time column's own
+    type; only the warehouse can say that type accepts it."""
+    _ready(kind, live)
+    form = live.form()
+    event_column, event_time = form.get("event_column"), form["event_time"]
+    if not event_column:
+        pytest.skip("the mapping has no event column")
+    if form.get("event_time_epoch"):
+        pytest.skip("an epoch time column reaches the library through the app's instant wrapper")
+    step = f"{event_column} = '{PROBE_EVENT}'"
+    spec = FunnelSpec(
+        table=qualified_table(form),
+        entity=form["entity"],
+        event_time=event_time,
+        steps=(step, step, step),
+        within_days=within_days,
+        entry_where=f"{event_time} IS NOT NULL",
+    )
+    _dry(live, funnel_sql(spec, dialect="bigquery"), sqlglot_warnings)
 
 
 # ---------------------------------------------------------------- managed
