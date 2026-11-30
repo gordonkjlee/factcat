@@ -393,7 +393,8 @@ behind it is [`packages/engine/CHANGELOG.md`](packages/engine/CHANGELOG.md).
 
 ## Run the app
 
-The app is a local web page. It does not ingest your data. It generates SQL and runs it
+The app is a local web page with two report screens, **Events** and **Funnel**. It does
+not ingest your data. It generates SQL and runs it
 in **your** warehouse (BigQuery; Snowflake is experimental). No Docker. Start it from **your warehouse
 repo** (or any project directory); that is where `.factcat.json` is written.
 
@@ -438,6 +439,12 @@ reachable; until a mapping is ready it shows a prompt, Run is disabled,
 and Setup has a marker. **Preferences** sits above Setup (wording,
 thousand/decimal separators, weekday/month display, time of day). Those
 follow the person in `~/.factcat/preferences.json`, not the project file.
+
+**Funnel** (`/funnel`) reads the same table, entity and timestamp. Each step is an
+event (with optional filters) or a SQL condition. The date range picks who enters at
+step 1; a later step counts when it happens within **Complete within** days (24-hour
+spans) of that entity's step 1, or at any time with **No limit**, even after the range
+ends.
 
 **BigQuery.** After the extra is present: `gcloud auth application-default login`
 and `gcloud config set project YOUR_GCP_PROJECT`. Billing project from ADC,

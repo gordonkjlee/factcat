@@ -34,6 +34,7 @@ from factcat_app.query import (
     event_name_cache_rebuild_sql,
     event_values_sql,
     events_sql_from_form,
+    funnel_sql_from_form,
     qualified_table,
 )
 
@@ -308,6 +309,45 @@ def test_funnel_dry_run(kind, within_days, time_of, live, sqlglot_warnings):
         entry_where=f"{event_time} IS NOT NULL",
     )
     _dry(live, funnel_sql(spec, dialect=live.adapter.dialect), sqlglot_warnings)
+
+
+def _funnel_form(live: Any, **extra: Any) -> dict[str, Any]:
+    base = {
+        "funnel_steps": [{"event": PROBE_EVENT}, {"event": PROBE_EVENT}],
+        "funnel_window_days": 7,
+    }
+    base.update(extra)
+    return live.form(**base)
+
+
+def _funnel_chips(live: Any) -> dict[str, Any]:
+    col = _text(live, 1)[0]
+    chip = {"column": col, "type": "STRING", "op": "is_any_of", "value": "a, b"}
+    return _funnel_form(live, funnel_steps=[
+        {"event": PROBE_EVENT}, {"event": PROBE_EVENT, "filters": [chip]}, {"event": PROBE_EVENT},
+    ])
+
+
+FUNNEL_SHAPES: dict[str, Callable[[Any], dict[str, Any]]] = {
+    "events": lambda live: _funnel_form(live),
+    "chips": _funnel_chips,
+    "sql_step": lambda live: _funnel_form(live, funnel_steps=[
+        {"event": PROBE_EVENT}, {"mode": "sql", "sql": f"{live.mapping['event_time']} IS NOT NULL"},
+    ]),
+    "no_limit": lambda live: _funnel_form(live, funnel_no_limit=True),
+    "custom_range": lambda live: _funnel_form(live, funnel_range={
+        "range_mode": "custom", "custom_kind": "absolute",
+        "start_date": "2026-11-01", "end_date": "2026-11-30",
+    }),
+    "previous_month": lambda live: _funnel_form(live, funnel_range={"range_mode": "previous", "range_unit": "month"}),
+}
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("shape", list(FUNNEL_SHAPES))
+def test_funnel_screen_shapes_dry_run(kind, shape, live, sqlglot_warnings):
+    _ready(kind, live)
+    _dry(live, funnel_sql_from_form(FUNNEL_SHAPES[shape](live)), sqlglot_warnings)
 
 
 # ---------------------------------------------------------------- managed

@@ -14,7 +14,9 @@ from factcat import (
     PROPERTY_MEASURES,
     Breakdown,
     EventsSpec,
+    FunnelSpec,
     events_sql,
+    funnel_sql,
     shared_top_labels_sql,
 )
 from factcat.spec import BREAKDOWN_AT, MAX_WINDOW_DAYS
@@ -35,7 +37,7 @@ from factcat.dialects import (
     json_value_sql,
     splice_placeholders,
 )
-from factcat_app.config import WAREHOUSE_KINDS
+from factcat_app.config import DEFAULTS, WAREHOUSE_KINDS
 from .filters import (
     EXACT_STRING_OPS,
     FILTER_FAMILY_OPS,
@@ -2234,6 +2236,9 @@ def _shared_pick_sql(
     return shared_top_labels_sql(rank_specs, dialect)
 
 
+ROW_CAP_NOTE = '-- safety cap, not meant to be hit; adjust "Result row limit" in Setup'
+
+
 def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
     """Events SQL with a result-row crash fuse (most recent rows).
 
@@ -2301,7 +2306,7 @@ def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
         if grain == "hour" or grain in _CYCLIC_GRAINS
         else "CAST(bucket AS DATE)"
     )
-    cap_note = '-- safety cap, not meant to be hit; adjust "Result row limit" in Setup'
+    cap_note = ROW_CAP_NOTE
     if grain in _CYCLIC_GRAINS:
         return (
             f"SELECT * FROM (\n"
@@ -2318,6 +2323,163 @@ def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
         f") AS _fc_recent\n"
         f"ORDER BY {order}"
     )
+
+
+FUNNEL_STEP_CAP = 10
+FUNNEL_WINDOW_MAX = 365
+# The Events range keys a Funnel range carries. It travels as one object
+# (``funnel_range``) so a Funnel save can never write the Events range.
+FUNNEL_RANGE_KEYS = (
+    "range_mode",
+    "range_n",
+    "range_unit",
+    "include_current",
+    "exclude_current",
+    "custom_kind",
+    "start_date",
+    "end_date",
+    "rel_start_n",
+    "rel_end_n",
+)
+
+
+def _funnel_range_form(form: dict[str, Any]) -> dict[str, Any]:
+    """The form ``_time_clauses`` reads, with the Funnel's own range in place
+    of any Events range keys. Day grain: a funnel has no buckets, so the range
+    keeps whatever unit the preset names."""
+    raw = form.get("funnel_range")
+    chosen = raw if isinstance(raw, dict) and raw else DEFAULTS["funnel_range"]
+    scope = {
+        k: v
+        for k, v in form.items()
+        if k not in FUNNEL_RANGE_KEYS and k not in ("range_preset", "lookback_days")
+    }
+    scope.update({k: chosen[k] for k in FUNNEL_RANGE_KEYS if k in chosen})
+    scope.setdefault("range_mode", "last")
+    scope["grain"] = "day"
+    return scope
+
+
+def funnel_window_days(form: dict[str, Any]) -> int | None:
+    """Elapsed days a later step may follow step 1, or None for no limit."""
+    if _bool(form, "funnel_no_limit"):
+        return None
+    raw = form.get("funnel_window_days")
+    if raw in (None, ""):
+        raw = DEFAULTS["funnel_window_days"]
+    try:
+        n = int(raw)
+        whole = float(raw) == n
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Complete within must be a whole number of days") from exc
+    if not whole:
+        raise ValueError("Complete within must be a whole number of days")
+    if n < 1 or n > FUNNEL_WINDOW_MAX:
+        raise ValueError(f"Complete within must be 1 to {FUNNEL_WINDOW_MAX} days")
+    return n
+
+
+def _funnel_step(
+    step: Any, n: int, event_column: str, form: dict[str, Any]
+) -> tuple[str, str]:
+    """One step as (predicate, label). ``n`` is 1-based, as the screen numbers it."""
+    if not isinstance(step, dict):
+        raise ValueError("funnel steps must be objects")
+    label = str(step.get("label") or "").strip()
+    sql = str(step.get("sql") or "")
+    mode = str(step.get("mode") or ("sql" if sql.strip() else "event")).strip().lower()
+    if mode == "sql":
+        try:
+            pred = _single_expr(sql, f"Step {n}")
+        except ValueError:
+            raise ValueError(
+                f"Step {n}: a condition cannot contain ; -- /* or start with SELECT."
+            ) from None
+        if not pred:
+            raise ValueError(f"Step {n} needs an event or a condition")
+        return pred, label or f"Step {n} (SQL)"
+    event = str(step.get("event") or "").strip()
+    if not event:
+        raise ValueError(f"Step {n} needs an event or a condition")
+    pred, name = _card_predicate(
+        {"event": event, "filters": step.get("filters") or []}, event_column, form
+    )
+    return pred, label or name
+
+
+def funnel_spec_from_form(form: dict[str, Any]) -> FunnelSpec:
+    """Setup's table, entity and timestamp; the Funnel screen's steps, window
+    and range. The range picks who enters, so it rides ``entry_where``."""
+    raw = form.get("funnel_steps")
+    steps = raw if isinstance(raw, list) else []
+    if len(steps) < 2:
+        raise ValueError("Add a second step")
+    if len(steps) > FUNNEL_STEP_CAP:
+        raise ValueError(f"A funnel has at most {FUNNEL_STEP_CAP} steps")
+    entity = str(form.get("entity") or "").strip()
+    if not entity:
+        raise ValueError("entity is required (no default column)")
+    entity = _ident_column(entity, "entity")
+    event_time_col = _ident_column(str(form.get("event_time") or ""), "event_time")
+    event_column = str(form.get("event_column") or "").strip()
+    preds: list[str] = []
+    labels: list[str] = []
+    for i, step in enumerate(steps, start=1):
+        pred, label = _funnel_step(step, i, event_column, form)
+        preds.append(pred)
+        labels.append(label)
+    entry = _time_clauses(_funnel_range_form(form), event_time_col)
+    return FunnelSpec(
+        table=qualified_table(form),
+        entity=entity,
+        event_time=_event_time_lhs(event_time_col, form),
+        steps=tuple(preds),
+        step_labels=tuple(labels),
+        within_days=funnel_window_days(form),
+        # Only the range start, so partitions prune: a later step is never
+        # before its entity's step 1, so this cannot drop one the range admits.
+        where=entry[0],
+        entry_where=" AND ".join(entry),
+    )
+
+
+def funnel_sql_from_form(form: dict[str, Any]) -> str:
+    """Funnel SQL for the mapped warehouse, with the same row fuse as Events."""
+    dialect = form_kind(form)
+    sql = splice_placeholders(funnel_sql(funnel_spec_from_form(form), dialect), dialect)
+    inner = _indent_sql(sql.rstrip(), 2)
+    return (
+        f"SELECT * FROM (\n{inner}\n) AS _fc_inner\n"
+        f"ORDER BY step_index\n"
+        f"LIMIT {query_row_limit(form)} {ROW_CAP_NOTE}"
+    )
+
+
+def funnel_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Result rows in step order with the rates the table and tooltip share.
+
+    ``pct_of_previous`` and ``dropped`` compare with the step before.
+    Undefined rates are None, never 0.
+    """
+    ordered = sorted(rows, key=lambda r: int(r.get("step_index") or 0))
+    out: list[dict[str, Any]] = []
+    prev: int | None = None
+    for row in ordered:
+        n = int(row.get("entities") or 0)
+        pct_first = row.get("pct_of_first")
+        item = {
+            "step_index": int(row.get("step_index") or 0),
+            "step_label": str(row.get("step_label") or ""),
+            "entities": n,
+            "pct_of_first": None if pct_first is None else float(pct_first),
+            "pct_of_previous": (
+                round(100.0 * n / prev, 2) if prev else None
+            ),
+            "dropped": None if prev is None else prev - n,
+        }
+        out.append(item)
+        prev = n
+    return out
 
 
 def job_bytes_cap(form: dict[str, Any]) -> int | None:

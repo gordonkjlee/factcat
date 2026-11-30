@@ -51,7 +51,9 @@ def build_sql(spec: FunnelSpec, dialect: str = "duckdb") -> str:
             MIN(fc_event_ts)     AS fc_reached_at,
             MIN(fc_event_ts)     AS fc_first_at
         FROM base
-        WHERE ({spec.steps[0]}){entry}
+        WHERE fc_entity IS NOT NULL
+          AND fc_event_ts IS NOT NULL
+          AND ({spec.steps[0]}){entry}
         GROUP BY 1
     )""",
     ]

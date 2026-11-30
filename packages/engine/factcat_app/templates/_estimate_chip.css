@@ -1,0 +1,11 @@
+    #run-estimate-wrap { display: inline-flex; align-items: center; gap: 0.4rem; }
+    #run-estimate-wrap[hidden] { display: none !important; }
+    #run-estimate-bar[hidden] { display: none !important; }
+    #run-estimate-bar {
+      display: inline-block; width: 3.2rem; height: 0.45rem;
+      background: var(--fc-line); border-radius: 2px; overflow: hidden; vertical-align: middle;
+    }
+    #run-estimate-fill { display: block; height: 100%; width: 0; background: var(--fc-ok); }
+    #run-estimate-wrap.warn #run-estimate-fill { background: var(--fc-ochre); }
+    #run-estimate-wrap.hot #run-estimate-fill, #run-estimate-wrap.over-cap #run-estimate-fill { background: var(--fc-alert); }
+    #run-estimate-wrap.over-cap #run-estimate { color: var(--fc-alert); font-weight: 600; }

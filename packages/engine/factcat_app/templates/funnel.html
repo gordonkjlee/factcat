@@ -1,0 +1,1152 @@
+{% extends "base.html" %}
+{% block title %}Factcat — Funnel{% endblock %}
+{% block extra_head %}
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="/static/catalog.js"></script>
+  <script src="/static/save.js"></script>
+{% endblock %}
+{% block extra_css %}
+    .funnel-page { flex: 1; min-height: 0; overflow-y: auto; }
+    .funnel-form { max-width: 72rem; margin: 0 auto; padding: 1.25rem 1.5rem 3rem; }
+    .funnel-form .summary { font-size: 0.8rem; color: var(--fc-slate); margin: 0 0 1rem; }
+    .band-head { display: flex; align-items: center; gap: 0.5rem; }
+    .band-title {
+      font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.04em; color: var(--fc-ink-soft);
+    }
+    .band-head .linkish { margin-left: auto; }
+    .catalog-status { font-weight: 400; color: var(--fc-slate); font-size: 0.7rem; margin: 0.2rem 0 0; }
+    .catalog-status[hidden], #no-event-column[hidden] { display: none !important; }
+    .steps { list-style: none; margin: 0.4rem 0 0.4rem; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+    .step {
+      border: 1px solid var(--fc-line); background: var(--fc-snow);
+      border-radius: 0.5rem; padding: 0.35rem 0.55rem;
+    }
+    .step-row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .step-move { display: inline-flex; flex-direction: column; gap: 1px; }
+    .step-move button {
+      margin: 0; padding: 0; width: 1.1rem; height: 0.8rem; line-height: 0;
+      background: none; color: var(--fc-slate); border: 0; cursor: pointer;
+    }
+    .step-move button:hover:not(:disabled) { color: var(--fc-ink); }
+    .step-move button:disabled { opacity: 0.25; }
+    .step-move svg { width: 0.75rem; height: 0.75rem; }
+    .step-n {
+      width: 1.3rem; height: 1.3rem; border-radius: 50%; flex: none;
+      background: var(--fc-ink); color: var(--fc-snow);
+      font-size: 0.7rem; display: grid; place-items: center;
+    }
+    .step .step-event { width: auto; min-width: 10rem; max-width: 18rem; margin: 0; border-radius: 0.4rem; font-size: 0.82rem; }
+    .step .step-sql {
+      flex: 1 1 16rem; margin: 0; border-radius: 0.35rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 0.78rem;
+    }
+    .step-event[hidden], .step-sql[hidden], .step-chips[hidden], .step .add-filter[hidden] { display: none !important; }
+    .step-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; max-width: 100%; }
+    .chip {
+      display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.2rem; max-width: 100%;
+      border: 1px solid var(--fc-line); background: var(--fc-paper);
+      border-radius: 1rem; padding: 0.1rem 0.25rem 0.1rem 0.5rem; font-size: 0.75rem;
+    }
+    .chip select, .chip input {
+      width: auto; min-width: 0; max-width: 9rem; margin: 0; padding: 0.1rem 0.25rem;
+      font-size: 0.75rem; border: 0; background: transparent;
+    }
+    .chip input.chip-value, .chip input.chip-value-to { width: 6rem; }
+    .chip input[hidden] { display: none !important; }
+    .chip .chip-remove {
+      margin: 0; padding: 0 0.3rem; background: none; border: 0;
+      color: var(--fc-slate); cursor: pointer; font-size: 0.85rem; line-height: 1;
+    }
+    .chip .chip-remove:hover { color: var(--fc-ink); }
+    .step-actions { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; }
+    .step-actions .linkish { margin: 0; }
+    #add-step { margin: 0.15rem 0 0; }
+    #add-step[hidden] { display: none !important; }
+    .funnel-toolbar {
+      display: flex; align-items: flex-end; flex-wrap: wrap; gap: 0.6rem 1rem;
+      margin: 0.9rem 0 0.25rem;
+    }
+    .toolbar-field label { margin: 0 0 0.2rem; }
+    .toolbar-field select { width: auto; min-width: 10rem; }
+    .toolbar-cluster { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; }
+    .toolbar-cluster[hidden] { display: none !important; }
+    .toolbar-cluster label { display: inline; margin: 0; font-weight: 400; font-size: 0.8rem; }
+    .toolbar-cluster input[type="number"] { width: 4.5rem; }
+    .toolbar-cluster input[type="date"] { width: auto; }
+    #window_days:disabled { color: var(--fc-slate); }
+    #no-limit[aria-pressed="true"] { font-weight: 600; text-decoration: none; }
+    #run-row { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0 auto; flex-wrap: wrap; }
+    #run-row button { margin: 0; }
+    #run-estimate { font-size: 0.8rem; color: var(--fc-slate); }
+    #cap-override { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; }
+    #cap-override[hidden] { display: none !important; }
+{% include "_estimate_chip.css" %}
+    .tabs { display: flex; gap: 1rem; border-bottom: 1px solid var(--fc-line); margin: 0.75rem 0 0.6rem; }
+    .tabs button {
+      margin: 0; padding: 0.3rem 0 0.35rem; background: none; color: var(--fc-ink-soft);
+      border: 0; border-bottom: 2px solid transparent; border-radius: 0; font-size: 0.8rem; cursor: pointer;
+    }
+    .tabs button[aria-selected="true"] { color: var(--fc-ink); font-weight: 600; border-bottom-color: var(--fc-ink); }
+    .tab-panel[hidden] { display: none !important; }
+    .chart-body { position: relative; display: flex; flex-direction: column; min-height: 22rem; }
+    .chart-canvas { position: relative; height: 22rem; }
+    .chart-canvas:has(> canvas[hidden]) { display: none; }
+{% include "_chart_empty.css" %}
+    #chart-empty { min-height: 22rem; }
+    #empty-copy { margin: 0; }
+    #error { margin: 0.6rem 0 0; }
+    .funnel-caption { font-size: 0.8rem; color: var(--fc-ink-soft); margin: 0.5rem 0 0; }
+    .funnel-caption[hidden] { display: none !important; }
+    #result-table { width: 100%; margin-top: 0; }
+    #result-table th { font-size: 0.72rem; color: var(--fc-slate); }
+    #result-table .r { text-align: right; padding-right: 0.5rem; }
+    .empty { color: var(--fc-slate); font-size: 0.85rem; margin: 0; }
+    .empty.fail { color: var(--fc-alert); white-space: pre-wrap; }
+    #sql { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.78rem; }
+    #sql.empty { color: var(--fc-slate); }
+{% endblock %}
+{% block body %}
+<main class="funnel-page">
+  {% set fc_entities = ((config.entity_label_plural or "Entities") if config.entity_label else "Entities") %}{% set fc_entities = fc_entities[:1]|upper ~ fc_entities[1:] %}
+  <form id="f" class="funnel-form">
+    <h1>Funnel</h1>
+    {% if not mapping_ready %}
+    <div id="needs-setup" class="callout">
+      <p>Map a table on <a href="/setup">Setup</a> before Funnel can run.</p>
+    </div>
+    {% endif %}
+    <p class="summary"{% if not mapping_ready %} hidden{% endif %}>
+      {{ config.table }}
+      · {{ config.entity_label or "Entity" }}
+      ({{ config.entity }})
+      · {{ config.event_time }}
+    </p>
+
+{% include "_mapping_fields.html" %}
+    <input type="hidden" id="catalog_lookback_days" value="{{ config.catalog_lookback_days if config.catalog_lookback_days is not none else 90 }}">
+
+    <section id="steps-band">
+      <div class="band-head">
+        <span class="band-title">Steps, in order <span id="event_value-loading" class="loading" hidden aria-label="Loading"></span></span>
+        <span id="event_value" hidden></span>
+        <button type="button" id="refresh-events" class="linkish"{% if not config.event_column %} hidden{% endif %}>Refresh event names</button>
+      </div>
+      <p id="event-names-status" class="catalog-status" hidden></p>
+      <p id="no-event-column" class="hint"{% if config.event_column %} hidden{% endif %}>No event-name column is mapped on Setup, so each step is a SQL condition.</p>
+      <ol id="steps" class="steps"></ol>
+      <button type="button" id="add-step" class="linkish">+ Add step</button>
+    </section>
+
+    <div class="funnel-toolbar">
+      <div class="toolbar-field">
+        <label for="range_choice">Date range</label>
+        <select id="range_choice">
+          <option value="last:7:day">Last 7 days</option>
+          <option value="last:14:day">Last 14 days</option>
+          <option value="last:30:day">Last 30 days</option>
+          <option value="last:90:day">Last 90 days</option>
+          <option value="last:n">Last N days…</option>
+          <option value="this:day">Today</option>
+          <option value="this:week">This week</option>
+          <option value="this:month">This month</option>
+          <option value="previous:day">Yesterday</option>
+          <option value="previous:week">Last week</option>
+          <option value="previous:month">Last month</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div id="range-last" class="toolbar-cluster" hidden>
+        <label for="range_n">Last</label>
+        <input id="range_n" type="number" min="1" max="3650" value="30">
+        <span>days</span>
+      </div>
+      <div id="custom-range" class="toolbar-cluster" hidden>
+        <label for="start_date">From</label>
+        <input id="start_date" type="date">
+        <label for="end_date">to</label>
+        <input id="end_date" type="date">
+      </div>
+      <div class="toolbar-cluster" id="window-cluster">
+        <label for="window_days">Complete within</label>
+        <input id="window_days" type="number" min="1" max="365" step="1" value="{{ config.funnel_window_days or 7 }}">
+        <span>days</span>
+        <button type="button" id="no-limit" class="linkish" aria-pressed="{{ 'true' if config.funnel_no_limit else 'false' }}">No limit</button>
+      </div>
+      <div id="run-row">
+        <span id="run-estimate-wrap" hidden>
+          <span id="run-estimate-bar" aria-hidden="true"><span id="run-estimate-fill"></span></span>
+          <span id="run-estimate"></span>
+        </span>
+        <div id="cap-override" hidden>
+          <input type="checkbox" id="override_cap" style="width:auto">
+          <label for="override_cap" style="margin:0">Override cap</label>
+        </div>
+        <button type="submit" id="run"{% if not mapping_ready %} disabled{% endif %}>Run</button>
+      </div>
+    </div>
+    <p id="error"></p>
+
+    <div class="tabs" role="tablist" aria-label="Result">
+      <button type="button" role="tab" id="tab-chart" aria-controls="panel-chart" aria-selected="true">Chart</button>
+      <button type="button" role="tab" id="tab-table" aria-controls="panel-table" aria-selected="false">Table</button>
+      <button type="button" role="tab" id="tab-sql" aria-controls="panel-sql" aria-selected="false">SQL</button>
+    </div>
+    <section class="tab-panel" id="panel-chart" role="tabpanel" aria-labelledby="tab-chart">
+      <div class="chart-body">
+        <div id="chart-empty" class="empty-state">
+          <img id="waiting-cat" src="/static/waiting.jpg" width="160" height="160" alt="">
+          <p id="empty-copy">{% if mapping_ready %}Add a second step to run a funnel.{% else %}Map a table on Setup before Funnel can run.{% endif %}</p>
+        </div>
+        <div class="chart-canvas"><canvas id="chart" hidden></canvas></div>
+      </div>
+      <p id="funnel-caption" class="funnel-caption" hidden></p>
+    </section>
+    <section class="tab-panel" id="panel-table" role="tabpanel" aria-labelledby="tab-table" hidden>
+      <p class="empty" id="table-empty">Run to fill the table.</p>
+      <table id="result-table" hidden>
+        <thead>
+          <tr>
+            <th>Step</th>
+            <th class="r">{{ fc_entities }}</th>
+            <th class="r">% of step 1</th>
+            <th class="r">% of previous</th>
+            <th class="r">Dropped</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
+    <section class="tab-panel" id="panel-sql" role="tabpanel" aria-labelledby="tab-sql" hidden>
+      <pre id="sql" class="empty">SQL updates as you change the form.</pre>
+    </section>
+  </form>
+  <div id="status" class="save-toast" role="status" aria-live="polite" hidden></div>
+</main>
+<script>
+const MAPPING_READY = {{ mapping_ready|tojson }};
+const CAPABILITIES = new Set({{ capabilities|tojson }});
+const FILTER_UI = {{ filter_ui|tojson }};
+const ENTITIES = {{ fc_entities|tojson }};
+const STEP_CAP = 10;
+const saved = {
+  steps: {{ (config.funnel_steps or [])|tojson }},
+  range: {{ (config.funnel_range or {})|tojson }},
+};
+const cachedEventNames = {{ (config.event_names or [])|tojson }};
+const cachedColumns = {{ (config.columns or [])|tojson }};
+let eventNameCacheMeta = {{ (config.event_name_cache or {})|tojson }};
+const form = document.getElementById("f");
+const stepsEl = document.getElementById("steps");
+const eventColumnEl = document.getElementById("event_column");
+const rangeChoiceEl = document.getElementById("range_choice");
+const windowEl = document.getElementById("window_days");
+const noLimitEl = document.getElementById("no-limit");
+const HAS_EVENT_COLUMN = !!eventColumnEl.value;
+let eventNameCache = Array.isArray(cachedEventNames) ? cachedEventNames.slice() : [];
+let suppressChange = true;
+
+function setError(text) {
+  document.getElementById("error").textContent = text || "";
+}
+function thousandChar() {
+  const v = FILTER_UI.thousand_sep || "comma";
+  if (v === "none") return "";
+  if (v === "space") return " ";
+  if (v === "period") return ".";
+  return ",";
+}
+function decimalChar() {
+  return (FILTER_UI.decimal_sep || "period") === "comma" ? "," : ".";
+}
+function fmtInt(n) {
+  if (n == null) return "–";
+  return String(Math.round(Number(n))).replace(/\B(?=(\d{3})+(?!\d))/g, thousandChar());
+}
+function fmtPct(p, digits) {
+  if (p == null) return "–";
+  const n = Number(p);
+  const text = Number.isInteger(n) ? String(n) : n.toFixed(digits == null ? 1 : digits);
+  return text.replace(".", decimalChar()) + "%";
+}
+
+// --- Steps ------------------------------------------------------------
+const ARROW_UP = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 7.5L6 4l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ARROW_DOWN = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function fillEventSelect(sel, selected) {
+  const keep = selected || sel.value || "";
+  sel.innerHTML = "";
+  const blank = document.createElement("option");
+  blank.value = "";
+  blank.textContent = "Pick an event";
+  sel.appendChild(blank);
+  const names = [...eventNameCache].sort((a, b) => String(a).localeCompare(String(b)));
+  if (keep && !names.includes(keep)) names.unshift(keep);
+  names.forEach((name) => {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    sel.appendChild(opt);
+  });
+  sel.value = keep;
+}
+function columnType(name) {
+  const col = (cachedColumns || []).find((c) => c && c.name === name);
+  return col ? String(col.type || "").toUpperCase().split("(")[0].trim() : "";
+}
+function filterFamily(type) {
+  return (FILTER_UI.type_family || {})[type] || (type ? "other" : "string");
+}
+function fillOps(sel, family, current) {
+  const ids = (FILTER_UI.families || {})[family] || FILTER_UI.families.other || [];
+  const numeric = family === "numeric" ? (FILTER_UI.numeric_op_labels || {}) : {};
+  sel.innerHTML = "";
+  ids.forEach((id) => {
+    const opt = document.createElement("option");
+    opt.value = id;
+    opt.textContent = numeric[id] || (FILTER_UI.ops[id] || {}).label || id;
+    sel.appendChild(opt);
+  });
+  sel.value = ids.includes(current) ? current : ids[0] || "";
+}
+function syncChip(chip) {
+  const colSel = chip.querySelector(".chip-col");
+  const opSel = chip.querySelector(".chip-op");
+  const family = filterFamily(columnType(colSel.value));
+  fillOps(opSel, family, opSel.value);
+  const kind = (FILTER_UI.ops[opSel.value] || {}).value || "one";
+  chip.querySelector(".chip-value").hidden = kind === "none";
+  chip.querySelector(".chip-value-to").hidden = kind !== "two";
+  chip.querySelector(".chip-value").placeholder = kind === "list" ? "a, b" : "value";
+}
+function addChip(host, init) {
+  const data = init || {};
+  const chip = document.createElement("span");
+  chip.className = "chip";
+  const colSel = document.createElement("select");
+  colSel.className = "chip-col";
+  colSel.setAttribute("aria-label", "Filter column");
+  const blank = document.createElement("option");
+  blank.value = "";
+  blank.textContent = "Column";
+  colSel.appendChild(blank);
+  const names = (cachedColumns || []).map((c) => c && c.name).filter(Boolean);
+  if (data.column && !names.includes(data.column)) names.unshift(data.column);
+  names.forEach((name) => {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    colSel.appendChild(opt);
+  });
+  colSel.value = data.column || "";
+  const opSel = document.createElement("select");
+  opSel.className = "chip-op";
+  opSel.setAttribute("aria-label", "Filter operator");
+  const opt = document.createElement("option");
+  opt.value = data.op || "is";
+  opSel.appendChild(opt);
+  opSel.value = data.op || "is";
+  const value = document.createElement("input");
+  value.className = "chip-value";
+  value.setAttribute("aria-label", "Filter value");
+  value.value = Array.isArray(data.values) && data.values.length ? data.values.join(", ") : (data.value || "");
+  const valueTo = document.createElement("input");
+  valueTo.className = "chip-value-to";
+  valueTo.setAttribute("aria-label", "Filter value, upper bound");
+  valueTo.value = data.value_to || "";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "chip-remove";
+  remove.textContent = "×";
+  remove.setAttribute("aria-label", "Remove filter");
+  remove.addEventListener("click", () => {
+    chip.remove();
+    formChanged();
+  });
+  colSel.addEventListener("change", () => syncChip(chip));
+  opSel.addEventListener("change", () => syncChip(chip));
+  chip.append(colSel, opSel, value, valueTo, remove);
+  host.appendChild(chip);
+  syncChip(chip);
+  return chip;
+}
+function readChip(chip) {
+  const column = chip.querySelector(".chip-col").value;
+  return {
+    column,
+    type: columnType(column),
+    op: chip.querySelector(".chip-op").value,
+    value: chip.querySelector(".chip-value").value.trim(),
+    value_to: chip.querySelector(".chip-value-to").value.trim(),
+  };
+}
+function setStepMode(li, mode) {
+  const sql = mode === "sql" || !HAS_EVENT_COLUMN;
+  li.dataset.mode = sql ? "sql" : "event";
+  li.querySelector(".step-event").hidden = sql;
+  li.querySelector(".step-sql").hidden = !sql;
+  li.querySelector(".step-chips").hidden = sql;
+  li.querySelector(".add-filter").hidden = sql;
+  const toggle = li.querySelector(".step-mode");
+  toggle.hidden = !HAS_EVENT_COLUMN;
+  toggle.textContent = sql ? "Event" : "SQL";
+  toggle.title = sql ? "Pick an event instead" : "Write a SQL condition instead";
+}
+function addStep(init) {
+  const data = init || {};
+  const li = document.createElement("li");
+  li.className = "step";
+  li.dataset.label = data.label || "";
+  li.innerHTML =
+    '<div class="step-row">'
+    + '<span class="step-move"><button type="button" class="step-up" aria-label="Move step up">' + ARROW_UP + '</button>'
+    + '<button type="button" class="step-down" aria-label="Move step down">' + ARROW_DOWN + '</button></span>'
+    + '<span class="step-n" aria-hidden="true"></span>'
+    + '<select class="step-event" aria-label="Event"></select>'
+    + '<input class="step-sql" autocomplete="off" spellcheck="false" placeholder="event_name = \'invoice_paid\' AND amount > 0" aria-label="SQL condition">'
+    + '<span class="step-chips"></span>'
+    + '<span class="step-actions">'
+    + '<button type="button" class="linkish add-filter">+ Filter</button>'
+    + '<button type="button" class="linkish step-mode"></button>'
+    + '<button type="button" class="linkish step-remove">Remove</button>'
+    + '</span></div>';
+  fillEventSelect(li.querySelector(".step-event"), data.event || "");
+  li.querySelector(".step-sql").value = data.sql || "";
+  const chips = li.querySelector(".step-chips");
+  (Array.isArray(data.filters) ? data.filters : []).forEach((f) => addChip(chips, f));
+  li.querySelector(".add-filter").addEventListener("click", () => {
+    const chip = addChip(chips, {});
+    chip.querySelector(".chip-col").focus();
+  });
+  li.querySelector(".step-mode").addEventListener("click", () => {
+    setStepMode(li, li.dataset.mode === "sql" ? "event" : "sql");
+    const focus = li.querySelector(li.dataset.mode === "sql" ? ".step-sql" : ".step-event");
+    if (focus) focus.focus();
+    formChanged();
+  });
+  li.querySelector(".step-remove").addEventListener("click", () => {
+    li.remove();
+    syncSteps();
+    formChanged();
+  });
+  li.querySelector(".step-up").addEventListener("click", () => {
+    if (li.previousElementSibling) stepsEl.insertBefore(li, li.previousElementSibling);
+    syncSteps();
+    formChanged();
+  });
+  li.querySelector(".step-down").addEventListener("click", () => {
+    if (li.nextElementSibling) stepsEl.insertBefore(li.nextElementSibling, li);
+    syncSteps();
+    formChanged();
+  });
+  const mode = data.mode || (data.sql && !data.event ? "sql" : "event");
+  setStepMode(li, mode);
+  stepsEl.appendChild(li);
+  syncSteps();
+  return li;
+}
+function stepEls() {
+  return [...stepsEl.querySelectorAll(":scope > .step")];
+}
+function syncSteps() {
+  const items = stepEls();
+  items.forEach((li, i) => {
+    li.querySelector(".step-n").textContent = String(i + 1);
+    li.querySelector(".step-up").disabled = i === 0;
+    li.querySelector(".step-down").disabled = i === items.length - 1;
+    li.querySelector(".step-remove").hidden = items.length < 2;
+  });
+  document.getElementById("add-step").hidden = items.length >= STEP_CAP;
+}
+function readStep(li) {
+  const sql = li.dataset.mode === "sql";
+  return {
+    mode: sql ? "sql" : "event",
+    event: sql ? "" : li.querySelector(".step-event").value,
+    filters: sql ? [] : [...li.querySelectorAll(".chip")].map(readChip).filter((f) => f.column),
+    sql: sql ? li.querySelector(".step-sql").value : "",
+    label: li.dataset.label || "",
+  };
+}
+function collectSteps() {
+  return stepEls().map(readStep);
+}
+// The server says the same; this keeps Run and the estimate quiet until it would.
+function stepsIncomplete(steps) {
+  if (steps.length < 2) return "Add a second step";
+  for (let i = 0; i < steps.length; i += 1) {
+    const s = steps[i];
+    if (s.mode === "sql" ? !s.sql.trim() : !s.event) {
+      return "Step " + (i + 1) + " needs an event or a condition";
+    }
+  }
+  return "";
+}
+
+// --- Range and window -------------------------------------------------
+function choiceFromSaved(r) {
+  const mode = r.range_mode || "last";
+  if (mode === "custom") return "custom";
+  if (mode === "this" || mode === "previous") return mode + ":" + (r.range_unit || "day");
+  const named = "last:" + (r.range_n || 30) + ":day";
+  return [...rangeChoiceEl.options].some((o) => o.value === named) ? named : "last:n";
+}
+function syncRangeChrome() {
+  const choice = rangeChoiceEl.value;
+  document.getElementById("range-last").hidden = choice !== "last:n";
+  document.getElementById("custom-range").hidden = choice !== "custom";
+}
+function readRange() {
+  const choice = rangeChoiceEl.value || "last:30:day";
+  if (choice === "custom") {
+    return {
+      range_mode: "custom",
+      range_unit: "day",
+      custom_kind: "absolute",
+      start_date: document.getElementById("start_date").value,
+      end_date: document.getElementById("end_date").value,
+    };
+  }
+  if (choice === "last:n") {
+    return {
+      range_mode: "last",
+      range_n: Number(document.getElementById("range_n").value) || 30,
+      range_unit: "day",
+      include_current: true,
+    };
+  }
+  const parts = choice.split(":");
+  if (parts[0] === "last") {
+    return {range_mode: "last", range_n: Number(parts[1]), range_unit: "day", include_current: true};
+  }
+  return {range_mode: parts[0], range_unit: parts[1]};
+}
+function noLimit() {
+  return noLimitEl.getAttribute("aria-pressed") === "true";
+}
+// No limit shows a dash in the days field; the days it held come back when it is turned off.
+let keptDays = windowEl.value || "7";
+function syncWindow() {
+  if (noLimit()) {
+    if (windowEl.value) keptDays = windowEl.value;
+    windowEl.value = "";
+  } else if (!windowEl.value) {
+    windowEl.value = keptDays;
+  }
+  windowEl.disabled = noLimit();
+  windowEl.placeholder = noLimit() ? "–" : "";
+}
+function windowDays() {
+  const n = Number(noLimit() ? keptDays : windowEl.value);
+  return Number.isInteger(n) && n >= 1 && n <= 365 ? n : null;
+}
+
+// --- Payload, autosave ------------------------------------------------
+function payload() {
+  const d = Object.fromEntries(new FormData(form).entries());
+  d.funnel_steps = collectSteps();
+  d.funnel_range = readRange();
+  d.funnel_no_limit = noLimit();
+  d.funnel_window_days = noLimit() ? (windowDays() || 7) : windowEl.value;
+  d.override_cap = document.getElementById("override_cap").checked;
+  return d;
+}
+function formIncomplete(body) {
+  if (!body.table || !body.entity || !body.event_time) return "Mapping is incomplete. Open Setup.";
+  const steps = stepsIncomplete(body.funnel_steps);
+  if (steps) return steps;
+  if (!noLimit() && windowDays() == null) return "Complete within must be 1 to 365 days";
+  if (body.funnel_range.range_mode === "custom" && !(body.funnel_range.start_date && body.funnel_range.end_date)) {
+    return "Pick a start and end date";
+  }
+  return "";
+}
+let dirty = false;
+const autosave = fcAutosave({
+  save: (init) => {
+    const body = payload();
+    dirty = false;
+    return post("/api/funnel/save", {
+      funnel_steps: body.funnel_steps,
+      funnel_range: body.funnel_range,
+      funnel_no_limit: body.funnel_no_limit,
+      funnel_window_days: windowDays() || 7,
+    }, init);
+  },
+  onSaved: () => showToast("Saved", "saved"),
+  onFail: (msg) => showToast(msg ? "Not saved: " + msg : "Not saved", "fail"),
+  suppressed: () => suppressChange,
+  // Mid-edit invalidity is the inline hint's to report, not a fail toast.
+  gate: () => windowDays() != null || noLimit(),
+});
+// A rail link navigates away mid-debounce; only a keepalive flush survives it.
+window.addEventListener("pagehide", () => {
+  if (dirty) autosave.flush();
+});
+
+// --- Estimate and cost gate -------------------------------------------
+{% include "_estimate_chip.js" %}
+let estimateGen = 0;
+let estimateTimer = 0;
+let estimatePending = false;
+let lastEstimateKey = "";
+let lastEstimate = null;
+let capBlock = null;
+let runInFlight = false;
+function estimateKey(body) {
+  return [
+    body.table, JSON.stringify(body.funnel_steps), JSON.stringify(body.funnel_range),
+    body.funnel_no_limit, body.funnel_window_days, body.bytes_cap_gb,
+  ].join("\0");
+}
+function capBlocked() {
+  if (!CAPABILITIES.has("scan_cap") || !capBlock) return false;
+  if (document.getElementById("override_cap").checked) return false;
+  return capBlock.key === estimateKey(payload());
+}
+// Sole writer of #run.disabled and #cap-override.hidden (as on Events).
+function syncCostGate() {
+  const blocked = capBlocked();
+  document.getElementById("cap-override").hidden =
+    !CAPABILITIES.has("scan_cap")
+    || (!blocked && !estimatePending && !document.getElementById("override_cap").checked);
+  document.getElementById("run").disabled = !MAPPING_READY || runInFlight || blocked;
+}
+function setEstimatePending(on) {
+  if (estimatePending === !!on) return;
+  estimatePending = !!on;
+  syncCostGate();
+}
+function hideEstimate() {
+  document.getElementById("run-estimate-wrap").hidden = true;
+  document.getElementById("run-estimate").textContent = "";
+}
+async function runEstimate() {
+  if (!CAPABILITIES.has("dry_run")) {
+    hideEstimate();
+    syncCostGate();
+    return;
+  }
+  const gen = ++estimateGen;
+  const body = payload();
+  const key = estimateKey(body);
+  if (formIncomplete(body)) {
+    hideEstimate();
+    return;
+  }
+  const el = document.getElementById("run-estimate");
+  if (key === lastEstimateKey && el.textContent && el.textContent !== "Estimating…") return;
+  const wrap = document.getElementById("run-estimate-wrap");
+  wrap.hidden = false;
+  el.textContent = "Estimating…";
+  wrap.classList.remove("over-cap", "warn", "hot");
+  document.getElementById("run-estimate-bar").hidden = false;
+  document.getElementById("run-estimate-fill").style.width = "0";
+  setEstimatePending(true);
+  try {
+    const data = await post("/api/funnel/estimate", body);
+    if (gen !== estimateGen) return;
+    setEstimatePending(false);
+    if (!data.ok || data.bytes == null) {
+      hideEstimate();
+      return;
+    }
+    lastEstimateKey = key;
+    lastEstimate = {key: key, bytes: data.bytes};
+    paintEstimate(data.bytes, data.cap, !!data.over_cap);
+    if (data.over_cap) {
+      capBlock = {key: key, bytes: data.bytes, cap: data.cap};
+    } else if (data.cap != null && (!capBlock || capBlock.key === key)) {
+      capBlock = null;
+    }
+    syncCostGate();
+  } catch (err) {
+    if (gen !== estimateGen) return;
+    hideEstimate();
+  } finally {
+    if (gen === estimateGen) setEstimatePending(false);
+  }
+}
+function cancelEstimate() {
+  clearTimeout(estimateTimer);
+  estimateGen += 1;
+  setEstimatePending(false);
+  if (document.getElementById("run-estimate").textContent === "Estimating…") hideEstimate();
+}
+document.getElementById("override_cap").addEventListener("change", () => {
+  const key = estimateKey(payload());
+  if (lastEstimate && lastEstimate.key === key) {
+    const cap = document.getElementById("override_cap").checked ? null : setupCapBytes();
+    const overCap = cap != null && lastEstimate.bytes > cap;
+    paintEstimate(lastEstimate.bytes, cap, overCap);
+    capBlock = overCap ? {key: key, bytes: lastEstimate.bytes, cap: cap} : null;
+  } else {
+    scheduleEstimate();
+  }
+  syncCostGate();
+});
+
+// --- SQL pane ---------------------------------------------------------
+function showSql(text) {
+  const el = document.getElementById("sql");
+  el.textContent = text || "SQL updates as you change the form.";
+  el.classList.toggle("empty", !text);
+}
+let sqlGen = 0;
+async function compileSql() {
+  const gen = ++sqlGen;
+  const body = payload();
+  if (formIncomplete(body)) {
+    showSql("");
+    return;
+  }
+  try {
+    const data = await post("/api/funnel/sql", body);
+    if (gen !== sqlGen) return;
+    showSql(data.ok ? data.sql : "");
+  } catch (err) {
+    /* the next change compiles again */
+  }
+}
+function scheduleEstimate() {
+  clearTimeout(estimateTimer);
+  estimateTimer = setTimeout(() => {
+    syncCostGate();
+    compileSql();
+    runEstimate();
+  }, 400);
+}
+function formChanged() {
+  if (suppressChange) return;
+  dirty = true;
+  autosave.schedule();
+  scheduleEstimate();
+  if (!lastRun) setChartEmpty("wait");
+}
+form.addEventListener("change", (e) => {
+  if (e.target && (e.target.id === "override_cap")) return;
+  if (e.target === rangeChoiceEl) syncRangeChrome();
+  formChanged();
+});
+form.addEventListener("input", (e) => {
+  if (e.target && e.target.tagName === "INPUT" && e.target.type !== "checkbox") formChanged();
+});
+noLimitEl.addEventListener("click", () => {
+  noLimitEl.setAttribute("aria-pressed", noLimit() ? "false" : "true");
+  syncWindow();
+  formChanged();
+});
+document.getElementById("add-step").addEventListener("click", () => {
+  const li = addStep({});
+  const focus = li.querySelector(li.dataset.mode === "sql" ? ".step-sql" : ".step-event");
+  if (focus) focus.focus();
+  formChanged();
+});
+
+// --- Event names (same cache and refresh as Events) -------------------
+function writeDestReady() {
+  const kind = document.getElementById("kind").value || "bigquery";
+  if (kind === "snowflake") {
+    return !!(document.getElementById("write_database").value.trim()
+      && document.getElementById("write_schema").value.trim());
+  }
+  return !!(document.getElementById("write_project").value.trim()
+    && document.getElementById("write_dataset").value.trim());
+}
+function catalogLookbackDays() {
+  const n = Number(document.getElementById("catalog_lookback_days").value);
+  return Number.isFinite(n) && n >= 0 ? n : 90;
+}
+if (HAS_EVENT_COLUMN) {
+  bindCachedList({
+    items: eventNameCache,
+    paint: (items) => {
+      eventNameCache = items || [];
+      document.querySelectorAll(".step-event").forEach((sel) => fillEventSelect(sel, sel.value));
+    },
+    loadingFor: [document.getElementById("event_value")],
+    statusFor: document.getElementById("event-names-status"),
+    statusText: () => (writeDestReady() ? "Loading event names from the cache…" : "Loading event names…"),
+    refreshButtons: [document.getElementById("refresh-events")],
+    loadIfEmpty: true,
+    async load(opts) {
+      const body = Object.fromEntries(new FormData(form).entries());
+      if (!body.table || !body.event_column) return null;
+      if ((body.kind || "bigquery") !== "snowflake" && !body.location) return null;
+      const data = await post("/api/event_values", {
+        ...body,
+        catalog: true,
+        catalog_lookback_days: catalogLookbackDays(),
+        rebuild: !!(opts && opts.user) && eventNameCacheMeta.kind === "table",
+        event_name_cache: eventNameCacheMeta,
+      });
+      if (!data.ok) {
+        setError(data.error || "Could not refresh events");
+        return null;
+      }
+      if (data.kind) {
+        eventNameCacheMeta = {v: 1, table: body.table, event_column: body.event_column, kind: data.kind};
+      }
+      return data.values || [];
+    },
+  });
+}
+
+// --- Mascot (the Events cat, same kinds) ------------------------------
+{% include "_mascot.js" %}
+let failCopy = null;
+function setRunningCopy(copy) {
+  if (!catReduceMotion()) {
+    copy.textContent = "Running…";
+    return;
+  }
+  if (copy.querySelector(".run-dots")) return;
+  copy.textContent = "Running";
+  copy.appendChild(buildRunDots());
+}
+function setChartEmpty(kind) {
+  const empty = document.getElementById("chart-empty");
+  const copy = document.getElementById("empty-copy");
+  if (kind === "none") {
+    empty.hidden = true;
+    stopCatMotion();
+    catKind = "none";
+    return;
+  }
+  empty.hidden = false;
+  empty.classList.toggle("fail", kind === "fail");
+  document.getElementById("waiting-cat").hidden = false;
+  if (kind === "running") setRunningCopy(copy);
+  else if (kind === "fail") copy.textContent = failCopy || "Query failed.";
+  else if (kind === "empty") copy.textContent = "Nobody did step 1 in this range.";
+  else if (!MAPPING_READY) copy.textContent = "Map a table on Setup before Funnel can run.";
+  else if (stepEls().length < 2) copy.textContent = "Add a second step to run a funnel.";
+  else copy.textContent = "No rows yet. The cat is waiting.";
+  if (kind === catKind) return;
+  catKind = kind;
+  if (kind === "running") startRunCat();
+  else if (kind === "fail") {
+    stopCatMotion();
+    setCatSrc(CAT.fail);
+  } else if (kind === "empty") {
+    stopCatMotion();
+    setCatSrc(CAT.sniff);
+  } else {
+    startIdleCat();
+  }
+}
+let runBtnTimer = 0;
+function startRunButtonDots() {
+  const btn = document.getElementById("run");
+  btn.textContent = "Running";
+  btn.appendChild(buildRunDots());
+  let n = 1;
+  const step = () => {
+    btn.querySelectorAll(".run-dots span").forEach((d, i) => d.classList.toggle("on", i < n));
+    n = n >= 3 ? 1 : n + 1;
+    runBtnTimer = setTimeout(step, 550);
+  };
+  step();
+}
+function stopRunButtonDots() {
+  clearTimeout(runBtnTimer);
+  runBtnTimer = 0;
+}
+
+// --- Results ----------------------------------------------------------
+let chart = null;
+let lastRun = null;
+function cssToken(name, fallback) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+function stepName(row) {
+  return (row.step_index + 1) + " · " + row.step_label;
+}
+function stripes(base, line) {
+  const c = document.createElement("canvas");
+  c.width = 8;
+  c.height = 8;
+  const g = c.getContext("2d");
+  g.fillStyle = base;
+  g.fillRect(0, 0, 8, 8);
+  g.strokeStyle = line;
+  g.lineWidth = 3;
+  g.beginPath();
+  g.moveTo(-2, 10);
+  g.lineTo(10, -2);
+  g.stroke();
+  return g.createPattern(c, "repeat");
+}
+function drawChart(rows) {
+  if (chart) {
+    chart.destroy();
+    chart = null;
+  }
+  const canvas = document.getElementById("chart");
+  canvas.hidden = false;
+  const ink = cssToken("--fc-ink", "#1C1917");
+  const line = cssToken("--fc-line", "#E6DCCF");
+  const snow = cssToken("--fc-snow", "#FFFCF7");
+  const paper = cssToken("--fc-paper", "#F4EFE6");
+  const ochre = cssToken("--fc-ochre", "#C4841D");
+  const word = ENTITIES.toLowerCase();
+  chart = new Chart(canvas.getContext("2d"), {
+    type: "bar",
+    data: {
+      labels: rows.map(stepName),
+      datasets: [
+        {label: ENTITIES, data: rows.map((r) => r.entities), backgroundColor: ochre, stack: "f", borderRadius: 2},
+        // Drop-off since the previous step, shaded on top of what was kept.
+        {label: "Dropped", data: rows.map((r) => r.dropped), backgroundColor: stripes(paper, line), stack: "f"},
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      layout: {padding: {top: 22}},
+      interaction: {mode: "index", intersect: false},
+      scales: {
+        x: {stacked: true, ticks: {color: ink, maxRotation: 60, autoSkip: false}, border: {color: line}, grid: {display: false}},
+        y: {stacked: true, beginAtZero: true, ticks: {color: ink, callback: (v) => fmtInt(v)}, border: {color: line}, grid: {color: line}},
+      },
+      plugins: {
+        legend: {display: false},
+        tooltip: {
+          backgroundColor: snow,
+          titleColor: ink,
+          bodyColor: ink,
+          borderColor: line,
+          borderWidth: 1,
+          filter: (item) => item.datasetIndex === 0,
+          callbacks: {
+            title: (items) => {
+              const r = rows[items[0].dataIndex];
+              return "Step " + (r.step_index + 1) + " · " + r.step_label;
+            },
+            label: (item) => {
+              const r = rows[item.dataIndex];
+              const lines = [fmtInt(r.entities) + " " + word + " · " + fmtPct(r.pct_of_first) + " of step 1"];
+              if (r.dropped != null) lines.push("dropped " + fmtInt(r.dropped) + " since step " + r.step_index);
+              return lines;
+            },
+          },
+        },
+      },
+    },
+    plugins: [{
+      id: "fcFunnelLabels",
+      afterDatasetsDraw(c) {
+        const g = c.ctx;
+        const kept = c.getDatasetMeta(0);
+        g.save();
+        g.fillStyle = ink;
+        g.font = "600 11px ui-sans-serif, system-ui, sans-serif";
+        g.textAlign = "center";
+        kept.data.forEach((el, i) => {
+          const r = rows[i];
+          const top = c.scales.y.getPixelForValue(r.entities + (r.dropped || 0));
+          let text = i === 0 ? fmtInt(r.entities) : fmtInt(r.entities) + " · " + fmtPct(r.pct_of_first, 0);
+          // A narrow bar keeps the count and drops the rate; the tooltip and Table carry both.
+          if (g.measureText(text).width > el.width) text = fmtInt(r.entities);
+          if (g.measureText(text).width > el.width) return;
+          g.fillText(text, el.x, top - 6);
+        });
+        g.restore();
+      },
+    }],
+  });
+}
+function renderTable(rows) {
+  const tbody = document.getElementById("rows");
+  tbody.innerHTML = "";
+  rows.forEach((r) => {
+    const tr = document.createElement("tr");
+    [
+      [stepName(r), ""],
+      [fmtInt(r.entities), "r"],
+      [fmtPct(r.pct_of_first), "r"],
+      [fmtPct(r.pct_of_previous), "r"],
+      [r.dropped == null ? "–" : fmtInt(r.dropped), "r"],
+    ].forEach(([text, cls]) => {
+      const td = document.createElement("td");
+      td.textContent = text;
+      if (cls) td.className = cls;
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  document.getElementById("result-table").hidden = !rows.length;
+  const empty = document.getElementById("table-empty");
+  empty.hidden = !!rows.length;
+  empty.classList.remove("fail");
+  empty.textContent = rows.length ? "" : "No rows.";
+}
+function todayIso() {
+  const tz = document.getElementById("reporting_timezone").value || "UTC";
+  try {
+    return new Intl.DateTimeFormat("en-CA", {timeZone: tz}).format(new Date());
+  } catch (err) {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+function shiftIso(iso, days) {
+  const d = new Date(iso + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+function weekStartIso(iso) {
+  const d = new Date(iso + "T00:00:00Z");
+  const sunday = (document.getElementById("week_start").value || "monday") === "sunday";
+  const back = sunday ? d.getUTCDay() : (d.getUTCDay() + 6) % 7;
+  return shiftIso(iso, -back);
+}
+// The range's first and last day, as the server bounds it (day grain).
+function rangeDays(r) {
+  const today = todayIso();
+  if (r.range_mode === "custom") return [r.start_date, r.end_date];
+  if (r.range_mode === "last") return [shiftIso(today, -(Number(r.range_n) || 30)), today];
+  const unit = r.range_unit || "day";
+  let start = today;
+  if (unit === "week") start = weekStartIso(today);
+  else if (unit === "month") start = today.slice(0, 8) + "01";
+  if (r.range_mode === "this") return [start, today];
+  if (unit === "day") return [shiftIso(today, -1), shiftIso(today, -1)];
+  const prevEnd = shiftIso(start, -1);
+  return [unit === "week" ? weekStartIso(prevEnd) : prevEnd.slice(0, 8) + "01", prevEnd];
+}
+function dayLabel(iso) {
+  const d = new Date(iso + "T00:00:00Z");
+  const opts = {day: "numeric", month: "short", timeZone: "UTC"};
+  if (iso.slice(0, 4) !== todayIso().slice(0, 4)) opts.year = "numeric";
+  return d.toLocaleDateString("en-GB", opts);
+}
+function captionFor(body) {
+  const [from, to] = rangeDays(body.funnel_range);
+  const when = from === to ? "on " + dayLabel(from) : "between " + dayLabel(from) + " and " + dayLabel(to);
+  const head = ENTITIES + " that did step 1 " + when + "; ";
+  if (body.funnel_no_limit) {
+    return head + "each later step any time after their step 1. "
+      + ENTITIES + " that entered recently may still convert.";
+  }
+  const n = Number(body.funnel_window_days);
+  const days = n + (n === 1 ? " day" : " days");
+  const rule = head + "each later step within " + days + " of their step 1 (24-hour days).";
+  // Only while some entrant's window is still open is the count provisional.
+  if (to < shiftIso(todayIso(), -n)) return rule;
+  return rule + " " + ENTITIES + " that entered in the last " + days + " may still convert.";
+}
+function selectTab(name) {
+  ["chart", "table", "sql"].forEach((t) => {
+    const on = t === name;
+    document.getElementById("tab-" + t).setAttribute("aria-selected", on ? "true" : "false");
+    document.getElementById("panel-" + t).hidden = !on;
+  });
+  if (name === "chart" && chart) requestAnimationFrame(() => chart.resize());
+}
+["chart", "table", "sql"].forEach((t) => {
+  document.getElementById("tab-" + t).addEventListener("click", () => selectTab(t));
+});
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setError("");
+  const body = payload();
+  const why = formIncomplete(body);
+  if (why) {
+    setError(why);
+    return;
+  }
+  cancelEstimate();
+  runInFlight = true;
+  failCopy = null;
+  syncCostGate();
+  startRunButtonDots();
+  if (!chart) setChartEmpty("running");
+  let rows = [];
+  try {
+    const res = await fetch("/api/funnel/run", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (data.sql) showSql(data.sql);
+    if (!data.ok) {
+      let msg = data.error || res.statusText || "Query failed.";
+      if (data.over_cap) {
+        capBlock = {key: estimateKey(body), bytes: data.bytes, cap: data.cap};
+        const ours = !document.getElementById("override_cap").checked;
+        if (data.bytes != null) {
+          paintEstimate(data.bytes, data.cap, true);
+          msg = "Query failed: " + bytesLabel(data.bytes)
+            + (data.cap != null && ours ? " (over the " + bytesLabel(data.cap) + " cap)." : " (over the byte limit).");
+        } else {
+          msg = "Query failed: over the byte limit.";
+        }
+        if (!ours) msg += " Factcat's cap is off — this is your BigQuery project's own limit.";
+      }
+      failCopy = msg;
+      lastRun = null;
+      if (chart) {
+        chart.destroy();
+        chart = null;
+      }
+      document.getElementById("chart").hidden = true;
+      document.getElementById("funnel-caption").hidden = true;
+      renderTable([]);
+      const empty = document.getElementById("table-empty");
+      empty.classList.add("fail");
+      setChartEmpty("fail");
+      // The chart tab is the only place the reason is shown; elsewhere say it here.
+      setError(document.getElementById("panel-chart").hidden ? msg : "");
+      return;
+    }
+    capBlock = null;
+    rows = data.rows || [];
+    lastRun = body;
+    renderTable(rows);
+    const caption = document.getElementById("funnel-caption");
+    caption.textContent = captionFor(body);
+    caption.hidden = false;
+    if (!rows.length || !rows[0].entities) {
+      if (chart) {
+        chart.destroy();
+        chart = null;
+      }
+      document.getElementById("chart").hidden = true;
+      setChartEmpty("empty");
+    } else {
+      setChartEmpty("none");
+      drawChart(rows);
+    }
+  } catch (err) {
+    failCopy = "Query failed.";
+    setChartEmpty("fail");
+  } finally {
+    stopRunButtonDots();
+    runInFlight = false;
+    syncCostGate();
+    document.getElementById("run").textContent = "Run";
+  }
+});
+
+// --- Boot -------------------------------------------------------------
+(function boot() {
+  const r = saved.range && Object.keys(saved.range).length ? saved.range : {range_mode: "last", range_n: 30};
+  rangeChoiceEl.value = choiceFromSaved(r);
+  if (rangeChoiceEl.value === "last:n") document.getElementById("range_n").value = r.range_n || 30;
+  document.getElementById("start_date").value = r.start_date || "";
+  document.getElementById("end_date").value = r.end_date || "";
+  syncRangeChrome();
+  syncWindow();
+  const steps = Array.isArray(saved.steps) && saved.steps.length ? saved.steps : [{}];
+  steps.slice(0, STEP_CAP).forEach((s) => addStep(s));
+  prefetchCat();
+  setChartEmpty("wait");
+  syncCostGate();
+  suppressChange = false;
+  scheduleEstimate();
+})();
+</script>
+{% endblock %}

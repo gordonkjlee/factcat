@@ -110,7 +110,20 @@ DEFAULTS: dict[str, Any] = {
     "layout_config_px": 0,
     "layout_config_collapsed": False,
     "layout_chart_px": 0,
+    # The Funnel screen's own form. It never writes an Events key, and Events
+    # never writes these (FUNNEL_KEYS is what /api/funnel/save accepts).
+    "funnel_steps": [],
+    "funnel_window_days": 7,
+    "funnel_no_limit": False,
+    "funnel_range": {
+        "range_mode": "last",
+        "range_n": 30,
+        "range_unit": "day",
+        "include_current": True,
+    },
 }
+
+FUNNEL_KEYS = ("funnel_steps", "funnel_window_days", "funnel_no_limit", "funnel_range")
 
 WAREHOUSE_KINDS = tuple(ADAPTERS)
 

@@ -185,3 +185,18 @@ def test_a_day_is_24_hours_across_a_clock_change():
     spec = FunnelSpec(table="z", entity="entity_id", event_time="occurred_at",
                       steps=WINDOW_STEPS, within_days=1)
     assert [int(n) for _, _, n, _ in con.execute(funnel_sql(spec)).fetchall()] == [1, 1]
+
+
+def test_a_row_with_no_entity_or_no_time_never_enters():
+    """A NULL entity would be one extra entrant that can never convert, and a
+    NULL time one that cannot be ordered; both always read as drop-off."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE n (entity_id VARCHAR, event_name VARCHAR, occurred_at TIMESTAMP)")
+    con.executemany("INSERT INTO n VALUES (?, ?, ?)", [
+        ("A", "w1", "2026-03-01 09:00:00"), ("A", "w2", "2026-03-01 10:00:00"),
+        (None, "w1", "2026-03-01 09:00:00"), (None, "w1", "2026-03-02 09:00:00"),
+        ("B", "w1", None),
+    ])
+    spec = FunnelSpec(table="n", entity="entity_id", event_time="occurred_at",
+                      steps=WINDOW_STEPS, within_days=7)
+    assert [int(x) for _, _, x, _ in con.execute(funnel_sql(spec)).fetchall()] == [1, 1]
