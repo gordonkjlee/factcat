@@ -1,0 +1,17 @@
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100%;
+      color: var(--fc-slate);
+      font-size: 0.9rem;
+      text-align: center;
+      margin: 0;
+    }
+    #chart-empty.fail #empty-copy { color: var(--fc-alert); white-space: pre-wrap; }
+    .empty-state[hidden], canvas[hidden], .empty-state img[hidden] { display: none; }
+    .empty-state img { width: 10rem; height: 10rem; object-fit: contain; margin-bottom: 0.75rem; }
+    /* Dots hide via visibility so the centred copy never shifts as they cycle. */
+    .run-dots span { visibility: hidden; }
+    .run-dots span.on { visibility: visible; }

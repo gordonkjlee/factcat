@@ -1,0 +1,36 @@
+    <input type="hidden" name="kind" id="kind" value="{{ config.kind or 'bigquery' }}">
+    <input type="hidden" name="project" id="project" value="{{ config.project }}">
+    <input type="hidden" name="data_project" id="data_project" value="{{ config.data_project }}">
+    <input type="hidden" name="location" id="location" value="{{ config.location }}">
+    <input type="hidden" name="credentials" id="credentials" value="{{ config.credentials }}">
+    <input type="hidden" name="account" id="account" value="{{ config.account }}">
+    <input type="hidden" name="user" id="user" value="{{ config.user }}">
+    <input type="hidden" name="warehouse" id="warehouse" value="{{ config.warehouse }}">
+    <input type="hidden" name="database" id="database" value="{{ config.database }}">
+    <input type="hidden" name="schema" id="schema" value="{{ config.schema }}">
+    <input type="hidden" name="role" id="role" value="{{ config.role }}">
+    <input type="hidden" name="private_key_path" id="private_key_path" value="{{ config.private_key_path }}">
+    <input type="hidden" name="snowflake_auth" id="snowflake_auth" value="{{ config.snowflake_auth or 'key_pair' }}">
+    <input type="hidden" name="table" id="table" value="{{ config.table }}">
+    <input type="hidden" name="dataset" id="dataset" value="{{ config.dataset }}">
+    <input type="hidden" name="table_name" id="table_name" value="{{ config.table_name }}">
+    <input type="hidden" name="entity" id="entity" value="{{ config.entity }}">
+    <input type="hidden" name="entity_label" id="entity_label" value="{{ config.entity_label }}">
+    <input type="hidden" name="entity_label_plural" id="entity_label_plural" value="{{ config.entity_label_plural or 'Users' }}">
+    <input type="hidden" name="event_time" id="event_time" value="{{ config.event_time }}">
+    <input type="hidden" name="event_column" id="event_column" value="{{ config.event_column }}">
+    <!-- The report builder's own calendar, from Preferences: these change the
+         SQL, so they ride every request rather than being read from the
+         project file. -->
+    <input type="hidden" name="week_start" id="week_start" value="{{ prefs.week_start or 'monday' }}">
+    <input type="hidden" name="reporting_timezone" id="reporting_timezone" value="{{ prefs.reporting_timezone or 'UTC' }}">
+    <input type="hidden" name="event_time_tz" id="event_time_tz" value="{{ config.event_time_tz or 'utc' }}">
+    <input type="hidden" name="event_time_epoch" id="event_time_epoch" value="{{ config.event_time_epoch or '' }}">
+    <input type="hidden" name="thousand_sep" id="thousand_sep" value="{{ prefs.thousand_sep or 'comma' }}">
+    <input type="hidden" name="decimal_sep" id="decimal_sep" value="{{ prefs.decimal_sep or 'period' }}">
+    <input type="hidden" name="bytes_cap_gb" id="bytes_cap_gb" value="{{ config.bytes_cap_gb if config.bytes_cap_gb is not none else 10 }}">
+    <input type="hidden" name="query_row_limit" id="query_row_limit" value="{{ config.query_row_limit or 1000000 }}">
+    <input type="hidden" name="write_project" id="write_project" value="{{ config.write_project or '' }}">
+    <input type="hidden" name="write_dataset" id="write_dataset" value="{{ config.write_dataset or '' }}">
+    <input type="hidden" name="write_schema" id="write_schema" value="{{ config.write_schema or '' }}">
+    <input type="hidden" name="write_database" id="write_database" value="{{ config.write_database or '' }}">

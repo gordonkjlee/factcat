@@ -275,23 +275,7 @@
     .chart-canvas { position: relative; flex: 1 1 0; min-height: 0; }
     .chart-canvas:has(> canvas[hidden]) { display: none; }
     .chart-body canvas { width: 100% !important; height: 100% !important; }
-    .empty-state {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 100%;
-      color: var(--fc-slate);
-      font-size: 0.9rem;
-      text-align: center;
-      margin: 0;
-    }
-    #chart-empty.fail #empty-copy { color: var(--fc-alert); white-space: pre-wrap; }
-    .empty-state[hidden], canvas[hidden], .empty-state img[hidden] { display: none; }
-    .empty-state img { width: 10rem; height: 10rem; object-fit: contain; margin-bottom: 0.75rem; }
-    /* Dots hide via visibility so the centred copy never shifts as they cycle. */
-    .run-dots span { visibility: hidden; }
-    .run-dots span.on { visibility: visible; }
+{% include "_chart_empty.css" %}
     @media (prefers-reduced-motion: reduce) {
       #waiting-cat { animation: none; }
       .pane-toggle svg { transition: none; }
@@ -335,17 +319,7 @@
     #run-row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap; }
     #run-row button { margin-top: 0; }
     #run-estimate, #table-count { font-size: 0.8rem; color: var(--fc-slate); }
-    #run-estimate-wrap { display: inline-flex; align-items: center; gap: 0.4rem; }
-    #run-estimate-wrap[hidden] { display: none !important; }
-    #run-estimate-bar[hidden] { display: none !important; }
-    #run-estimate-bar {
-      display: inline-block; width: 3.2rem; height: 0.45rem;
-      background: var(--fc-line); border-radius: 2px; overflow: hidden; vertical-align: middle;
-    }
-    #run-estimate-fill { display: block; height: 100%; width: 0; background: var(--fc-ok); }
-    #run-estimate-wrap.warn #run-estimate-fill { background: var(--fc-ochre); }
-    #run-estimate-wrap.hot #run-estimate-fill, #run-estimate-wrap.over-cap #run-estimate-fill { background: var(--fc-alert); }
-    #run-estimate-wrap.over-cap #run-estimate { color: var(--fc-alert); font-weight: 600; }
+{% include "_estimate_chip.css" %}
     /* Managed tables: cost, reason, next-run cost — in plain words.
        A child of the (wrapping) toolbar, NOT of #run-row: inside the run row
        its text width inflated the row's intrinsic size and wrapped the whole
@@ -809,42 +783,7 @@
       · {{ config.event_time }}
     </p>
 
-    <input type="hidden" name="kind" id="kind" value="{{ config.kind or 'bigquery' }}">
-    <input type="hidden" name="project" id="project" value="{{ config.project }}">
-    <input type="hidden" name="data_project" id="data_project" value="{{ config.data_project }}">
-    <input type="hidden" name="location" id="location" value="{{ config.location }}">
-    <input type="hidden" name="credentials" id="credentials" value="{{ config.credentials }}">
-    <input type="hidden" name="account" id="account" value="{{ config.account }}">
-    <input type="hidden" name="user" id="user" value="{{ config.user }}">
-    <input type="hidden" name="warehouse" id="warehouse" value="{{ config.warehouse }}">
-    <input type="hidden" name="database" id="database" value="{{ config.database }}">
-    <input type="hidden" name="schema" id="schema" value="{{ config.schema }}">
-    <input type="hidden" name="role" id="role" value="{{ config.role }}">
-    <input type="hidden" name="private_key_path" id="private_key_path" value="{{ config.private_key_path }}">
-    <input type="hidden" name="snowflake_auth" id="snowflake_auth" value="{{ config.snowflake_auth or 'key_pair' }}">
-    <input type="hidden" name="table" id="table" value="{{ config.table }}">
-    <input type="hidden" name="dataset" id="dataset" value="{{ config.dataset }}">
-    <input type="hidden" name="table_name" id="table_name" value="{{ config.table_name }}">
-    <input type="hidden" name="entity" id="entity" value="{{ config.entity }}">
-    <input type="hidden" name="entity_label" id="entity_label" value="{{ config.entity_label }}">
-    <input type="hidden" name="entity_label_plural" id="entity_label_plural" value="{{ config.entity_label_plural or 'Users' }}">
-    <input type="hidden" name="event_time" id="event_time" value="{{ config.event_time }}">
-    <input type="hidden" name="event_column" id="event_column" value="{{ config.event_column }}">
-    <!-- The report builder's own calendar, from Preferences: these change the
-         SQL, so they ride every request rather than being read from the
-         project file. -->
-    <input type="hidden" name="week_start" id="week_start" value="{{ prefs.week_start or 'monday' }}">
-    <input type="hidden" name="reporting_timezone" id="reporting_timezone" value="{{ prefs.reporting_timezone or 'UTC' }}">
-    <input type="hidden" name="event_time_tz" id="event_time_tz" value="{{ config.event_time_tz or 'utc' }}">
-    <input type="hidden" name="event_time_epoch" id="event_time_epoch" value="{{ config.event_time_epoch or '' }}">
-    <input type="hidden" name="thousand_sep" id="thousand_sep" value="{{ prefs.thousand_sep or 'comma' }}">
-    <input type="hidden" name="decimal_sep" id="decimal_sep" value="{{ prefs.decimal_sep or 'period' }}">
-    <input type="hidden" name="bytes_cap_gb" id="bytes_cap_gb" value="{{ config.bytes_cap_gb if config.bytes_cap_gb is not none else 10 }}">
-    <input type="hidden" name="query_row_limit" id="query_row_limit" value="{{ config.query_row_limit or 1000000 }}">
-    <input type="hidden" name="write_project" id="write_project" value="{{ config.write_project or '' }}">
-    <input type="hidden" name="write_dataset" id="write_dataset" value="{{ config.write_dataset or '' }}">
-    <input type="hidden" name="write_schema" id="write_schema" value="{{ config.write_schema or '' }}">
-    <input type="hidden" name="write_database" id="write_database" value="{{ config.write_database or '' }}">
+{% include "_mapping_fields.html" %}
 
     <section class="cfg-section" id="events-band">
       <div class="cfg-section-head">
@@ -3908,18 +3847,7 @@ function payload() {
   d.breakdown_expr = slot0.breakdown_expr || "";
   return d;
 }
-function formatBytes(n) {
-  if (n == null || n === "") return "";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let x = Number(n);
-  let i = 0;
-  while (x >= 1024 && i < units.length - 1) {
-    x /= 1024;
-    i += 1;
-  }
-  const digits = x >= 10 || i === 0 ? 0 : 1;
-  return "~" + x.toFixed(digits) + "\u00a0" + units[i];
-}
+{% include "_estimate_chip.js" %}
 let estimateGen = 0;
 // True from the moment an estimate is sent until it settles. The cap
 // override is offered while it is true: until the answer lands we do not
@@ -3955,11 +3883,6 @@ let capBlock = null;
 // cap-independent, so this outlives any change to the cap.
 let lastEstimate = null;
 let runInFlight = false;
-// An exact figure, so it drops formatBytes' "~". Forcing GB here printed a
-// 50 MB cap as "0 GB"; unit choice has one owner and it is formatBytes.
-function bytesLabel(n) {
-  return formatBytes(n).replace("~", "");
-}
 function capBlocked() {
   if (!CAPABILITIES.has("scan_cap") || !capBlock) return false;
   if (document.getElementById("override_cap").checked) return false;
@@ -3977,41 +3900,6 @@ function syncCostGate() {
         && !document.getElementById("override_cap").checked);
   document.getElementById("run").disabled =
     !MAPPING_READY || runInFlight || blocked;
-}
-// The bar needs a denominator, not necessarily a ceiling. With the cap off we
-// gauge against the Setup cap so the warn/hot ladder keeps escalating - dropping
-// the ceiling and the warning together left a plain grey byte count as the only
-// signal on the largest queries, which is when the cue matters most.
-function setupCapBytes() {
-  const gb = parseFloat(document.getElementById("bytes_cap_gb").value);
-  return gb > 0 ? Math.floor(gb * 1024 * 1024 * 1024) : null;   // 0 = unlimited
-}
-function estimateGauge(cap) {
-  return cap != null ? cap : setupCapBytes();   // no ceiling still has a scale
-}
-function paintEstimate(bytes, cap, overCap) {
-  const wrap = document.getElementById("run-estimate-wrap");
-  const el = document.getElementById("run-estimate");
-  const bar = document.getElementById("run-estimate-bar");
-  const fill = document.getElementById("run-estimate-fill");
-  const uncapped = cap == null;
-  const gauge = estimateGauge(cap);
-  wrap.hidden = false;
-  bar.hidden = gauge == null;
-  const frac = gauge ? bytes / gauge : 0;
-  fill.style.width = gauge ? Math.min(100, Math.max(2, frac * 100)) + "%" : "0";
-  wrap.classList.toggle("over-cap", !!overCap);
-  wrap.classList.toggle("hot", !overCap && !!gauge && frac >= 0.25);
-  wrap.classList.toggle("warn", !overCap && !!gauge && frac >= 0.05 && frac < 0.25);
-  el.textContent = formatBytes(bytes)
-    + (overCap && !uncapped ? " / " + bytesLabel(cap) + " cap" : "")
-    + (uncapped ? " · cap off" : "");
-  el.title = overCap
-    ? "Over the job scan cap. Tick Override cap to run it anyway."
-    : (uncapped
-        ? ("Estimated bytes scanned (free dry run). Cap off while Override cap is "
-           + "ticked" + (gauge ? "; the bar is against your " + bytesLabel(gauge) + " Setup cap." : "."))
-        : "Estimated bytes scanned (free dry run). Cap " + bytesLabel(cap) + ".");
 }
 async function runEstimate() {
   const wrap = document.getElementById("run-estimate-wrap");
@@ -4658,103 +4546,7 @@ function effectiveChartType(n) {
   if (isCyclicGrain(resultGrain())) return "bar";
   return n <= 2 ? "bar" : "line";
 }
-const CAT = {
-  wait: "/static/waiting.jpg",
-  blink: "/static/waiting-blink.jpg",
-  glanceMid: "/static/waiting-glance-mid.jpg",
-  glance: "/static/waiting-glance.jpg",
-  sniff: "/static/empty-sniff.jpg",
-  fail: "/static/unimpressed.jpg",
-  run: [
-    "/static/settled.jpg",
-    "/static/running-reach.jpg",
-    "/static/running-mid.jpg",
-    "/static/running-almost.jpg",
-    "/static/running-contact.jpg",
-  ],
-};
-let catKind = "";
-let catGen = 0;
-let catTimer = 0;
-function catReduceMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-function prefetchCat() {
-  [CAT.wait, CAT.blink, CAT.glanceMid, CAT.glance, CAT.sniff, CAT.fail].concat(CAT.run).forEach((src) => {
-    const im = new Image();
-    im.src = src;
-  });
-}
-function stopCatMotion() {
-  catGen += 1;
-  if (catTimer) {
-    clearTimeout(catTimer);
-    catTimer = 0;
-  }
-}
-function setCatSrc(src) {
-  const img = document.getElementById("waiting-cat");
-  if (img && img.getAttribute("src") !== src) img.setAttribute("src", src);
-}
-function catLater(gen, ms, fn) {
-  catTimer = setTimeout(() => {
-    if (gen !== catGen) return;
-    fn();
-  }, ms);
-}
-function idleGap() {
-  return 8000 + Math.floor(Math.random() * 4000);
-}
-function playIdleBeat(glance) {
-  const gen = catGen;
-  if (catReduceMotion()) {
-    setCatSrc(CAT.wait);
-    return;
-  }
-  if (glance) {
-    setCatSrc(CAT.glanceMid);
-    catLater(gen, 160, () => {
-      setCatSrc(CAT.glance);
-      catLater(gen, 520, () => {
-        setCatSrc(CAT.glanceMid);
-        catLater(gen, 160, () => {
-          setCatSrc(CAT.wait);
-          catLater(gen, idleGap(), () => playIdleBeat(Math.random() < 0.45));
-        });
-      });
-    });
-  } else {
-    setCatSrc(CAT.blink);
-    catLater(gen, 180, () => {
-      setCatSrc(CAT.wait);
-      catLater(gen, idleGap(), () => playIdleBeat(Math.random() < 0.45));
-    });
-  }
-}
-function startIdleCat() {
-  stopCatMotion();
-  setCatSrc(CAT.wait);
-  if (catReduceMotion()) return;
-  const gen = catGen;
-  catLater(gen, idleGap(), () => playIdleBeat(Math.random() < 0.45));
-}
-function buildRunDots() {
-  const dots = document.createElement("span");
-  dots.className = "run-dots";
-  dots.setAttribute("aria-hidden", "true");
-  for (let i = 0; i < 3; i += 1) {
-    const d = document.createElement("span");
-    d.textContent = ".";
-    dots.appendChild(d);
-  }
-  return dots;
-}
-function stepRunDots(gen, n) {
-  const dots = document.querySelectorAll("#empty-copy .run-dots span");
-  dots.forEach((d, i) => d.classList.toggle("on", i < n));
-  catLater(gen, 550, () => stepRunDots(gen, n >= 3 ? 1 : n + 1));
-}
-// Managed tables: what the next run would prepare (from the
+{% include "_mascot.js" %}
 // estimate) and the line under the run row. Business register only:
 // cost, reason, next-run cost; never the mechanism.
 let managedBuildLabels = [];
@@ -4826,27 +4618,6 @@ function cancelEstimate() {
     document.getElementById("run-estimate-wrap").hidden = true;
     el.textContent = "";
   }
-}
-function startRunCat() {
-  stopCatMotion();
-  const gen = catGen;
-  const frames = CAT.run;
-  let i = 0;
-  let dir = 1;
-  setCatSrc(frames[0]);
-  if (catReduceMotion()) {
-    stepRunDots(gen, 1);
-    return;
-  }
-  function step() {
-    if (gen !== catGen) return;
-    i += dir;
-    if (i >= frames.length - 1) dir = -1;
-    if (i <= 0) dir = 1;
-    setCatSrc(frames[i]);
-    catTimer = setTimeout(step, 280);
-  }
-  catTimer = setTimeout(step, 280);
 }
 function chartPaneClosed() {
   const pane = document.querySelector(".pane-chart");
