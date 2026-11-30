@@ -1,4 +1,4 @@
-The maintainer reviews weekly and merges. Small, focused PRs land fastest.
+The maintainer reviews and merges as time allows. Small, focused PRs land fastest.
 
 ## What
 
