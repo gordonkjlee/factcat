@@ -19,7 +19,7 @@ sync_api = pytest.importorskip("playwright.sync_api")
 uvicorn = pytest.importorskip("uvicorn")
 
 OUT = Path("test-results/ui")
-SCREENS = {"setup": "/setup", "events": "/events"}
+SCREENS = {"setup": "/setup", "events": "/events", "funnel": "/funnel"}
 WIDTHS = (390, 1440)
 
 

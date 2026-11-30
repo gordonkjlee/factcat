@@ -1,4 +1,4 @@
-"""FastAPI UI: one Events chart on the caller's warehouse."""
+"""FastAPI UI: the Events and Funnel reports on the caller's warehouse."""
 
 from __future__ import annotations
 
@@ -47,7 +47,15 @@ from .layout import (
     write_access_from_form,
 )
 from .extras import extra_commands, install_command, run_install
-from .config import config_path, load, mapping_ready, merged_with, save, warehouse_kind
+from .config import (
+    FUNNEL_KEYS,
+    config_path,
+    load,
+    mapping_ready,
+    merged_with,
+    save,
+    warehouse_kind,
+)
 from .build import BUILD_ID, build_info
 from .filters import filter_ui
 from .sql_display import apply_sql_keyword_case, sql_chrome, sql_plain
@@ -66,6 +74,8 @@ from .query import (
     events_sql_from_form,
     fill_cyclic_buckets,
     form_kind,
+    funnel_rows,
+    funnel_sql_from_form,
     infer_epoch_from_form,
     job_bytes_cap,
     query_row_limit,
@@ -181,6 +191,12 @@ def events(request: Request) -> HTMLResponse:
     first run to Setup. Mapping can still be incomplete; Run says so.
     """
     return _page(request, "index.html", "events", load())
+
+
+@app.get("/funnel")
+def funnel(request: Request) -> HTMLResponse:
+    """Funnel report on Setup's table, entity and timestamp."""
+    return _page(request, "funnel.html", "funnel", load())
 
 
 @app.get("/setup", response_class=HTMLResponse)
@@ -670,6 +686,40 @@ def _estimate_payload(processed: int | None, cap: int | None, *, over_cap: bool)
     }
 
 
+def _no_estimate() -> JSONResponse:
+    """A kind without a dry run: say so rather than open a connection."""
+    return JSONResponse(
+        {
+            "ok": True,
+            "bytes": None,
+            "cap": None,
+            "over_cap": False,
+            "supported": False,
+        }
+    )
+
+
+def _cap_fail(exc: BytesCapError, sql: str | None, form: dict[str, Any]) -> JSONResponse:
+    # Distinguishable from any other 400 so the report can offer the
+    # override instead of showing a raw warehouse rejection.
+    return _fail(
+        exc,
+        sql,
+        {
+            "over_cap": True,
+            "bytes": exc.bytes_processed,
+            "cap": _cap_from_error(exc, form),
+        },
+    )
+
+
+def _sql_for_pane(sql: str, form: dict[str, Any]) -> str:
+    prefs = prefs_mod.load()
+    if prefs.get("vocab") == "sql" and prefs.get("sql_case") == "lower":
+        return apply_sql_keyword_case(sql, form_kind(form), "lower")
+    return sql
+
+
 def _pane_sql(sql: str, note: str | None) -> str:
     """SQL as the pane shows it: the Active users caption as a header comment.
     The warehouse never receives the header."""
@@ -685,9 +735,7 @@ async def api_sql(request: Request) -> JSONResponse:
         sql = events_sql_from_form(form)
     except ValueError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
-    prefs = prefs_mod.load()
-    if prefs.get("vocab") == "sql" and prefs.get("sql_case") == "lower":
-        sql = apply_sql_keyword_case(sql, form_kind(form), "lower")
+    sql = _sql_for_pane(sql, form)
     note = active_caption(form)
     return JSONResponse({"ok": True, "sql": _pane_sql(sql, note), "active_note": note})
 
@@ -702,15 +750,7 @@ async def api_estimate(request: Request) -> JSONResponse:
         kind = form_kind(form)
         caps = capabilities(kind)
         if CAP_DRY_RUN not in caps:
-            return JSONResponse(
-                {
-                    "ok": True,
-                    "bytes": None,
-                    "cap": None,
-                    "over_cap": False,
-                    "supported": False,
-                }
-            )
+            return _no_estimate()
         conn = connection_from_form(form)
         form = _with_managed(form, load())
         # An estimate is a free dry run: the plan reads only cached facts
@@ -904,17 +944,7 @@ async def api_run(request: Request) -> JSONResponse:
         if extra_save:
             save(extra_save)
     except BytesCapError as exc:
-        # Distinguishable from any other 400 so the report can offer the
-        # override instead of showing a raw warehouse rejection.
-        return _fail(
-            exc,
-            sql,
-            {
-                "over_cap": True,
-                "bytes": exc.bytes_processed,
-                "cap": _cap_from_error(exc, form),
-            },
-        )
+        return _cap_fail(exc, sql, form)
     except (ValueError, AdapterError, LookupError, ImportError) as exc:
         return _fail(exc, sql)
     raw_rows = []
@@ -944,6 +974,82 @@ async def api_run(request: Request) -> JSONResponse:
     if managed_note:
         body["managed_note"] = managed_note
     return JSONResponse(body)
+
+
+@app.post("/api/funnel/save")
+async def api_funnel_save(request: Request) -> JSONResponse:
+    """The Funnel screen's autosave. Only its own keys, so it can never
+    overwrite the Events form."""
+    form = await request.json()
+    if not isinstance(form, dict):
+        return JSONResponse({"ok": False, "error": "expected a JSON object"}, status_code=400)
+    save({key: form[key] for key in FUNNEL_KEYS if key in form})
+    return JSONResponse({"ok": True})
+
+
+@app.post("/api/funnel/sql")
+async def api_funnel_sql(request: Request) -> JSONResponse:
+    """Compile Funnel SQL from the form. No warehouse round-trip."""
+    form = await request.json()
+    try:
+        form = await run_in_threadpool(ensure_epoch, form)
+        sql = funnel_sql_from_form(form)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "sql": _sql_for_pane(sql, form)})
+
+
+@app.post("/api/funnel/estimate")
+async def api_funnel_estimate(request: Request) -> JSONResponse:
+    form = await request.json()
+    sql = None
+    try:
+        form = await run_in_threadpool(ensure_epoch, form)
+        kind = form_kind(form)
+        if CAP_DRY_RUN not in capabilities(kind):
+            return _no_estimate()
+        conn = connection_from_form(form)
+        sql = funnel_sql_from_form(form)
+        warehouse = await run_in_threadpool(connect, kind, **conn)
+        result = await run_in_threadpool(warehouse.run, sql, dry_run=True)
+    except BytesCapError as exc:
+        return JSONResponse(
+            _estimate_payload(exc.bytes_processed, _cap_from_error(exc, form), over_cap=True)
+        )
+    except (ValueError, AdapterError, LookupError, ImportError) as exc:
+        return _fail(exc, sql)
+    return JSONResponse(
+        _estimate_payload(
+            result.bytes_processed, conn.get("maximum_bytes_billed"), over_cap=False
+        )
+    )
+
+
+@app.post("/api/funnel/run")
+async def api_funnel_run(request: Request) -> JSONResponse:
+    form = await request.json()
+    sql = None
+    try:
+        form = await run_in_threadpool(ensure_epoch, form)
+        conn = connection_from_form(form)
+        sql = funnel_sql_from_form(form)
+        save({key: form[key] for key in FUNNEL_KEYS if key in form})
+        warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
+        result = await run_in_threadpool(warehouse.run, sql)
+    except BytesCapError as exc:
+        return _cap_fail(exc, sql, form)
+    except (ValueError, AdapterError, LookupError, ImportError) as exc:
+        return _fail(exc, sql)
+    limit = query_row_limit(form)
+    return JSONResponse(
+        {
+            "ok": True,
+            "sql": sql,
+            "rows": funnel_rows(list(result.rows)),
+            "truncated": len(result.rows) >= limit,
+            "limit": limit,
+        }
+    )
 
 
 @app.post("/api/managed")

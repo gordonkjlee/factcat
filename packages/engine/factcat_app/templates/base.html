@@ -46,6 +46,7 @@
       flex-direction: row;
     }
     body.events { overflow: hidden; }
+    body.funnel { overflow: hidden; }
     body.setup { overflow: hidden; }
     body.preferences { overflow: hidden; }
     .rail {
@@ -258,6 +259,7 @@
   </a>
   <nav class="rail-reports" aria-label="Reports">
     <a href="/events" class="rail-item{% if screen == 'events' %} active{% endif %}">Events</a>
+    <a href="/funnel" class="rail-item{% if screen == 'funnel' %} active{% endif %}">Funnel</a>
   </nav>
   <nav class="rail-foot" aria-label="Settings">
     <a href="/preferences" class="rail-item{% if screen == 'preferences' %} active{% endif %}" title="User preferences">

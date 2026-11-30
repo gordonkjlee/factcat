@@ -29,6 +29,7 @@ from factcat_app.query import (
     event_name_cache_rebuild_sql,
     event_values_sql,
     events_sql_from_form,
+    funnel_sql_from_form,
 )
 
 
@@ -273,6 +274,112 @@ def test_estimate_gated_on_dry_run_capability(kind, monkeypatch, tmp_path):
             "/api/estimate", json=_form(kind, project="p", location="EU")
         )
         assert res.json()["supported"] is False
+
+
+FUNNEL_VARIANTS = {
+    "events_and_chips": {
+        "funnel_steps": [
+            {"event": "started"},
+            {
+                "event": "completed",
+                "filters": [{"column": "country", "type": "STRING", "op": "is_any_of", "value": "DE, FR"}],
+            },
+            {"event": "paid"},
+        ],
+    },
+    "sql_step": {
+        "funnel_steps": [{"event": "started"}, {"mode": "sql", "sql": "amount > 0"}],
+    },
+    "no_limit": {"funnel_no_limit": True},
+    "custom_range": {
+        "funnel_range": {
+            "range_mode": "custom",
+            "custom_kind": "absolute",
+            "start_date": "2026-11-01",
+            "end_date": "2026-11-30",
+        },
+    },
+    "this_week": {"funnel_range": {"range_mode": "this", "range_unit": "week"}},
+    "previous_month": {"funnel_range": {"range_mode": "previous", "range_unit": "month"}},
+    "zoned_datetime": {"event_time_tz": "Europe/Berlin"},
+}
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("variant", sorted(FUNNEL_VARIANTS))
+def test_funnel_sql_from_form_compiles(kind, variant, sqlglot_warnings):
+    """The Funnel screen's SQL per shipped adapter: steps, window, the range on
+    step 1, and no app placeholder left for the warehouse to choke on."""
+    funnel = {
+        "funnel_steps": [{"event": "started"}, {"event": "completed"}],
+        "funnel_window_days": 7,
+        **FUNNEL_VARIANTS[variant],
+    }
+    form = _form(kind, **funnel)
+    sql = funnel_sql_from_form(form)
+    assert "FACTCAT_" not in sql.upper()
+    assert "step_1" in sql
+    assert "-- safety cap, not meant to be hit" in sql
+    assert sqlglot_warnings.messages == [], (
+        f"sqlglot warned for {kind}: {sqlglot_warnings.messages}"
+    )
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_funnel_estimate_gated_on_dry_run_capability(kind, monkeypatch, tmp_path):
+    """Funnel's estimate follows the capability, as Events' does."""
+    def _boom(*a, **kw):
+        raise AssertionError(f"{kind} must not connect to estimate")
+
+    if CAP_DRY_RUN in capabilities(kind):
+        return
+    monkeypatch.setattr("factcat_app.main.connect", _boom)
+    res = TestClient(main_app).post(
+        "/api/funnel/estimate",
+        json=_form(
+            kind,
+            project="p",
+            location="EU",
+            funnel_steps=[{"event": "started"}, {"event": "completed"}],
+        ),
+    )
+    assert res.json()["supported"] is False
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_funnel_run_executes_on_every_kind(kind, monkeypatch, tmp_path):
+    from unittest.mock import MagicMock
+
+    from factcat.warehouses import QueryResult
+
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(
+        rows=[
+            {"step_index": 0, "step_label": "started", "entities": 4, "pct_of_first": 100.0},
+            {"step_index": 1, "step_label": "completed", "entities": 1, "pct_of_first": 25.0},
+        ]
+    )
+    seen = {}
+
+    def fake_connect(k, **kw):
+        seen["kind"] = k
+        seen.update(kw)
+        return warehouse
+
+    monkeypatch.setattr("factcat_app.main.connect", fake_connect)
+    body = TestClient(main_app).post(
+        "/api/funnel/run",
+        json=_form(
+            kind,
+            project="p",
+            location="EU",
+            funnel_steps=[{"event": "started"}, {"event": "completed"}],
+        ),
+    ).json()
+    assert body["ok"] is True, body
+    assert seen["kind"] == kind
+    assert ("maximum_bytes_billed" in seen) == (CAP_SCAN_CAP in capabilities(kind))
+    assert body["rows"][1]["pct_of_previous"] == 25.0
 
 
 @pytest.mark.parametrize("kind", list(ADAPTERS))
