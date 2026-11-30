@@ -44,22 +44,7 @@
     }
     .step-event[hidden], .step-sql[hidden], .step-chips[hidden], .step .add-filter[hidden] { display: none !important; }
     .step-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; max-width: 100%; }
-    .chip {
-      display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.2rem; max-width: 100%;
-      border: 1px solid var(--fc-line); background: var(--fc-paper);
-      border-radius: 1rem; padding: 0.1rem 0.25rem 0.1rem 0.5rem; font-size: 0.75rem;
-    }
-    .chip select, .chip input {
-      width: auto; min-width: 0; max-width: 9rem; margin: 0; padding: 0.1rem 0.25rem;
-      font-size: 0.75rem; border: 0; background: transparent;
-    }
-    .chip input.chip-value, .chip input.chip-value-to { width: 6rem; }
-    .chip input[hidden] { display: none !important; }
-    .chip .chip-remove {
-      margin: 0; padding: 0 0.3rem; background: none; border: 0;
-      color: var(--fc-slate); cursor: pointer; font-size: 0.85rem; line-height: 1;
-    }
-    .chip .chip-remove:hover { color: var(--fc-ink); }
+{% include "_filter_chips.css" %}
     .step-actions { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; }
     .step-actions .linkish { margin: 0; }
     #add-step { margin: 0.15rem 0 0; }
@@ -140,34 +125,7 @@
     </section>
 
     <div class="funnel-toolbar">
-      <div class="toolbar-field">
-        <label for="range_choice">Date range</label>
-        <select id="range_choice">
-          <option value="last:7:day">Last 7 days</option>
-          <option value="last:14:day">Last 14 days</option>
-          <option value="last:30:day">Last 30 days</option>
-          <option value="last:90:day">Last 90 days</option>
-          <option value="last:n">Last N days…</option>
-          <option value="this:day">Today</option>
-          <option value="this:week">This week</option>
-          <option value="this:month">This month</option>
-          <option value="previous:day">Yesterday</option>
-          <option value="previous:week">Last week</option>
-          <option value="previous:month">Last month</option>
-          <option value="custom">Custom</option>
-        </select>
-      </div>
-      <div id="range-last" class="toolbar-cluster" hidden>
-        <label for="range_n">Last</label>
-        <input id="range_n" type="number" min="1" max="3650" value="30">
-        <span>days</span>
-      </div>
-      <div id="custom-range" class="toolbar-cluster" hidden>
-        <label for="start_date">From</label>
-        <input id="start_date" type="date">
-        <label for="end_date">to</label>
-        <input id="end_date" type="date">
-      </div>
+{% set range_label = "Date range" %}{% include "_report_range.html" %}
       <div class="toolbar-cluster" id="window-cluster">
         <label for="window_days">Complete within</label>
         <input id="window_days" type="number" min="1" max="365" step="1" value="{{ config.funnel_window_days or 7 }}">
@@ -291,96 +249,10 @@ function fillEventSelect(sel, selected) {
   });
   sel.value = keep;
 }
-function columnType(name) {
-  const col = (cachedColumns || []).find((c) => c && c.name === name);
-  return col ? String(col.type || "").toUpperCase().split("(")[0].trim() : "";
+function chipColumns() {
+  return cachedColumns;
 }
-function filterFamily(type) {
-  return (FILTER_UI.type_family || {})[type] || (type ? "other" : "string");
-}
-function fillOps(sel, family, current) {
-  const ids = (FILTER_UI.families || {})[family] || FILTER_UI.families.other || [];
-  const numeric = family === "numeric" ? (FILTER_UI.numeric_op_labels || {}) : {};
-  sel.innerHTML = "";
-  ids.forEach((id) => {
-    const opt = document.createElement("option");
-    opt.value = id;
-    opt.textContent = numeric[id] || (FILTER_UI.ops[id] || {}).label || id;
-    sel.appendChild(opt);
-  });
-  sel.value = ids.includes(current) ? current : ids[0] || "";
-}
-function syncChip(chip) {
-  const colSel = chip.querySelector(".chip-col");
-  const opSel = chip.querySelector(".chip-op");
-  const family = filterFamily(columnType(colSel.value));
-  fillOps(opSel, family, opSel.value);
-  const kind = (FILTER_UI.ops[opSel.value] || {}).value || "one";
-  chip.querySelector(".chip-value").hidden = kind === "none";
-  chip.querySelector(".chip-value-to").hidden = kind !== "two";
-  chip.querySelector(".chip-value").placeholder = kind === "list" ? "a, b" : "value";
-}
-function addChip(host, init) {
-  const data = init || {};
-  const chip = document.createElement("span");
-  chip.className = "chip";
-  const colSel = document.createElement("select");
-  colSel.className = "chip-col";
-  colSel.setAttribute("aria-label", "Filter column");
-  const blank = document.createElement("option");
-  blank.value = "";
-  blank.textContent = "Column";
-  colSel.appendChild(blank);
-  const names = (cachedColumns || []).map((c) => c && c.name).filter(Boolean);
-  if (data.column && !names.includes(data.column)) names.unshift(data.column);
-  names.forEach((name) => {
-    const opt = document.createElement("option");
-    opt.value = name;
-    opt.textContent = name;
-    colSel.appendChild(opt);
-  });
-  colSel.value = data.column || "";
-  const opSel = document.createElement("select");
-  opSel.className = "chip-op";
-  opSel.setAttribute("aria-label", "Filter operator");
-  const opt = document.createElement("option");
-  opt.value = data.op || "is";
-  opSel.appendChild(opt);
-  opSel.value = data.op || "is";
-  const value = document.createElement("input");
-  value.className = "chip-value";
-  value.setAttribute("aria-label", "Filter value");
-  value.value = Array.isArray(data.values) && data.values.length ? data.values.join(", ") : (data.value || "");
-  const valueTo = document.createElement("input");
-  valueTo.className = "chip-value-to";
-  valueTo.setAttribute("aria-label", "Filter value, upper bound");
-  valueTo.value = data.value_to || "";
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.className = "chip-remove";
-  remove.textContent = "×";
-  remove.setAttribute("aria-label", "Remove filter");
-  remove.addEventListener("click", () => {
-    chip.remove();
-    formChanged();
-  });
-  colSel.addEventListener("change", () => syncChip(chip));
-  opSel.addEventListener("change", () => syncChip(chip));
-  chip.append(colSel, opSel, value, valueTo, remove);
-  host.appendChild(chip);
-  syncChip(chip);
-  return chip;
-}
-function readChip(chip) {
-  const column = chip.querySelector(".chip-col").value;
-  return {
-    column,
-    type: columnType(column),
-    op: chip.querySelector(".chip-op").value,
-    value: chip.querySelector(".chip-value").value.trim(),
-    value_to: chip.querySelector(".chip-value-to").value.trim(),
-  };
-}
+{% include "_filter_chips.js" %}
 function setStepMode(li, mode) {
   const sql = mode === "sql" || !HAS_EVENT_COLUMN;
   li.dataset.mode = sql ? "sql" : "event";
@@ -485,43 +357,7 @@ function stepsIncomplete(steps) {
 }
 
 // --- Range and window -------------------------------------------------
-function choiceFromSaved(r) {
-  const mode = r.range_mode || "last";
-  if (mode === "custom") return "custom";
-  if (mode === "this" || mode === "previous") return mode + ":" + (r.range_unit || "day");
-  const named = "last:" + (r.range_n || 30) + ":day";
-  return [...rangeChoiceEl.options].some((o) => o.value === named) ? named : "last:n";
-}
-function syncRangeChrome() {
-  const choice = rangeChoiceEl.value;
-  document.getElementById("range-last").hidden = choice !== "last:n";
-  document.getElementById("custom-range").hidden = choice !== "custom";
-}
-function readRange() {
-  const choice = rangeChoiceEl.value || "last:30:day";
-  if (choice === "custom") {
-    return {
-      range_mode: "custom",
-      range_unit: "day",
-      custom_kind: "absolute",
-      start_date: document.getElementById("start_date").value,
-      end_date: document.getElementById("end_date").value,
-    };
-  }
-  if (choice === "last:n") {
-    return {
-      range_mode: "last",
-      range_n: Number(document.getElementById("range_n").value) || 30,
-      range_unit: "day",
-      include_current: true,
-    };
-  }
-  const parts = choice.split(":");
-  if (parts[0] === "last") {
-    return {range_mode: "last", range_n: Number(parts[1]), range_unit: "day", include_current: true};
-  }
-  return {range_mode: parts[0], range_unit: parts[1]};
-}
+{% include "_report_range.js" %}
 function noLimit() {
   return noLimitEl.getAttribute("aria-pressed") === "true";
 }
@@ -745,15 +581,7 @@ document.getElementById("add-step").addEventListener("click", () => {
 });
 
 // --- Event names (same cache and refresh as Events) -------------------
-function writeDestReady() {
-  const kind = document.getElementById("kind").value || "bigquery";
-  if (kind === "snowflake") {
-    return !!(document.getElementById("write_database").value.trim()
-      && document.getElementById("write_schema").value.trim());
-  }
-  return !!(document.getElementById("write_project").value.trim()
-    && document.getElementById("write_dataset").value.trim());
-}
+{% include "_mapping_checks.js" %}
 function catalogLookbackDays() {
   const n = Number(document.getElementById("catalog_lookback_days").value);
   return Number.isFinite(n) && n >= 0 ? n : 90;
@@ -773,7 +601,7 @@ if (HAS_EVENT_COLUMN) {
     async load(opts) {
       const body = Object.fromEntries(new FormData(form).entries());
       if (!body.table || !body.event_column) return null;
-      if ((body.kind || "bigquery") !== "snowflake" && !body.location) return null;
+      if (!catalogLocationReady()) return null;
       const data = await post("/api/event_values", {
         ...body,
         catalog: true,
