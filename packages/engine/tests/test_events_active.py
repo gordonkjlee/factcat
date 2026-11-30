@@ -6,7 +6,8 @@ independent brute-force reference in Python; the SQL is executed on DuckDB.
 
 Mutations these tests must fail: a window of N - 1 or N + 1 days; the fan-out
 leaking days past ``report_until`` or before ``report_from``; a day with
-nobody active reported as zero. (Dropping the NULL-entity filter in
+nobody active reported as zero; ``active_days`` without its DISTINCT (cost, not
+correctness: the fan-out multiplies it by ``window_days``). (Dropping the NULL-entity filter in
 ``active_days`` is not a mutation: ``COUNT(DISTINCT)`` ignores NULL anyway, so
 the filter is only a cost saving.)
 """
@@ -17,6 +18,8 @@ from datetime import date, timedelta
 
 import duckdb
 import pytest
+import sqlglot
+from sqlglot import exp
 
 from factcat import EventsSpec, events_sql
 from factcat.dialects import SUPPORTED, date_shift
@@ -229,6 +232,53 @@ def test_breakdown_folds_the_tail_into_other(con):
         )
     ).fetchall()
     assert {r[1]: r[2] for r in dropped} == {"ios": 2}
+
+
+def test_breakdown_on_last_value_takes_each_entity_s_latest_row(con):
+    """``at="last"``: one platform per entity from its latest row in the whole table,
+    even a row after the reported days. Window days 0..3 hold u1, u2 and u3; their
+    latest rows are u1 day 20 ios, u2 day 21 web, u3 day 11 web."""
+    spec = _spec(
+        7, breakdowns=("platform",), breakdown_at="last",
+        report_from=f"DATE '{d(3)}'", report_until=f"DATE '{d(4)}'",
+    )
+    rows = con.execute(events_sql(spec, "duckdb")).fetchall()
+    assert {r[1]: r[2] for r in rows} == {"ios": 1, "web": 2}
+
+
+def test_breakdown_carried_fills_a_null_from_the_entity_s_earlier_row():
+    """``at="carried"``: a row with no platform takes the entity's last non-null
+    value at or before it. Day 2's 7-day window holds a (day 0 ios, day 2 NULL) and
+    b (day 1 NULL, nothing earlier). Rows mode puts a in ios and in NULL, and b in
+    NULL; carried moves a's day-2 row to ios and leaves b NULL. Mutation: emit the
+    row's own value for ``carried`` and this goes red."""
+    c = duckdb.connect()
+    c.execute("CREATE TABLE ev (user_id VARCHAR, occurred_at DATE, platform VARCHAR)")
+    c.executemany(
+        "INSERT INTO ev VALUES (?, ?, ?)",
+        [("a", d(0), "ios"), ("a", d(2), None), ("b", d(1), None), ("b", d(3), "web")],
+    )
+    bounds = dict(report_from=f"DATE '{d(2)}'", report_until=f"DATE '{d(3)}'")
+
+    def groups(at):
+        sql = events_sql(_spec(7, breakdowns=("platform",), breakdown_at=at, **bounds), "duckdb")
+        return {r[1]: r[2] for r in c.execute(sql).fetchall()}
+
+    assert groups("rows") == {"ios": 1, None: 2}
+    assert groups("carried") == {"ios": 1, None: 1}
+
+
+def test_active_days_holds_one_row_per_entity_per_day(con):
+    """The fan-out multiplies ``active_days`` by ``window_days``, so it must be the
+    distinct (day, entity) set, not the raw rows: 17 pairs from 19 non-null rows
+    (u1 and u4 each have a day with two rows). Not a correctness guard, since the
+    count is distinct either way; a cost one. Mutation: drop the DISTINCT and this
+    goes red."""
+    sql = events_sql(_spec(7), "duckdb")
+    tree = sqlglot.parse_one(sql, read="duckdb")
+    ctes = tree.find(exp.With).sql("duckdb")
+    assert con.execute(f"{ctes} SELECT COUNT(*) FROM active_days").fetchone()[0] == 17
+    assert sum(1 for u, _, _ in ROWS if u is not None) == 19
 
 
 # ---- the spec ---------------------------------------------------------------

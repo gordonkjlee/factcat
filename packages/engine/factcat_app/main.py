@@ -47,7 +47,7 @@ from .layout import (
     write_access_from_form,
 )
 from .extras import extra_commands, install_command, run_install
-from .config import config_path, load, mapping_ready, save, warehouse_kind
+from .config import config_path, load, mapping_ready, merged_with, save, warehouse_kind
 from .build import BUILD_ID, build_info
 from .filters import filter_ui
 from .sql_display import apply_sql_keyword_case, sql_chrome, sql_plain
@@ -345,12 +345,13 @@ _JOB_VERDICTS: dict[str, str] = {}
 @app.post("/api/job_access")
 async def api_job_access(request: Request) -> JSONResponse:
     form = await request.json()
+    mapping = merged_with(form)
     try:
-        payload = await run_in_threadpool(job_access_from_form, form)
+        payload = await run_in_threadpool(job_access_from_form, mapping)
     except (ValueError, AdapterError, LookupError, ImportError) as exc:
         return _catalog_error(exc, form)
     if payload.get("status") in ("ok", "denied"):
-        _JOB_VERDICTS[job_access_key(form)] = payload["status"]
+        _JOB_VERDICTS[job_access_key(mapping)] = payload["status"]
     return JSONResponse({"ok": True, **payload})
 
 
@@ -360,11 +361,14 @@ def _job_refusal(form: dict[str, Any]) -> str:
     Only a verdict of ``denied`` blocks, and only after asking again, so a
     grant made in the console clears it without a restart.
     """
-    key = job_access_key(form)
+    # Judge what save will write: a field disabled mid-load is absent from the
+    # form but keeps its stored value, and the probe's verdict is keyed the same way.
+    mapping = merged_with(form)
+    key = job_access_key(mapping)
     if _JOB_VERDICTS.get(key) != "denied":
         return ""
     try:
-        payload = job_access_from_form(form)
+        payload = job_access_from_form(mapping)
     except (ValueError, AdapterError, LookupError, ImportError):
         return ""
     if payload.get("status") in ("ok", "denied"):

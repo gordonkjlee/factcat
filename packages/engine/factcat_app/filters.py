@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
-from .sql_display import sql_chrome, sql_plain
+from .sql_display import SQL_MARK, sql_chrome, sql_plain
 
 # value: none (no input), one, two (between), list (comma/newline tokens).
 FILTER_OP_META: dict[str, dict[str, str]] = {
@@ -442,15 +441,12 @@ def display_months(style: str) -> list[str]:
     return _short_names(MONTHS) if style == "short" else list(MONTHS)
 
 
-_SQL_MARK = re.compile(r"`([^`]*)`")
-
-
 def _sql_letter_case(text: str, case: str) -> str:
     if case != "lower":
         return text
     if "`" not in text:
         return text
-    return _SQL_MARK.sub(lambda m: "`" + m.group(1).lower() + "`", text)
+    return SQL_MARK.sub(lambda m: "`" + m.group(1).lower() + "`", text)
 
 
 def _sql_neq(text: str, neq: str) -> str:
