@@ -771,7 +771,7 @@ def test_retention_page_includes_the_shared_partials_never_copies_them():
         assert defined not in text, defined
 
 
-_KIND_BRANCH = re.compile(r"""(?i)\bkind\s*[!=]==?\s*["']snowflake|["']snowflake["']\s*[!=]==?\s*\w*kind\b""")
+_KIND_BRANCH = re.compile(r"""(?i)[!=]==?\s*["']snowflake["']|["']snowflake["']\s*[!=]==?|\bcase\s+["']snowflake""")
 _JINJA_KIND_BRANCH = re.compile(r"(?i)\{%-?\s*(?:if|elif|set)\b[^%]*['\"]snowflake['\"]")
 
 
