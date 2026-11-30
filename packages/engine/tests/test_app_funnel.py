@@ -322,7 +322,6 @@ def test_funnel_rows_compute_previous_and_drop_off_once():
     assert rows[1]["dropped"] == 1906
     assert rows[2]["pct_of_previous"] == 53.13
     assert rows[2]["dropped"] == 1362
-    assert rows[2]["dropped_from_first"] == 3268
 
 
 def test_funnel_rows_with_nobody_at_step_one_has_no_rate():

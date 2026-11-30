@@ -2458,17 +2458,14 @@ def funnel_sql_from_form(form: dict[str, Any]) -> str:
 def funnel_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Result rows in step order with the rates the table and tooltip share.
 
-    ``pct_of_previous`` and ``dropped`` compare with the step before;
-    ``dropped_from_first`` with step 1. Undefined rates are None, never 0.
+    ``pct_of_previous`` and ``dropped`` compare with the step before.
+    Undefined rates are None, never 0.
     """
     ordered = sorted(rows, key=lambda r: int(r.get("step_index") or 0))
     out: list[dict[str, Any]] = []
-    first: int | None = None
     prev: int | None = None
     for row in ordered:
         n = int(row.get("entities") or 0)
-        if first is None:
-            first = n
         pct_first = row.get("pct_of_first")
         item = {
             "step_index": int(row.get("step_index") or 0),
@@ -2479,7 +2476,6 @@ def funnel_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 round(100.0 * n / prev, 2) if prev else None
             ),
             "dropped": None if prev is None else prev - n,
-            "dropped_from_first": None if prev is None else first - n,
         }
         out.append(item)
         prev = n

@@ -918,7 +918,7 @@ function drawChart(rows) {
             label: (item) => {
               const r = rows[item.dataIndex];
               const lines = [fmtInt(r.entities) + " " + word + " · " + fmtPct(r.pct_of_first) + " of step 1"];
-              if (r.dropped_from_first != null) lines.push("dropped " + fmtInt(r.dropped_from_first) + " since step 1");
+              if (r.dropped != null) lines.push("dropped " + fmtInt(r.dropped) + " since step " + r.step_index);
               return lines;
             },
           },
