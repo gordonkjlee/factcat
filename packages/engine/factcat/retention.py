@@ -20,11 +20,16 @@ happens to contain a column called ``entity_id`` or ``cohort`` does not collide
 with the generated SQL. The three derived columns a predicate may reference -
 ``offset_days``, ``period_index`` and ``within_period_offset`` - are deliberately
 unprefixed, because they are the public API of the ``retained`` expression.
+
+The period clock is elapsed time from each entity's entry: ``offset_days``
+counts whole 24-hour spans, so neither a midnight nor a daylight-saving change
+moves a row into another period.
 """
 
 from __future__ import annotations
 
-from ._emit import GRID_RELATION, day_diff, floor_div, transpile_with_grid
+from ._emit import GRID_RELATION, elapsed_days, floor_div, transpile_with_grid
+from .dialects import splice_elapsed_operands
 from .spec import RetentionSpec
 
 
@@ -36,7 +41,7 @@ def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
     """
     where = f"WHERE {spec.where}" if spec.where else ""
 
-    offset = day_diff("c.cohort_ts", "b.fc_event_ts")
+    offset = elapsed_days("c.cohort_ts", "b.fc_event_ts")
     period_index = floor_div(offset, spec.period_days)
     within = f"{offset} - ({period_index}) * {spec.period_days}"
 
@@ -106,4 +111,6 @@ def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
     GROUP BY 1, 2
     ORDER BY 1, 2
     """
-    return transpile_with_grid(sql, dialect, spec.n_periods)
+    return splice_elapsed_operands(
+        transpile_with_grid(sql, dialect, spec.n_periods), dialect
+    )

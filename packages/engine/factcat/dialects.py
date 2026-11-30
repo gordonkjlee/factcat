@@ -32,6 +32,10 @@ window functions. These constructs do not survive cleanly:
    sqlglot will not emit BigQuery ``DATETIME(ts, tz)`` plus
    ``DATETIME_TRUNC(..., HOUR)``, nor Monday=0
    ``MOD(EXTRACT(DAYOFWEEK) + 5, 7)``. Same splice as calendar dates.
+9. **Elapsed time across DATE and TIMESTAMP.** BigQuery refuses a sub-day
+   ``DATE_DIFF`` on DATE, and no portable cast fixes it: a zoned cast moves a
+   DATE by the session zone's offset, a naive one drops a zoned instant's.
+   Only the operands are per dialect; the difference itself is transpiled.
 
 Everything else is one emitter.
 """
@@ -788,6 +792,24 @@ _PERIOD_RE = re.compile(
     r"\s*\)",
     re.IGNORECASE,
 )
+
+
+ELAPSED_OPERAND = "factcat_elapsed_operand"
+
+
+def elapsed_operand(expr: str, dialect: str) -> str:
+    """One side of an elapsed-time difference. On BigQuery a DATE becomes
+    midnight UTC; elsewhere the value's own type is kept."""
+    if dialect == "bigquery":
+        return f"CAST({expr} AS TIMESTAMP)"
+    return expr
+
+
+def splice_elapsed_operands(sql: str, dialect: str) -> str:
+    """Replace every ``factcat_elapsed_operand(x)`` with its native spelling."""
+    return _replace_func_calls(
+        sql, ELAPSED_OPERAND, lambda inner: elapsed_operand(inner.strip(), dialect)
+    )
 
 
 def _replace_func_calls(

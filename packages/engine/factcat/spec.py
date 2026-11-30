@@ -170,7 +170,8 @@ class RetentionSpec:
                        same data.
         entity_time:   expression giving the entity's cohort entry instant.
         event_time:    expression giving the instant of an observation.
-        period_days:   period length in days. Arbitrary. 35 is a 30-day billing cycle
+        period_days:   period length in elapsed days (24-hour spans) from each
+                       entity's own entry. Arbitrary. 35 is a 30-day billing cycle
                        plus a 5-day dunning window, and no calendar bucket expresses it.
         n_periods:     how many periods to project.
         retained:      arbitrary SQL boolean deciding whether a row counts as retention
@@ -181,11 +182,12 @@ class RetentionSpec:
 
     Derived columns available to ``retained``:
         ``offset_days``
-            whole days from the entity's cohort entry.
+            elapsed days (24-hour spans) since cohort entry, floored. On DATE
+            columns this is the difference in days.
         ``period_index``
             which period the observation falls in, counting from zero.
         ``within_period_offset``
-            whole days since this period opened. A 5-day dunning window is
+            elapsed days since this period opened. A 5-day dunning window is
             ``within_period_offset <= 5``.
     """
 

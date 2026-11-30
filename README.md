@@ -83,6 +83,9 @@ print(retention_sql(spec, dialect="snowflake"))
 columns: `offset_days`, `period_index`, and `within_period_offset`. A five-day dunning
 window is `within_period_offset <= 5`. That is the whole idea.
 
+Periods are elapsed time from each entity's own entry: `offset_days` counts whole 24-hour
+spans, so 23:59 to 00:01 is still day 0 and a daylight-saving change does not move a row.
+
 Funnels work the same way - ordered steps as arbitrary predicates, at whatever grain you
 choose, with the completion window measured from the first step in elapsed days (24-hour
 spans). Each later step is the earliest matching event at or after the previous one.

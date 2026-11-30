@@ -445,6 +445,15 @@ def test_retention_emits_without_warnings(dialect, sqlglot_warnings):
     assert "GENERATE_SERIES" not in sql.upper() or dialect in ("duckdb", "postgres")
 
 
+def test_bigquery_elapsed_days_take_timestamp_operands():
+    """BigQuery refuses a sub-day DATE_DIFF on DATE, so both operands are cast.
+    Mutation: drop the BigQuery branch of ``elapsed_operand`` -> red."""
+    sql = " ".join(retention_sql(RETENTION, dialect="bigquery").split())
+    assert "CAST(b.fc_event_ts AS TIMESTAMP)" in sql
+    assert "CAST(c.cohort_ts AS TIMESTAMP)" in sql
+    assert "MICROSECOND" in sql
+
+
 @pytest.mark.parametrize("dialect", SUPPORTED)
 def test_funnel_emits_without_warnings(dialect, sqlglot_warnings):
     funnel_sql(FUNNEL, dialect=dialect)
