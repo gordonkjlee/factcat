@@ -43,14 +43,14 @@
       font-size: 0.78rem;
     }
     .step-event[hidden], .step-sql[hidden], .step-chips[hidden], .step .add-filter[hidden] { display: none !important; }
-    .step-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+    .step-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; max-width: 100%; }
     .chip {
-      display: inline-flex; align-items: center; gap: 0.2rem;
+      display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.2rem; max-width: 100%;
       border: 1px solid var(--fc-line); background: var(--fc-paper);
       border-radius: 1rem; padding: 0.1rem 0.25rem 0.1rem 0.5rem; font-size: 0.75rem;
     }
     .chip select, .chip input {
-      width: auto; max-width: 9rem; margin: 0; padding: 0.1rem 0.25rem;
+      width: auto; min-width: 0; max-width: 9rem; margin: 0; padding: 0.1rem 0.25rem;
       font-size: 0.75rem; border: 0; background: transparent;
     }
     .chip input { width: 6rem; }
