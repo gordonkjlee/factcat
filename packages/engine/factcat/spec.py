@@ -225,6 +225,7 @@ class FunnelSpec:
         step_labels:   optional display labels, defaulting to ``step_0``, ``step_1``...
         within_days:   optional completion window in elapsed days (24-hour spans),
                        measured from the first step's event. None means unbounded.
+                       On a DATE ``event_time`` the window is whole days.
         where:         optional filter applied to the source relation, so to every step.
         entry_where:   optional SQL boolean applied to step 1 only: it picks who enters
                        (a date range, typically) while later steps may land after it,

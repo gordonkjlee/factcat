@@ -170,3 +170,18 @@ def test_without_entry_where_the_earliest_step_one_is_the_entry(timed):
 def test_where_still_applies_to_every_step(timed):
     # Same range as a source filter: E's e2 on 11 Mar is filtered out with it.
     assert _counts(timed, steps=ENTRY_STEPS, within_days=7, entry_where=RANGE, where=RANGE) == [3, 1]
+
+
+def test_a_day_is_24_hours_across_a_clock_change():
+    """A DAY interval on a zoned timestamp follows the calendar: on 29 Mar 2026
+    in London a day is 23 hours. The window must stay 24 hours."""
+    con = duckdb.connect()
+    con.execute("SET TimeZone = 'Europe/London'")
+    con.execute("CREATE TABLE z (entity_id VARCHAR, event_name VARCHAR, occurred_at TIMESTAMPTZ)")
+    con.executemany(
+        "INSERT INTO z VALUES (?, ?, CAST(? AS TIMESTAMPTZ))",
+        [("Z", "w1", "2026-03-28 12:00:00+00"), ("Z", "w2", "2026-03-29 11:30:00+00")],  # 23 h 30 min
+    )
+    spec = FunnelSpec(table="z", entity="entity_id", event_time="occurred_at",
+                      steps=WINDOW_STEPS, within_days=1)
+    assert [int(n) for _, _, n, _ in con.execute(funnel_sql(spec)).fetchall()] == [1, 1]

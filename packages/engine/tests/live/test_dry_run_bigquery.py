@@ -284,8 +284,9 @@ def test_events_shapes_dry_run(kind, shape, live, sqlglot_warnings):
 
 
 @pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("time_of", ["instant", "date"])
 @pytest.mark.parametrize("within_days", [7, None])
-def test_funnel_dry_run(kind, within_days, live, sqlglot_warnings):
+def test_funnel_dry_run(kind, within_days, time_of, live, sqlglot_warnings):
     """The elapsed window adds an hour interval to the mapped time column's own
     type; only the warehouse can say that type accepts it."""
     _ready(kind, live)
@@ -295,6 +296,8 @@ def test_funnel_dry_run(kind, within_days, live, sqlglot_warnings):
         pytest.skip("the mapping has no event column")
     if form.get("event_time_epoch"):
         pytest.skip("an epoch time column reaches the library through the app's instant wrapper")
+    if time_of == "date":
+        event_time = f"DATE({event_time})"
     step = f"{event_column} = '{PROBE_EVENT}'"
     spec = FunnelSpec(
         table=qualified_table(form),
@@ -304,7 +307,7 @@ def test_funnel_dry_run(kind, within_days, live, sqlglot_warnings):
         within_days=within_days,
         entry_where=f"{event_time} IS NOT NULL",
     )
-    _dry(live, funnel_sql(spec, dialect="bigquery"), sqlglot_warnings)
+    _dry(live, funnel_sql(spec, dialect=live.adapter.dialect), sqlglot_warnings)
 
 
 # ---------------------------------------------------------------- managed

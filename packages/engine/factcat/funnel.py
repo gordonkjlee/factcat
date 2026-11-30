@@ -2,9 +2,9 @@
 
 Same principle as retention: the entity is a parameter, the step predicates are
 arbitrary SQL, and the completion window is elapsed time measured from the first
-step rather than from the previous one. Each step takes the **earliest** qualifying event at
-or after the previous step, which is the semantics every funnel tool implements
-and few document.
+step rather than from the previous one. Each step takes the **earliest**
+qualifying event at or after the previous step, which is the semantics every
+funnel tool implements and few document.
 
 Internal join keys are prefixed ``fc_`` so a source column called ``entity_id``
 cannot make the join ambiguous. Step predicates reference source columns
