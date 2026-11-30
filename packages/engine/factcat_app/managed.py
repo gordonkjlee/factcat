@@ -1311,13 +1311,13 @@ def _stats(form: dict[str, Any], table: str) -> dict[str, Any]:
     kind = form_kind(form)
     if kind == "snowflake":
         from factcat.warehouses.snowflake import table_stats
-        from factcat_app.catalog import _sf_auth
+        from factcat_app.catalog import sf_auth
 
         return table_stats(
             database=str(form.get("write_database") or "").strip(),
             schema=str(form.get("write_schema") or "").strip(),
             table=table,
-            **_sf_auth(form),
+            **sf_auth(form),
         )
     from factcat.warehouses.bigquery import table_stats
     from factcat_app.catalog import _creds

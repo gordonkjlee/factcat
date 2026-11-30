@@ -53,6 +53,7 @@ FUNNEL = FunnelSpec(
     event_time="occurred_at",
     steps=("event_name = 'view'", "event_name = 'cart'"),
     within_days=7,
+    entry_where="occurred_at >= TIMESTAMP '2026-03-01'",
 )
 
 EVENTS = EventsSpec(

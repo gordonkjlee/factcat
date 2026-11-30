@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
-from .sql_display import sql_chrome, sql_plain
+from .sql_display import SQL_MARK, sql_chrome, sql_plain
 
 # value: none (no input), one, two (between), list (comma/newline tokens).
 FILTER_OP_META: dict[str, dict[str, str]] = {
@@ -330,6 +329,11 @@ CHROME = {
         "volume": "Volume",
         "unique": "Unique {plural}",
         "average_per": "Average per {singular}",
+        "active_group": "Active {plural}",
+        "active_1": "Daily active {plural}",
+        "active_7": "Weekly active {plural}",
+        "active_30": "Monthly active {plural}",
+        "active_n": "Active {plural}: N days",
         "property_sum": "Sum",
         "property_average": "Average",
         "property_median": "Median",
@@ -373,6 +377,14 @@ CHROME = {
         "volume": "`COUNT(*)`",
         "unique": "`COUNT(DISTINCT id)`",
         "average_per": "`COUNT(*)`/`COUNT(DISTINCT id)`",
+        "active_group": "Active {plural}",
+        # A rolling window is no single SQL aggregate, and four labels that
+        # start "COUNT(DISTINCT id) over" read the same once the menu cuts
+        # them: SQL wording keeps the spelled-out names.
+        "active_1": "Daily active {plural}",
+        "active_7": "Weekly active {plural}",
+        "active_30": "Monthly active {plural}",
+        "active_n": "Active {plural}: N days",
         "property_sum": "`SUM(x)`",
         "property_average": "`AVERAGE(x)`",
         "property_median": "`MEDIAN(x)`",
@@ -429,15 +441,12 @@ def display_months(style: str) -> list[str]:
     return _short_names(MONTHS) if style == "short" else list(MONTHS)
 
 
-_SQL_MARK = re.compile(r"`([^`]*)`")
-
-
 def _sql_letter_case(text: str, case: str) -> str:
     if case != "lower":
         return text
     if "`" not in text:
         return text
-    return _SQL_MARK.sub(lambda m: "`" + m.group(1).lower() + "`", text)
+    return SQL_MARK.sub(lambda m: "`" + m.group(1).lower() + "`", text)
 
 
 def _sql_neq(text: str, neq: str) -> str:

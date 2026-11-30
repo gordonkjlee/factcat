@@ -82,3 +82,29 @@ jobs:
                   sys.exit(f"missing {needle} in {names}")
           print("wheel ok", whls[0])
           PY
+
+  # Screenshots of the main flow with the warehouse mocked: fails on a page
+  # script error or horizontal overflow, and uploads the PNGs for review.
+  ui-screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          pip install -e "packages/engine[dev,bigquery]" playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Screenshots
+        working-directory: packages/engine
+        run: python -m pytest -m ui tests/ui
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-screenshots
+          path: packages/engine/test-results/ui/

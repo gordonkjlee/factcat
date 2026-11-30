@@ -9,7 +9,8 @@ from markupsafe import Markup
 from sqlglot.dialects.dialect import Dialect
 from sqlglot.tokens import TokenType
 
-_SQL_MARK = re.compile(r"`([^`]*)`")
+# A backticked span in chrome copy marks SQL (rendered as code, letter-cased as SQL).
+SQL_MARK = re.compile(r"`([^`]*)`")
 
 _KEEP_CASE = {
     TokenType.STRING,
@@ -50,7 +51,7 @@ def _foldable_keyword(chunk: str) -> bool:
 
 
 def sql_plain(text: str) -> str:
-    return _SQL_MARK.sub(r"\1", text or "")
+    return SQL_MARK.sub(r"\1", text or "")
 
 
 def sql_chrome(text: str) -> Markup:
@@ -58,7 +59,7 @@ def sql_chrome(text: str) -> Markup:
     raw = text or ""
     out: list[str] = []
     last = 0
-    for match in _SQL_MARK.finditer(raw):
+    for match in SQL_MARK.finditer(raw):
         out.append(html.escape(raw[last : match.start()]))
         out.append(f'<code class="fc-sql">{html.escape(match.group(1))}</code>')
         last = match.end()
