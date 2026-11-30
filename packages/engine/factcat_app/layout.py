@@ -23,7 +23,7 @@ from factcat.warehouses.snowflake import (
     can_run_statement,
     schema_write_privileges,
 )
-from factcat_app.catalog import _sf_auth, columns_from_form, form_kind
+from factcat_app.catalog import columns_from_form, form_kind, sf_auth
 from factcat_app.query import (
     _ident_column,
     _ident_table,
@@ -796,7 +796,7 @@ def job_access_from_form(form: dict[str, Any]) -> dict[str, Any]:
         warehouse = str(form.get("warehouse") or "").strip()
         if not warehouse or not str(form.get("account") or "").strip():
             return {"status": "skipped"}
-        auth = _sf_auth(form)
+        auth = sf_auth(form)
         base = {"warehouse": warehouse, "role": str(form.get("role") or "").strip()}
         try:
             got = can_run_statement(**auth)
@@ -839,10 +839,8 @@ def write_access_from_form(form: dict[str, Any]) -> dict[str, Any]:
         schema = str(form.get("write_schema") or "").strip()
         if not database or not schema:
             return {"status": "skipped"}
-        from factcat_app.catalog import _sf_auth
-
         grants = schema_write_privileges(
-            database=database, schema=schema, **_sf_auth(form)
+            database=database, schema=schema, **sf_auth(form)
         )
         ok = bool(grants.get("create_table"))
         return {
