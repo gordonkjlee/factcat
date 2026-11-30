@@ -67,6 +67,8 @@ def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
           AND ({spec.retained})"""
         retained_join = "r.period_index = g.period_index"
 
+    # `cohort_ts` is exposed under that exact name because `spec.cohort_bucket`
+    # and `spec.cohort_where` are caller-supplied SQL that reference it.
     sql = f"""
     WITH src AS (
         SELECT * FROM {spec.table} {where}
@@ -89,8 +91,6 @@ def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
           {entry}
         GROUP BY 1
     ),
-    -- `cohort_ts` is exposed under that exact name because `spec.cohort_bucket`
-    -- and `spec.cohort_where` are caller-supplied SQL that reference it.
     cohorts AS (
         SELECT
             fc_entity,

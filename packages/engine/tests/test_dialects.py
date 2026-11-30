@@ -1137,3 +1137,15 @@ def test_shared_pick_refuses_specs_that_disagree_on_the_axis():
         )
     with pytest.raises(ValueError, match="same breakdown count"):
         shared_top_labels_sql([EVENTS_BREAKDOWN, EVENTS_BREAKDOWN_PAIR], "bigquery")
+
+
+@pytest.mark.parametrize("dialect", SUPPORTED)
+def test_generated_sql_carries_no_maintainer_comments(dialect):
+    """The SQL tab shows the generated query; reasons for its shape live in the
+    Python source. Mutation: put a ``--`` comment back in retention.py -> red."""
+    for sql in (
+        retention_sql(RETENTION, dialect=dialect),
+        retention_sql(RETENTION_ENTRY, dialect=dialect),
+        funnel_sql(FUNNEL, dialect=dialect),
+    ):
+        assert "--" not in sql and "/*" not in sql
