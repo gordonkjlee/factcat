@@ -593,3 +593,11 @@ def test_estimate_over_cap_still_returns_bytes(monkeypatch):
     assert body["ok"] is True
     assert body["over_cap"] is True
     assert body["bytes"] == 20 * 1024**3
+
+
+def test_a_lower_case_entity_plural_still_starts_the_heading_and_caption_capitalised(tmp_path):
+    """Setup stores the label as typed; the table head and the caption open with it."""
+    _mapped(tmp_path, entity_label="account", entity_label_plural="accounts")
+    html = TestClient(app).get("/funnel").text
+    assert ">Accounts</th>" in html
+    assert 'const ENTITIES = "Accounts";' in html

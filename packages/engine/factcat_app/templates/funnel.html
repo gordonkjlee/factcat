@@ -108,7 +108,7 @@
 {% endblock %}
 {% block body %}
 <main class="funnel-page">
-  {% set fc_entities = (config.entity_label_plural or "Entities") if config.entity_label else "Entities" %}
+  {% set fc_entities = ((config.entity_label_plural or "Entities") if config.entity_label else "Entities") %}{% set fc_entities = fc_entities[:1]|upper ~ fc_entities[1:] %}
   <form id="f" class="funnel-form">
     <h1>Funnel</h1>
     {% if not mapping_ready %}
