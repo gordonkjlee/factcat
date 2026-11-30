@@ -3157,19 +3157,7 @@ function authBody() {
     credentials: credentialsEl.value.trim(),
   };
 }
-function writeDestReady() {
-  const kind = document.getElementById("kind").value || "bigquery";
-  if (kind === "snowflake") {
-    return !!(
-      document.getElementById("write_database").value.trim() &&
-      document.getElementById("write_schema").value.trim()
-    );
-  }
-  return !!(
-    document.getElementById("write_project").value.trim() &&
-    document.getElementById("write_dataset").value.trim()
-  );
-}
+{% include "_mapping_checks.js" %}
 function catalogLookbackDays() {
   const raw = document.getElementById("catalog_lookback_days").value;
   if (raw === "" || raw == null) return 90;
@@ -3272,7 +3260,7 @@ const eventNameList = bindCachedList({
   async load(opts) {
     if (!eventColumnEl.value || !tableEl.value) return null;
     const kind = document.getElementById("kind").value || "bigquery";
-    if (kind !== "snowflake" && !locationEl.value) return null;
+    if (!catalogLocationReady()) return null;
     const user = !!(opts && opts.user);
     const data = await post("/api/event_values", {
       ...authBody(),

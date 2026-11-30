@@ -9,6 +9,11 @@ runs it there. It does not ingest rows. The mapping is written to
 grammar in the test suite, but no live Snowflake account has executed it, so
 treat a first run as a test rather than a routine setup.
 
+Events, Funnel and Retention all run on this mapping. Retention can also read
+another table (database, schema and table picked on that screen, saved with it
+only). None of them shows an estimate, because Snowflake has no dry run; the
+statement timeout below bounds what a run can spend.
+
 ## Credentials
 
 Two sign-in methods. Neither stores a password in `.factcat.json`.

@@ -2506,6 +2506,9 @@ def test_blocking_endpoints_use_threadpool():
         main_mod.api_funnel_sql,
         main_mod.api_funnel_estimate,
         main_mod.api_funnel_run,
+        main_mod.api_retention_sql,
+        main_mod.api_retention_estimate,
+        main_mod.api_retention_run,
     )
     for fn in blocking:
         assert "run_in_threadpool" in inspect.getsource(fn), fn.__name__

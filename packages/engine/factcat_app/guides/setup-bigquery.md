@@ -5,6 +5,10 @@ runs it there. It does not ingest rows. The mapping is written to
 `.factcat.json` in the directory you start `factcat` from; add
 `.factcat.json` to that repository's `.gitignore`.
 
+Events, Funnel and Retention all run on this mapping, with the same estimate,
+scan cap and override. Retention can also read another table you can query
+(picked on that screen, saved with it only), in the dataset's own location.
+
 ## Credentials
 
 `gcloud auth application-default login` unless you set a key file under

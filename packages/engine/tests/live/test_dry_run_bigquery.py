@@ -36,6 +36,7 @@ from factcat_app.query import (
     events_sql_from_form,
     funnel_sql_from_form,
     qualified_table,
+    retention_sql_from_form,
 )
 
 pytestmark = pytest.mark.live
@@ -384,6 +385,89 @@ FUNNEL_SHAPES: dict[str, Callable[[Any], dict[str, Any]]] = {
 def test_funnel_screen_shapes_dry_run(kind, shape, live, sqlglot_warnings):
     _ready(kind, live)
     _dry(live, funnel_sql_from_form(FUNNEL_SHAPES[shape](live)), sqlglot_warnings)
+
+
+# ---------------------------------------------------------------- retention screen
+
+
+def _retention_form(live: Any, **extra: Any) -> dict[str, Any]:
+    base = {
+        "retention_start": {"mode": "event", "event": PROBE_EVENT},
+        "retention_return": {"mode": "event", "event": PROBE_EVENT},
+        "retention_period_days": 7,
+        "retention_n_periods": 8,
+    }
+    base.update(extra)
+    if not live.mapping.get("event_column"):
+        base["retention_start"] = {"mode": "any"}
+        base["retention_return"] = {"mode": "any"}
+    return live.form(**base)
+
+
+def _retention_other_table(live: Any, **extra: Any) -> dict[str, Any]:
+    """The mapped table read as another table: the screen's own source keys,
+    no event-name column, SQL cards."""
+    m = live.mapping
+    source = {
+        "mode": "table",
+        "table": m["table"],
+        "entity": m["entity"],
+        "event_time": m["event_time"],
+        "entry_time": "",
+        "event_time_tz": m.get("event_time_tz") or "utc",
+        "event_time_epoch": m.get("event_time_epoch") or "",
+        "columns": m.get("columns") or [],
+        "location": m["location"],
+    }
+    return live.form(
+        retention_source=source,
+        retention_start={"mode": "any"},
+        retention_return={"mode": "sql", "sql": f"{m['event_time']} IS NOT NULL AND within_period_offset <= 5"},
+        retention_period_days=35,
+        retention_n_periods=6,
+        retention_cohort_bucket="month",
+        **extra,
+    )
+
+
+def _retention_chips(live: Any) -> dict[str, Any]:
+    col = _text(live, 1)[0]
+    chip = {"column": col, "type": "STRING", "op": "is_any_of", "value": "a, b"}
+    return _retention_form(live, retention_start={"mode": "event", "event": PROBE_EVENT, "filters": [chip]})
+
+
+RETENTION_SHAPES: dict[str, Callable[[Any], dict[str, Any]]] = {
+    "events": lambda live: _retention_form(live),
+    "chips": _retention_chips,
+    "any_event": lambda live: _retention_form(
+        live, retention_start={"mode": "any"}, retention_return={"mode": "any"}
+    ),
+    "sql_cards": lambda live: _retention_form(
+        live,
+        retention_start={"mode": "sql", "sql": f"{live.mapping['event_time']} IS NOT NULL"},
+        retention_return={"mode": "sql", "sql": "within_period_offset <= 5 AND period_index >= 0"},
+    ),
+    "on_or_after": lambda live: _retention_form(live, retention_on_or_after=True),
+    "daily_by_day": lambda live: _retention_form(
+        live, retention_period_days=1, retention_n_periods=7, retention_cohort_bucket="day"
+    ),
+    "custom_range": lambda live: _retention_form(live, retention_range={
+        "range_mode": "custom", "custom_kind": "absolute",
+        "start_date": "2026-06-01", "end_date": "2026-11-30",
+    }),
+    "previous_month": lambda live: _retention_form(
+        live, retention_range={"range_mode": "previous", "range_unit": "month"}
+    ),
+    "another_table": lambda live: _retention_other_table(live),
+    "another_table_on_or_after": lambda live: _retention_other_table(live, retention_on_or_after=True),
+}
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("shape", list(RETENTION_SHAPES))
+def test_retention_screen_shapes_dry_run(kind, shape, live, sqlglot_warnings):
+    _ready(kind, live)
+    _dry(live, retention_sql_from_form(RETENTION_SHAPES[shape](live)), sqlglot_warnings)
 
 
 # ---------------------------------------------------------------- managed

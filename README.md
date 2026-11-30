@@ -404,7 +404,8 @@ behind it is [`packages/engine/CHANGELOG.md`](packages/engine/CHANGELOG.md).
 
 ## Run the app
 
-The app is a local web page with two report screens, **Events** and **Funnel**. It does
+The app is a local web page with three report screens, **Events**, **Funnel** and
+**Retention**. It does
 not ingest your data. It generates SQL and runs it
 in **your** warehouse (BigQuery; Snowflake is experimental). No Docker. Start it from **your warehouse
 repo** (or any project directory); that is where `.factcat.json` is written.
@@ -456,6 +457,20 @@ event (with optional filters) or a SQL condition. The date range picks who enter
 step 1; a later step counts when it happens within **Complete within** days (24-hour
 spans) of that entity's step 1, or at any time with **No limit**, even after the range
 ends.
+
+**Retention** (`/retention`) reads Setup's table, or **Another table…** that only this
+screen uses (its own table, entity, timestamp and entry time). **Entered when** says
+which rows are an entity's entry (an event with filters, every row, or a SQL condition);
+each entity enters once, at its first entry ever, and the date range picks cohorts by
+that entry. **Counts as retained when** is an event with filters, any event, or a SQL
+condition that may use `offset_days`, `period_index` and `within_period_offset`. A period
+is any whole number of days (1, 7, 14, 30, 35 or Custom), measured in 24-hour spans
+from each entity's own entry; **Group cohorts by** only labels the rows. **On** counts a
+return in its own period, **On or after** in every period up to it. The heatmap hatches
+cells still in progress and leaves periods nobody has reached blank; the Average row
+weights completed cells by cohort size. The 35-day dunning report is another table
+(`subscription_id`, timestamp `paid_at`, entry time `sub_start`), Period 35 days,
+retained when `status = 'collected' AND within_period_offset <= 5`.
 
 **BigQuery.** After the extra is present: `gcloud auth application-default login`
 and `gcloud config set project YOUR_GCP_PROJECT`. Billing project from ADC,

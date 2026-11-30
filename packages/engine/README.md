@@ -49,8 +49,8 @@ the cohorts reported, and `on_or_after=True` counts a later return in every earl
 release may change those dataclasses or the shape of `.factcat.json`, and says so at
 the top of its release notes; a patch release never does. Pin with `factcat~=0.5.0`.
 
-**Warehouses.** `pip install factcat` is SQL generation plus the local app (Events
-and Funnel screens) and includes no warehouse SDK; `factcat[bigquery]` and `factcat[snowflake]` add the
+**Warehouses.** `pip install factcat` is SQL generation plus the local app (Events,
+Funnel and Retention screens) and includes no warehouse SDK; `factcat[bigquery]` and `factcat[snowflake]` add the
 official driver, `factcat[all]` adds every shipped one. BigQuery ships today;
 **Snowflake is experimental** — its SQL is generated and compiled in CI against
 Snowflake's grammar, but no live Snowflake account has ever executed it, so treat a

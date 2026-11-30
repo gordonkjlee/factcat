@@ -1,4 +1,4 @@
-"""FastAPI UI: the Events and Funnel reports on the caller's warehouse."""
+"""FastAPI UI: the Events, Funnel and Retention reports on the caller's warehouse."""
 
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ from .catalog import (
     datasets_from_form,
     roles_from_form,
     schemas_from_form,
+    table_steps,
     tables_from_form,
     type_sets,
     warehouses_from_form,
@@ -49,6 +50,8 @@ from .layout import (
 from .extras import extra_commands, install_command, run_install
 from .config import (
     FUNNEL_KEYS,
+    RETENTION_KEYS,
+    RETENTION_SCOPE,
     config_path,
     load,
     mapping_ready,
@@ -80,6 +83,15 @@ from .query import (
     infer_epoch_from_form,
     job_bytes_cap,
     query_row_limit,
+    retention_caption,
+    retention_ensure_epoch,
+    retention_entities,
+    retention_grouping,
+    retention_period_days,
+    retention_range_days,
+    retention_rows,
+    retention_source_form,
+    retention_sql_from_form,
     stored_event_name_cache,
 )
 
@@ -174,6 +186,9 @@ def _page(request: Request, template: str, screen: str, cfg: dict) -> HTMLRespon
             },
             "filter_ui": filter_ui(user),
             "mapping_ready": mapping_ready(cfg),
+            "reporting_timezones": REPORTING_TIMEZONES,
+            "table_steps": table_steps(kind),
+            "retention_scope": RETENTION_SCOPE,
         },
     )
 
@@ -198,6 +213,12 @@ def events(request: Request) -> HTMLResponse:
 def funnel(request: Request) -> HTMLResponse:
     """Funnel report on Setup's table, entity and timestamp."""
     return _page(request, "funnel.html", "funnel", load())
+
+
+@app.get("/retention")
+def retention(request: Request) -> HTMLResponse:
+    """Retention report on Setup's table, or another table this screen picks."""
+    return _page(request, "retention.html", "retention", load())
 
 
 @app.get("/setup", response_class=HTMLResponse)
@@ -315,8 +336,15 @@ async def api_columns(request: Request) -> JSONResponse:
         payload = await run_in_threadpool(columns_from_form, form)
     except (ValueError, AdapterError, LookupError, ImportError) as exc:
         return _catalog_error(exc, form)
-    save({"columns": payload.get("columns") or []})
+    if not _other_table(form):
+        save({"columns": payload.get("columns") or []})
     return JSONResponse({"ok": True, **payload})
+
+
+def _other_table(form: dict[str, Any]) -> bool:
+    """A catalog call about a table a report reads instead of Setup's: its
+    answer belongs to that report's own saved form, not to Setup's mapping."""
+    return str(form.get("scope") or "").strip().lower() == RETENTION_SCOPE
 
 
 def _layout_force(form: dict[str, Any]) -> bool:
@@ -425,7 +453,7 @@ async def api_infer_epoch(request: Request) -> JSONResponse:
         unit = await run_in_threadpool(infer_epoch_from_form, form)
     except (ValueError, AdapterError, LookupError, ImportError) as exc:
         return _catalog_error(exc, form)
-    if unit:
+    if unit and not _other_table(form):
         save({"event_time_epoch": unit})
     return JSONResponse({"ok": True, "event_time_epoch": unit})
 
@@ -1049,6 +1077,90 @@ async def api_funnel_run(request: Request) -> JSONResponse:
             "ok": True,
             "sql": sql,
             "rows": funnel_rows(list(result.rows)),
+            "truncated": len(result.rows) >= limit,
+            "limit": limit,
+            **days,
+        }
+    )
+
+
+@app.post("/api/retention/save")
+async def api_retention_save(request: Request) -> JSONResponse:
+    """The Retention screen's autosave. Only its own keys: another table
+    chosen here never becomes Setup's, Events' or Funnel's."""
+    form = await request.json()
+    if not isinstance(form, dict):
+        return JSONResponse({"ok": False, "error": "expected a JSON object"}, status_code=400)
+    save({key: form[key] for key in RETENTION_KEYS if key in form})
+    return JSONResponse({"ok": True})
+
+
+@app.post("/api/retention/sql")
+async def api_retention_sql(request: Request) -> JSONResponse:
+    """Compile Retention SQL from the form. No warehouse round-trip."""
+    form = await request.json()
+    try:
+        form = await run_in_threadpool(retention_ensure_epoch, form)
+        sql = retention_sql_from_form(form)
+        days = retention_range_days(form)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "sql": _sql_for_pane(sql, form), **days})
+
+
+@app.post("/api/retention/estimate")
+async def api_retention_estimate(request: Request) -> JSONResponse:
+    form = await request.json()
+    sql = None
+    try:
+        form = await run_in_threadpool(retention_ensure_epoch, form)
+        kind = form_kind(form)
+        if CAP_DRY_RUN not in capabilities(kind):
+            return _no_estimate()
+        conn = connection_from_form(retention_source_form(form))
+        sql = retention_sql_from_form(form)
+        warehouse = await run_in_threadpool(connect, kind, **conn)
+        result = await run_in_threadpool(warehouse.run, sql, dry_run=True)
+    except BytesCapError as exc:
+        return JSONResponse(
+            _estimate_payload(exc.bytes_processed, _cap_from_error(exc, form), over_cap=True)
+        )
+    except (ValueError, AdapterError, LookupError, ImportError) as exc:
+        return _fail(exc, sql)
+    return JSONResponse(
+        _estimate_payload(
+            result.bytes_processed, conn.get("maximum_bytes_billed"), over_cap=False
+        )
+    )
+
+
+@app.post("/api/retention/run")
+async def api_retention_run(request: Request) -> JSONResponse:
+    form = await request.json()
+    sql = None
+    try:
+        form = await run_in_threadpool(retention_ensure_epoch, form)
+        conn = connection_from_form(retention_source_form(form))
+        sql = retention_sql_from_form(form)
+        days = retention_range_days(form)
+        save({key: form[key] for key in RETENTION_KEYS if key in form})
+        warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
+        result = await run_in_threadpool(warehouse.run, sql)
+    except BytesCapError as exc:
+        return _cap_fail(exc, sql, form)
+    except (ValueError, AdapterError, LookupError, ImportError) as exc:
+        return _fail(exc, sql)
+    limit = query_row_limit(form)
+    shaped = retention_rows(list(result.rows), form)
+    return JSONResponse(
+        {
+            "ok": True,
+            "sql": sql,
+            **shaped,
+            "grouping": retention_grouping(form),
+            "period_days": retention_period_days(form),
+            "entities_label": retention_entities(form),
+            **retention_caption(form, days, shaped["rows"]),
             "truncated": len(result.rows) >= limit,
             "limit": limit,
             **days,

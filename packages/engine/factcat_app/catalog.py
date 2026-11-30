@@ -86,12 +86,14 @@ CATALOG_STEPS: dict[str, tuple[dict[str, Any], ...]] = {
             "values": "datasets",
             "item": "id",
             "needs": ["extra", "project"],
+            "table_part": "Dataset",
         },
         {
             "id": "table_name",
             "endpoint": "tables",
             "values": "tables",
             "needs": ["dataset"],
+            "table_part": "Table",
         },
         dict(_COLUMNS_STEP),
         {
@@ -124,18 +126,21 @@ CATALOG_STEPS: dict[str, tuple[dict[str, Any], ...]] = {
             "values": "datasets",
             "item": "id",
             "needs": ["warehouse"],
+            "table_part": "Database",
         },
         {
             "id": "schema",
             "endpoint": "schemas",
             "values": "schemas",
             "needs": ["database"],
+            "table_part": "Schema",
         },
         {
             "id": "table_name",
             "endpoint": "tables",
             "values": "tables",
             "needs": ["schema"],
+            "table_part": "Table",
         },
         dict(_COLUMNS_STEP),
         {
@@ -162,6 +167,18 @@ def catalog_steps(kind: str) -> tuple[dict[str, Any], ...]:
     if steps is None:
         raise LookupError(f"no catalog steps for {kind!r}")
     return steps
+
+
+def table_steps(kind: str) -> dict[str, Any]:
+    """The steps that name a table, in order, with the columns step after
+    them: what a report needs to pick a table of its own on any kind.
+    ``table_part`` is the field's label; the table is their values joined
+    by dots."""
+    steps = catalog_steps(kind)
+    return {
+        "parts": [dict(step) for step in steps if step.get("table_part")],
+        "columns": dict(next(step for step in steps if step["id"] == "_columns")),
+    }
 
 
 def catalog_steps_by_kind() -> dict[str, list[dict[str, Any]]]:
@@ -343,6 +360,7 @@ __all__ = [
     "bootstrap_project",
     "catalog_steps",
     "catalog_steps_by_kind",
+    "table_steps",
     "column_fits",
     "columns_from_form",
     "datasets_from_form",

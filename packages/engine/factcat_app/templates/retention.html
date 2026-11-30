@@ -1,0 +1,1587 @@
+{% extends "base.html" %}
+{% block title %}Factcat — Retention{% endblock %}
+{% block extra_head %}
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="/static/catalog.js"></script>
+  <script src="/static/save.js"></script>
+{% endblock %}
+{% block extra_css %}
+    .retention-page { flex: 1; min-height: 0; overflow-y: auto; }
+    .retention-form { max-width: 72rem; margin: 0 auto; padding: 1.25rem 1.5rem 3rem; }
+    .retention-form .summary {
+      font-size: 0.8rem; color: var(--fc-slate); margin: 0 0 0.9rem;
+      display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem;
+    }
+    .retention-form .summary .linkish { margin: 0; }
+    .summary[hidden], .source[hidden] { display: none !important; }
+    #refresh-events { margin-left: auto; }
+    #refresh-events[hidden] { display: none !important; }
+    .catalog-status { font-weight: 400; color: var(--fc-slate); font-size: 0.7rem; margin: 0 0 0.5rem; }
+    .catalog-status[hidden] { display: none !important; }
+    code.fc-sql {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 0.92em; background: var(--fc-paper); padding: 0 0.2rem; border-radius: 0.2rem;
+    }
+    .source {
+      border: 1px solid var(--fc-line); border-radius: 0.5rem; background: var(--fc-snow);
+      padding: 0.55rem 0.7rem 0.6rem; margin: 0 0 0.8rem;
+    }
+    .source-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1rem; font-size: 0.8rem; }
+    .source-head label { display: inline-flex; align-items: center; gap: 0.3rem; margin: 0; font-weight: 400; font-size: 0.8rem; }
+    .source-head input[type="radio"] { width: auto; margin: 0; }
+    .source-head .linkish { margin-left: auto; }
+    .source-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+      gap: 0.5rem; margin-top: 0.45rem;
+    }
+    .source-grid .src-field { min-width: 0; }
+    .source-grid label { margin: 0 0 0.2rem; font-size: 0.72rem; }
+    .source-grid select, .source-grid input { width: 100%; margin: 0; }
+    .src-field[hidden], #src-tz-wrap[hidden] { display: none !important; }
+    #src-tz-wrap { margin-top: 0.45rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: 0.75rem; }
+    #src-tz-wrap label { margin: 0; font-size: 0.75rem; }
+    #src-tz-wrap select { width: auto; margin: 0; }
+    .source .hint { margin: 0.4rem 0 0; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: 0.7rem; margin: 0 0 0.4rem; }
+    .card {
+      border: 1px solid var(--fc-line); background: var(--fc-snow);
+      border-radius: 0.5rem; padding: 0.45rem 0.6rem; min-width: 0;
+    }
+    .band-title {
+      font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.04em; color: var(--fc-ink-soft); margin: 0 0 0.3rem;
+    }
+    .card-row { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+    .card-n {
+      width: 1.3rem; height: 1.3rem; border-radius: 50%; flex: none;
+      background: var(--fc-ink); color: var(--fc-snow);
+      font-size: 0.7rem; display: grid; place-items: center;
+    }
+    .card .card-pick { width: auto; min-width: 9rem; max-width: 18rem; margin: 0; border-radius: 0.4rem; font-size: 0.82rem; }
+    .card .card-sql {
+      flex: 1 1 14rem; margin: 0; border-radius: 0.35rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 0.78rem;
+    }
+    .card-pick[hidden], .card-sql[hidden], .step-chips[hidden], .card .add-filter[hidden], .card .card-mode[hidden] { display: none !important; }
+    .step-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; max-width: 100%; }
+{% include "_filter_chips.css" %}
+    .card-actions { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; }
+    .card-actions .linkish { margin: 0; }
+    .card .hint { margin: 0.35rem 0 0; font-size: 0.72rem; line-height: 1.45; }
+    #entry-time { width: auto; min-width: 0; margin: 0 0.15rem; padding: 0.1rem 0.3rem; font-size: 0.72rem; }
+    /* Labels share the top line; controls without a label sit on the control line. */
+    .retention-toolbar {
+      display: flex; align-items: flex-start; flex-wrap: wrap; gap: 0.6rem 1rem;
+      margin: 0.9rem 0 0.25rem;
+    }
+    .toolbar-field label { margin: 0 0 0.2rem; }
+    .toolbar-field select { width: auto; min-width: 7rem; }
+    .toolbar-cluster { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; }
+    .toolbar-cluster[hidden] { display: none !important; }
+    .toolbar-cluster label { display: inline; margin: 0; font-weight: 400; font-size: 0.8rem; }
+    .toolbar-cluster input[type="number"] { width: 4.5rem; }
+    .toolbar-cluster input[type="date"] { width: auto; }
+    .toolbar-field .toolbar-cluster input[type="number"] { width: 4rem; margin: 0; }
+    .seg { display: inline-flex; border: 1px solid var(--fc-line); border-radius: 0.4rem; overflow: hidden; }
+    .seg button {
+      margin: 0; padding: 0.3rem 0.65rem; border: 0; border-radius: 0;
+      background: var(--fc-snow); color: var(--fc-ink); font-size: 0.78rem; font-weight: 400; cursor: pointer;
+    }
+    .seg button + button { border-left: 1px solid var(--fc-line); }
+    .seg button[aria-pressed="true"] { background: var(--fc-ink); color: var(--fc-snow); font-weight: 600; }
+    #run-row { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0 auto; flex-wrap: wrap; }
+    #run-row button { margin: 0; }
+    #run-estimate { font-size: 0.8rem; color: var(--fc-slate); }
+    #cap-override { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; }
+    #cap-override[hidden] { display: none !important; }
+{% include "_estimate_chip.css" %}
+    .tabs { display: flex; gap: 1rem; border-bottom: 1px solid var(--fc-line); margin: 0.75rem 0 0.6rem; }
+    .tabs button {
+      margin: 0; padding: 0.3rem 0 0.35rem; background: none; color: var(--fc-ink-soft);
+      border: 0; border-bottom: 2px solid transparent; border-radius: 0; font-size: 0.8rem; cursor: pointer;
+    }
+    .tabs button[aria-selected="true"] { color: var(--fc-ink); font-weight: 600; border-bottom-color: var(--fc-ink); }
+    .tab-panel[hidden] { display: none !important; }
+{% include "_chart_empty.css" %}
+    #chart-empty { min-height: 22rem; }
+    #empty-copy { margin: 0; }
+    #error { margin: 0.6rem 0 0; }
+    .results[hidden] { display: none !important; }
+    .curve-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; font-size: 0.72rem; color: var(--fc-ink-soft); margin: 0 0 0.3rem; }
+    .curve-legend i { display: inline-block; width: 1rem; height: 2px; vertical-align: middle; margin-right: 0.3rem; }
+    .curve-legend [hidden] { display: none !important; }
+    .retention-toolbar > .toolbar-cluster, .retention-toolbar > #run-row { align-self: flex-end; }
+    /* The curve and the grid scroll together, so a point stays over its column. */
+    .hm-wrap { position: relative; overflow-x: auto; }
+    .hm-wrap > .curve-canvas, table.hm { min-width: calc(12.1rem + var(--hm-periods, 8) * 3.2rem); }
+    .curve-canvas { position: relative; height: 12rem; }
+    table.hm { border-collapse: separate; border-spacing: 2px; font-size: 0.74rem; width: 100%; table-layout: fixed; margin: 0; }
+    table.hm td, table.hm th { border: 0; }
+    table.hm th { font-weight: 600; color: var(--fc-slate); font-size: 0.68rem; text-align: center; padding: 0.15rem 0; }
+    table.hm th.l, table.hm td.l { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 0.2rem; }
+    table.hm th.size, table.hm td.size { text-align: right; padding-right: 0.5rem; }
+    table.hm td { text-align: center; padding: 0.3rem 0; border-radius: 3px; font-variant-numeric: tabular-nums; color: var(--fc-ink); }
+    table.hm td.size { color: var(--fc-ink-soft); }
+    table.hm tr.avg td { font-weight: 600; }
+    table.hm tr.on td.l { font-weight: 600; }
+    table.hm td.deep { color: var(--fc-snow); }
+    table.hm td.prog {
+      background: repeating-linear-gradient(135deg, var(--fc-ochre-wash), var(--fc-ochre-wash) 4px, var(--fc-snow) 4px, var(--fc-snow) 8px);
+      color: var(--fc-ink-soft); outline: 1px dashed var(--fc-ochre); outline-offset: -1px;
+    }
+    #hm-tip {
+      position: absolute; z-index: 3; pointer-events: none;
+      background: var(--fc-ink); color: var(--fc-paper); font-size: 0.7rem; line-height: 1.45;
+      padding: 0.35rem 0.55rem; border-radius: 0.35rem; max-width: 22rem;
+    }
+    #hm-tip[hidden] { display: none !important; }
+    #hm-tip .prog-note { color: var(--fc-ochre); }
+    .retention-caption { font-size: 0.8rem; color: var(--fc-ink-soft); margin: 0.6rem 0 0; line-height: 1.45; }
+    .retention-caption[hidden] { display: none !important; }
+    #result-table { width: 100%; margin-top: 0; }
+    #result-table th { font-size: 0.72rem; color: var(--fc-slate); }
+    #result-table .r { text-align: right; padding-right: 0.5rem; }
+    .empty { color: var(--fc-slate); font-size: 0.85rem; margin: 0; }
+    .empty.fail { color: var(--fc-alert); white-space: pre-wrap; }
+    #sql { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.78rem; white-space: pre-wrap; }
+    #sql.empty { color: var(--fc-slate); }
+{% endblock %}
+{% block body %}
+<main class="retention-page">
+  {% set fc_entities = ((config.entity_label_plural or "Entities") if config.entity_label else "Entities") %}{% set fc_entities = fc_entities[:1]|upper ~ fc_entities[1:] %}
+  {% set src = config.retention_source or {} %}
+  {% set other = (src.mode == "table") %}
+  <form id="f" class="retention-form">
+    <h1>Retention</h1>
+    {% if not mapping_ready %}
+    <div id="needs-setup" class="callout">
+      <p>Map a table on <a href="/setup">Setup</a> before Retention can run.</p>
+    </div>
+    {% endif %}
+    <p class="summary" id="source-setup-line"{% if other or not mapping_ready %} hidden{% endif %}>
+      <span>Setup's table: {{ config.table }} · {{ config.entity_label or "Entity" }} ({{ config.entity }}) · {{ config.event_time }}</span>
+      <button type="button" id="source-other" class="linkish">Another table…</button>
+      <button type="button" id="refresh-events" class="linkish"{% if not config.event_column %} hidden{% endif %}>Refresh event names</button>
+      <span id="event_value-loading" class="loading" hidden aria-label="Loading"></span>
+      <span id="event_value" hidden></span>
+    </p>
+    <p id="event-names-status" class="catalog-status" hidden></p>
+
+{% include "_mapping_fields.html" %}
+    <input type="hidden" id="catalog_lookback_days" value="{{ config.catalog_lookback_days if config.catalog_lookback_days is not none else 90 }}">
+
+    <div id="source-box" class="source"{% if not other or not mapping_ready %} hidden{% endif %}>
+      <div class="source-head" role="radiogroup" aria-label="Source">
+        <label><input type="radio" name="retention_source_mode" value="setup" id="source-mode-setup"{% if not other %} checked{% endif %}> Setup's table ({{ config.table }})</label>
+        <label><input type="radio" name="retention_source_mode" value="table" id="source-mode-table"{% if other %} checked{% endif %}> <b>Another table</b></label>
+        <button type="button" id="src-refresh" class="linkish">Refresh lists</button>
+      </div>
+      <div class="source-grid">
+        {% for step in table_steps.parts %}
+        <div class="src-field">
+          <label for="src-{{ step.id }}">{{ step.table_part }} <span id="src-{{ step.id }}-loading" class="loading" hidden aria-label="Loading"></span></label>
+          <select id="src-{{ step.id }}" data-step="{{ step.id }}"></select>
+        </div>
+        {% endfor %}
+        <div class="src-field">
+          <label for="src-entity">Entity <span id="src-columns-loading" class="loading" hidden aria-label="Loading"></span></label>
+          <select id="src-entity"></select>
+        </div>
+        <div class="src-field">
+          <label for="src-time">Timestamp</label>
+          <select id="src-time"></select>
+        </div>
+        <div class="src-field">
+          <label for="src-entry">Entry time</label>
+          <select id="src-entry"></select>
+        </div>
+        <div class="src-field">
+          <label for="src-label">Call them</label>
+          <input id="src-label" type="text" autocomplete="off" placeholder="Entities" value="{{ src.entity_label_plural or '' }}">
+        </div>
+      </div>
+      <div id="src-tz-wrap" hidden>
+        <label for="src-tz">Timezone of these values</label>
+        <select id="src-tz">
+          {% for tz in reporting_timezones %}
+          <option value="{{ tz }}">{{ tz }}</option>
+          {% endfor %}
+        </select>
+        <span class="hint">{{ (type_sets[config.kind or "bigquery"].event_time_wallclock or [])|join(" / ") }} values have no zone on the column.</span>
+      </div>
+      <p class="hint">Saved with this screen only; Events, Funnel and Setup keep their table. The event-name list belongs to Setup's table, so both cards below are SQL conditions here.</p>
+    </div>
+
+    <div class="cards">
+      <section class="card" id="card-start" aria-labelledby="card-start-title">
+        <p class="band-title" id="card-start-title">Entered when</p>
+        <div class="card-row">
+          <span class="card-n" aria-hidden="true">1</span>
+          <select class="card-pick" aria-label="Entered when"></select>
+          <input class="card-sql" autocomplete="off" spellcheck="false" placeholder="event_name = 'signup_completed'" aria-label="Entered when, SQL condition">
+          <span class="step-chips"></span>
+          <span class="card-actions">
+            <button type="button" class="linkish add-filter">+ Filter</button>
+            <button type="button" class="linkish card-mode"></button>
+          </span>
+        </div>
+        <p class="hint" id="start-hint"><span id="entry-time-wrap">Entry time:<select id="entry-time" aria-label="Entry time"></select>· </span><span id="start-hint-text"></span></p>
+      </section>
+      <section class="card" id="card-return" aria-labelledby="card-return-title">
+        <p class="band-title" id="card-return-title">Counts as retained when</p>
+        <div class="card-row">
+          <span class="card-n" aria-hidden="true">2</span>
+          <select class="card-pick" aria-label="Counts as retained when"></select>
+          <input class="card-sql" autocomplete="off" spellcheck="false" placeholder="status = 'collected' AND within_period_offset <= 5" aria-label="Counts as retained when, SQL condition">
+          <span class="step-chips"></span>
+          <span class="card-actions">
+            <button type="button" class="linkish add-filter">+ Filter</button>
+            <button type="button" class="linkish card-mode"></button>
+          </span>
+        </div>
+        <p class="hint" id="return-hint"></p>
+      </section>
+    </div>
+
+    <div class="retention-toolbar">
+{% set range_label = "Cohorts entered" %}{% include "_report_range.html" %}
+      <div class="toolbar-field">
+        <label for="period_choice">Period</label>
+        <select id="period_choice">
+          <option value="1">1 day</option>
+          <option value="7">7 days</option>
+          <option value="14">14 days</option>
+          <option value="30">30 days</option>
+          <option value="35">35 days</option>
+          <option value="custom">Custom…</option>
+        </select>
+      </div>
+      <div id="period-custom" class="toolbar-cluster" hidden>
+        <input id="period_days" type="number" min="1" max="365" step="1" aria-label="Period length in days">
+        <span>days</span>
+      </div>
+      <div class="toolbar-field">
+        <label for="n_periods">Show periods</label>
+        <span class="toolbar-cluster"><span>0 to</span><input id="n_periods" type="number" min="1" max="60" step="1"></span>
+      </div>
+      <div class="toolbar-field">
+        <label id="retained-mode-label">Retained</label>
+        <span class="seg" role="group" aria-labelledby="retained-mode-label">
+          <button type="button" id="mode-on" aria-pressed="true">On</button>
+          <button type="button" id="mode-after" aria-pressed="false">On or after</button>
+        </span>
+      </div>
+      <div class="toolbar-field">
+        <label for="cohort_bucket">Group cohorts by</label>
+        <select id="cohort_bucket">
+          <option value="day">Day</option>
+          <option value="week">Week</option>
+          <option value="month">Month</option>
+        </select>
+      </div>
+      <div id="run-row">
+        <span id="run-estimate-wrap" hidden>
+          <span id="run-estimate-bar" aria-hidden="true"><span id="run-estimate-fill"></span></span>
+          <span id="run-estimate"></span>
+        </span>
+        <div id="cap-override" hidden>
+          <input type="checkbox" id="override_cap" style="width:auto">
+          <label for="override_cap" style="margin:0">Override cap</label>
+        </div>
+        <button type="submit" id="run"{% if not mapping_ready %} disabled{% endif %}>Run</button>
+      </div>
+    </div>
+    <p id="error"></p>
+
+    <div class="tabs" role="tablist" aria-label="Result">
+      <button type="button" role="tab" id="tab-chart" aria-controls="panel-chart" aria-selected="true">Chart</button>
+      <button type="button" role="tab" id="tab-table" aria-controls="panel-table" aria-selected="false">Table</button>
+      <button type="button" role="tab" id="tab-sql" aria-controls="panel-sql" aria-selected="false">SQL</button>
+    </div>
+    <section class="tab-panel" id="panel-chart" role="tabpanel" aria-labelledby="tab-chart">
+      <div id="chart-empty" class="empty-state">
+        <img id="waiting-cat" src="/static/waiting.jpg" width="160" height="160" alt="">
+        <p id="empty-copy">{% if mapping_ready %}Say what counts as retained.{% else %}Map a table on Setup before Retention can run.{% endif %}</p>
+      </div>
+      <div id="results" class="results" hidden>
+        <div class="curve-legend">
+          <span><i style="background:var(--fc-ochre)"></i>Average, completed periods</span>
+          <span id="legend-row" hidden><i style="background:var(--fc-slate)"></i><span id="legend-row-text"></span></span>
+        </div>
+        <div class="hm-wrap" id="hm-wrap">
+          <div class="curve-canvas"><canvas id="chart"></canvas></div>
+          <table class="hm" id="heatmap"></table>
+          <div id="hm-tip" role="tooltip" hidden></div>
+        </div>
+      </div>
+      <p id="retention-caption" class="retention-caption" hidden></p>
+    </section>
+    <section class="tab-panel" id="panel-table" role="tabpanel" aria-labelledby="tab-table" hidden>
+      <p class="empty" id="table-empty">Run to fill the table.</p>
+      <table id="result-table" hidden>
+        <thead>
+          <tr>
+            <th>Cohort</th>
+            <th class="r">Period</th>
+            <th class="r" id="table-entities">{{ fc_entities }}</th>
+            <th class="r">Retained</th>
+            <th class="r">%</th>
+            <th>State</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
+    <section class="tab-panel" id="panel-sql" role="tabpanel" aria-labelledby="tab-sql" hidden>
+      <pre id="sql" class="empty">SQL updates as you change the form.</pre>
+    </section>
+  </form>
+  <div id="status" class="save-toast" role="status" aria-live="polite" hidden></div>
+</main>
+<script>
+const MAPPING_READY = {{ mapping_ready|tojson }};
+const CAPABILITIES = new Set({{ capabilities|tojson }});
+const FILTER_UI = {{ filter_ui|tojson }};
+const TYPE_SETS = {{ type_sets|tojson }};
+const SETUP_ENTITIES = {{ fc_entities|tojson }};
+const SETUP_ENTITY = {{ (config.entity_label or "")|tojson }};
+const SETUP_EVENT_TIME = {{ (config.event_time or "")|tojson }};
+const TABLE_PARTS = {{ table_steps.parts|tojson }};
+const TABLE_PART_IDS = new Set(TABLE_PARTS.map((step) => step.id));
+const COLUMNS_STEP = {{ table_steps.columns|tojson }};
+const RETENTION_SCOPE = {{ retention_scope|tojson }};
+const PERIOD_PRESETS = [1, 7, 14, 30, 35];
+const AUTO_GROUPING = {1: "day", 7: "week", 30: "month"};
+const saved = {
+  source: {{ (config.retention_source or {})|tojson }},
+  start: {{ (config.retention_start or {})|tojson }},
+  ret: {{ (config.retention_return or {})|tojson }},
+  periodDays: {{ (config.retention_period_days or 1)|tojson }},
+  nPeriods: {{ (config.retention_n_periods or 7)|tojson }},
+  onOrAfter: {{ (config.retention_on_or_after or false)|tojson }},
+  bucket: {{ (config.retention_cohort_bucket or "auto")|tojson }},
+  range: {{ (config.retention_range or {})|tojson }},
+};
+const cachedEventNames = {{ (config.event_names or [])|tojson }};
+const cachedColumns = {{ (config.columns or [])|tojson }};
+let eventNameCacheMeta = {{ (config.event_name_cache or {})|tojson }};
+const form = document.getElementById("f");
+const KIND = document.getElementById("kind").value || "bigquery";
+const HAS_EVENT_COLUMN = !!document.getElementById("event_column").value;
+const startEl = document.getElementById("card-start");
+const returnEl = document.getElementById("card-return");
+const entryEl = document.getElementById("entry-time");
+const periodChoiceEl = document.getElementById("period_choice");
+const periodDaysEl = document.getElementById("period_days");
+const nPeriodsEl = document.getElementById("n_periods");
+const bucketEl = document.getElementById("cohort_bucket");
+let eventNameCache = Array.isArray(cachedEventNames) ? cachedEventNames.slice() : [];
+let suppressChange = true;
+let bucketChoice = saved.bucket || "auto";
+let entryChoice = (saved.start && saved.start.entry_time) || "";
+let source = Object.assign(
+  {mode: "setup", table: "", location: "", entity: "", event_time: "", entry_time: "",
+   event_time_tz: "utc", event_time_epoch: "", entity_label_plural: "", columns: [], lists: {}},
+  saved.source || {},
+);
+if (!source.lists || typeof source.lists !== "object") source.lists = {};
+if (!Array.isArray(source.columns)) source.columns = [];
+
+function setError(text) {
+  document.getElementById("error").textContent = text || "";
+}
+function thousandChar() {
+  const v = FILTER_UI.thousand_sep || "comma";
+  if (v === "none") return "";
+  if (v === "space") return " ";
+  if (v === "period") return ".";
+  return ",";
+}
+function decimalChar() {
+  return (FILTER_UI.decimal_sep || "period") === "comma" ? "," : ".";
+}
+function fmtInt(n) {
+  if (n == null) return "–";
+  return String(Math.round(Number(n))).replace(/\B(?=(\d{3})+(?!\d))/g, thousandChar());
+}
+function fmtPct(p) {
+  if (p == null) return "–";
+  return Number(p).toFixed(1).replace(".", decimalChar()) + "%";
+}
+// Server copy marks SQL with backticks; render it as code, never as literal backticks.
+function setMarked(el, text) {
+  el.textContent = "";
+  String(text || "").split(/(`[^`]+`)/g).forEach((part) => {
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      const code = document.createElement("code");
+      code.className = "fc-sql";
+      code.textContent = part.slice(1, -1);
+      el.appendChild(code);
+    } else if (part) {
+      el.appendChild(document.createTextNode(part));
+    }
+  });
+}
+
+// --- Source -----------------------------------------------------------
+function otherTable() {
+  return source.mode === "table";
+}
+function hasEventList() {
+  return !otherTable() && HAS_EVENT_COLUMN;
+}
+function entitiesWord() {
+  if (!otherTable()) return SETUP_ENTITIES;
+  const raw = (source.entity_label_plural || "").trim() || "Entities";
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+function entityOne() {
+  const raw = otherTable() ? entitiesWord() : (SETUP_ENTITY || "");
+  if (!raw || raw === "Entities") return "entity";
+  const word = raw.toLowerCase();
+  return otherTable() && word.endsWith("s") ? word.slice(0, -1) : word;
+}
+function chipColumns() {
+  return otherTable() ? source.columns : cachedColumns;
+}
+function typeSet(role) {
+  return new Set(((TYPE_SETS[KIND] || {})[role]) || []);
+}
+function colType(col) {
+  return String((col && col.type) || "").toUpperCase().split("(")[0].trim();
+}
+// The steps that name a table on this kind (CATALOG_STEPS, marked table_part),
+// in order; the table is their values joined, qualified by the server.
+function partValues() {
+  return Object.fromEntries(TABLE_PARTS.map((step) => [step.id, source[step.id] || ""]));
+}
+function sourceTable() {
+  const parts = TABLE_PARTS.map((step) => source[step.id] || "");
+  return parts.every(Boolean) ? parts.join(".") : "";
+}
+function itemName(item) {
+  if (item == null) return "";
+  if (typeof item === "string") return item;
+  return String(item.id || item.name || "");
+}
+function fillSelect(sel, items, value, blank) {
+  sel.innerHTML = "";
+  const first = document.createElement("option");
+  first.value = "";
+  first.textContent = blank;
+  sel.appendChild(first);
+  const names = (items || []).map(itemName).filter(Boolean);
+  if (value && !names.includes(value)) names.unshift(value);
+  names.forEach((name) => {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    sel.appendChild(opt);
+  });
+  sel.value = value || "";
+}
+function columnsOf(cols, roles, extra) {
+  const wanted = new Set(extra || []);
+  roles.forEach((r) => typeSet(r).forEach((t) => wanted.add(t)));
+  return (cols || []).filter((c) => c && c.name && wanted.has(colType(c)));
+}
+function paintSource() {
+  const lists = source.lists;
+  TABLE_PARTS.forEach((step) => {
+    fillSelect(document.getElementById("src-" + step.id), lists[step.id], source[step.id],
+      "Pick a " + step.table_part.toLowerCase());
+  });
+  fillSelect(document.getElementById("src-entity"), columnsOf(source.columns, ["entity"]), source.entity, "Pick a column");
+  fillSelect(document.getElementById("src-time"), columnsOf(source.columns, ["event_time"]), source.event_time, "Pick a column");
+  const entryCols = columnsOf(source.columns, ["event_time"], ["DATE"]).filter((c) => c.name !== source.event_time);
+  fillSelect(document.getElementById("src-entry"), entryCols, source.entry_time, "The timestamp");
+  syncSourceTimeKind();
+}
+function syncSourceTimeKind() {
+  const col = (source.columns || []).find((c) => c && c.name === source.event_time);
+  const typ = colType(col);
+  const wrap = document.getElementById("src-tz-wrap");
+  const zoneless = !!typ && typeSet("event_time_wallclock").has(typ);
+  wrap.hidden = !zoneless || !otherTable();
+  if (zoneless) {
+    const raw = source.event_time_tz || "utc";
+    document.getElementById("src-tz").value = raw === "utc" || raw === "instant" ? "UTC" : raw;
+  }
+}
+function syncSourceChrome() {
+  const other = otherTable();
+  document.getElementById("source-box").hidden = !MAPPING_READY || !other;
+  document.getElementById("source-setup-line").hidden = !MAPPING_READY || other;
+  document.getElementById("source-mode-setup").checked = !other;
+  document.getElementById("source-mode-table").checked = other;
+  document.getElementById("table-entities").textContent = entitiesWord();
+  syncSourceTimeKind();
+}
+function sourceBody(extra) {
+  const d = Object.fromEntries(new FormData(form).entries());
+  delete d.retention_source_mode;
+  return Object.assign(d, {scope: RETENTION_SCOPE}, extra || {});
+}
+function setLoading(id, on) {
+  const el = document.getElementById(id + "-loading");
+  if (el) el.hidden = !on;
+}
+const catalogGen = {};
+async function loadList(endpoint, key, body, loadingId, values) {
+  const gen = (catalogGen[key] = (catalogGen[key] || 0) + 1);
+  setLoading(loadingId, true);
+  try {
+    const data = await post("/api/" + endpoint, sourceBody(body));
+    if (gen !== catalogGen[key]) return false;
+    if (!data.ok) {
+      setError(data.error || "Could not load the list");
+      return false;
+    }
+    if (key === "columns") {
+      source.columns = data.columns || [];
+    } else {
+      source.lists[key] = data[values] || [];
+    }
+    if (data.location) source.location = data.location;
+    return true;
+  } catch (err) {
+    return false;
+  } finally {
+    if (gen === catalogGen[key]) setLoading(loadingId, false);
+  }
+}
+// A step loads once every step it needs has a value; needs that are not
+// table parts (the connection) are Setup's and already met.
+function stepReady(step) {
+  return (step.needs || []).every((need) => !TABLE_PART_IDS.has(need) || !!source[need]);
+}
+async function loadStep(step) {
+  if (!stepReady(step)) return;
+  if (await loadList(step.endpoint, step.id, partValues(), "src-" + step.id, step.values)) paintSource();
+}
+async function loadColumns() {
+  if (!sourceTable()) return;
+  if (await loadList(COLUMNS_STEP.endpoint, "columns", partValues(), "src-columns")) {
+    paintSource();
+    formChanged();
+  }
+}
+// The step after ``id`` loads next; the last table part loads the columns.
+function loadAfter(id) {
+  const next = TABLE_PARTS.find((step) => (step.needs || []).includes(id));
+  return next ? loadStep(next) : loadColumns();
+}
+// Changing a part empties every part after it and everything read from the table.
+function resetAfter(id) {
+  const from = TABLE_PARTS.findIndex((step) => step.id === id);
+  TABLE_PARTS.slice(from + 1).forEach((step) => {
+    source[step.id] = "";
+    source.lists[step.id] = [];
+  });
+  source.table = "";
+  source.columns = [];
+  source.entity = "";
+  source.event_time = "";
+  source.entry_time = "";
+  source.event_time_epoch = "";
+  source.event_time_tz = "utc";
+}
+function ensureSourceLists() {
+  if (!otherTable() || !MAPPING_READY) return;
+  TABLE_PARTS.forEach((step) => {
+    if (!(source.lists[step.id] || []).length) loadStep(step);
+  });
+  if (sourceTable() && !source.columns.length) loadColumns();
+}
+let epochGen = 0;
+async function inferSourceEpoch() {
+  const col = (source.columns || []).find((c) => c && c.name === source.event_time);
+  if (!typeSet("event_time_unix").has(colType(col)) || source.event_time_epoch) return;
+  const gen = ++epochGen;
+  try {
+    const data = await post("/api/infer_epoch", sourceBody({
+      ...partValues(), table: sourceTable(), event_time: source.event_time,
+      location: source.location || document.getElementById("location").value,
+      columns: source.columns, event_time_epoch: "",
+    }));
+    if (gen !== epochGen) return;
+    if (data.ok && data.event_time_epoch) {
+      source.event_time_epoch = data.event_time_epoch;
+      formChanged();
+    }
+  } catch (err) {
+    /* Run says the unit is missing; picking the timestamp again retries. */
+  }
+}
+function pickTimestamp(name) {
+  source.event_time = name;
+  source.event_time_epoch = "";
+  const col = (source.columns || []).find((c) => c && c.name === name);
+  const typ = colType(col);
+  if (typeSet("event_time_instant").has(typ)) source.event_time_tz = "instant";
+  else if (typeSet("event_time_unix").has(typ)) source.event_time_tz = "utc";
+  else {
+    const picked = document.getElementById("src-tz").value || "UTC";
+    source.event_time_tz = picked === "UTC" ? "utc" : picked;
+  }
+  if (source.entry_time === name) source.entry_time = "";
+  paintSource();
+  inferSourceEpoch();
+}
+function bindSource() {
+  const on = (id, fn) => document.getElementById(id).addEventListener("change", (e) => {
+    e.stopPropagation();
+    fn(e.target.value);
+    syncCards();
+    formChanged();
+  });
+  TABLE_PARTS.forEach((step) => {
+    on("src-" + step.id, (v) => {
+      source[step.id] = v;
+      resetAfter(step.id);
+      source.table = sourceTable();
+      paintSource();
+      loadAfter(step.id);
+    });
+  });
+  on("src-entity", (v) => { source.entity = v; });
+  on("src-time", (v) => pickTimestamp(v));
+  on("src-entry", (v) => { source.entry_time = v; });
+  on("src-tz", (v) => { source.event_time_tz = v === "UTC" ? "utc" : v; });
+  document.getElementById("src-label").addEventListener("input", (e) => {
+    e.stopPropagation();
+    source.entity_label_plural = e.target.value;
+    syncSourceChrome();
+    syncCards();
+    formChanged();
+  });
+  ["source-mode-setup", "source-mode-table"].forEach((id) => {
+    document.getElementById(id).addEventListener("change", (e) => {
+      e.stopPropagation();
+      setSourceMode(e.target.value);
+    });
+  });
+  document.getElementById("source-other").addEventListener("click", () => setSourceMode("table"));
+  document.getElementById("src-refresh").addEventListener("click", async () => {
+    for (const step of TABLE_PARTS) await loadStep(step);
+    await loadColumns();
+  });
+}
+function setSourceMode(mode) {
+  source.mode = mode === "table" ? "table" : "setup";
+  // The event-name list is Setup's table's: on another table a picked event
+  // becomes every row on the start card, and nothing on the retained card.
+  if (otherTable()) {
+    if (startEl.dataset.mode === "event" && startEl.querySelector(".card-pick").value !== "__any__") {
+      startEl.querySelector(".card-pick").value = "__any__";
+    }
+    if (returnEl.dataset.mode === "event" && returnEl.querySelector(".card-pick").value !== "__any__") {
+      setCardMode(returnEl, "sql");
+    }
+  }
+  syncSourceChrome();
+  syncCards();
+  ensureSourceLists();
+  formChanged();
+}
+
+// --- Cards ------------------------------------------------------------
+{% include "_filter_chips.js" %}
+const ANY = "__any__";
+function anyLabel() {
+  return hasEventList() ? "(any event)" : "(any row)";
+}
+function fillPick(sel, selected) {
+  const keep = selected != null ? selected : sel.value;
+  sel.innerHTML = "";
+  const blank = document.createElement("option");
+  blank.value = "";
+  blank.textContent = hasEventList() ? "Pick an event" : "Pick";
+  sel.appendChild(blank);
+  const any = document.createElement("option");
+  any.value = ANY;
+  any.textContent = anyLabel();
+  sel.appendChild(any);
+  if (hasEventList()) {
+    const names = [...eventNameCache].sort((a, b) => String(a).localeCompare(String(b)));
+    if (keep && keep !== ANY && !names.includes(keep)) names.unshift(keep);
+    if (names.length) {
+      const group = document.createElement("optgroup");
+      group.label = "Events";
+      names.forEach((name) => {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        group.appendChild(opt);
+      });
+      sel.appendChild(group);
+    }
+  }
+  sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
+}
+function setCardMode(card, mode) {
+  const sql = mode === "sql";
+  card.dataset.mode = sql ? "sql" : "event";
+  card.querySelector(".card-pick").hidden = sql;
+  card.querySelector(".card-sql").hidden = !sql;
+  card.querySelector(".step-chips").hidden = sql;
+  card.querySelector(".add-filter").hidden = sql || otherTable();
+  const toggle = card.querySelector(".card-mode");
+  toggle.textContent = sql ? (hasEventList() ? "Event" : "Pick") : "SQL";
+  toggle.title = sql ? "Pick from the list instead" : "Write a SQL condition instead";
+}
+function initCard(card, data) {
+  const d = data || {};
+  const mode = d.mode || (d.sql && !d.event ? "sql" : "event");
+  fillPick(card.querySelector(".card-pick"), mode === "any" ? ANY : (d.event || ""));
+  card.querySelector(".card-sql").value = d.sql || "";
+  const chips = card.querySelector(".step-chips");
+  (Array.isArray(d.filters) ? d.filters : []).forEach((f) => addChip(chips, f));
+  card.querySelector(".add-filter").addEventListener("click", () => {
+    const chip = addChip(chips, {});
+    chip.querySelector(".chip-col").focus();
+  });
+  card.querySelector(".card-mode").addEventListener("click", () => {
+    setCardMode(card, card.dataset.mode === "sql" ? "event" : "sql");
+    const focus = card.querySelector(card.dataset.mode === "sql" ? ".card-sql" : ".card-pick");
+    if (focus) focus.focus();
+    syncCards();
+    formChanged();
+  });
+  setCardMode(card, mode === "sql" ? "sql" : "event");
+}
+function readCard(card) {
+  if (card.dataset.mode === "sql") {
+    return {mode: "sql", event: "", filters: [], sql: card.querySelector(".card-sql").value};
+  }
+  const pick = card.querySelector(".card-pick").value;
+  const filters = otherTable()
+    ? []
+    : [...card.querySelectorAll(".chip")].map(readChip).filter((f) => f.column);
+  if (pick === ANY) return {mode: "any", event: "", filters, sql: ""};
+  return {mode: "event", event: pick, filters, sql: ""};
+}
+function cardIncomplete(c) {
+  return c.mode === "sql" ? !c.sql.trim() : (c.mode === "event" && !c.event);
+}
+// The server says the same; this keeps Run and the estimate quiet until it would.
+function cardsIncomplete() {
+  if (cardIncomplete(readCard(returnEl))) return "Say what counts as retained.";
+  if (cardIncomplete(readCard(startEl))) return "Say who enters a cohort.";
+  return "";
+}
+function fillEntryTime() {
+  const keep = entryChoice;
+  const start = readCard(startEl);
+  entryEl.innerHTML = "";
+  const own = document.createElement("option");
+  own.value = "";
+  own.textContent = start.mode === "event" ? "that event's time" : "the row's time";
+  entryEl.appendChild(own);
+  const names = columnsOf(cachedColumns, ["event_time"], ["DATE"])
+    .map((c) => c.name).filter((n) => n !== SETUP_EVENT_TIME);
+  if (keep && !names.includes(keep)) names.unshift(keep);
+  names.forEach((name) => {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    entryEl.appendChild(opt);
+  });
+  entryEl.value = keep;
+}
+function syncCards() {
+  [startEl, returnEl].forEach((card) => {
+    fillPick(card.querySelector(".card-pick"));
+    setCardMode(card, card.dataset.mode);
+    card.querySelector(".step-chips").hidden = card.dataset.mode === "sql" || otherTable();
+  });
+  document.getElementById("entry-time-wrap").hidden = otherTable();
+  if (!otherTable()) fillEntryTime();
+  const one = entityOne();
+  const startHint = document.getElementById("start-hint-text");
+  if (otherTable()) {
+    const at = source.entry_time || source.event_time;
+    startHint.textContent = at
+      ? "Each " + one + " enters at its first " + at + ", counted if it falls in the range."
+      : "Pick a table above.";
+  } else {
+    startHint.textContent = "each " + one + "'s first ever, counted if it falls in the range";
+  }
+  const derived = ["offset_days", "period_index", "within_period_offset"];
+  const returnHint = document.getElementById("return-hint");
+  if (hasEventList()) {
+    setMarked(returnHint, "Event list includes `(any event)`. SQL can use "
+      + derived.map((n) => "`" + n + "`").join(", ") + ".");
+  } else {
+    const names = (chipColumns() || []).map((c) => c && c.name).filter(Boolean);
+    const shown = names.slice(0, 6).join(", ") + (names.length > 6 ? " …" : "");
+    setMarked(returnHint, (shown ? "Columns: " + shown + " plus " : "SQL can use ")
+      + derived.map((n) => "`" + n + "`").join(", ") + " (whole days since this period opened).");
+  }
+}
+
+// --- Period, periods, mode, grouping, range ---------------------------
+{% include "_report_range.js" %}
+function periodDays() {
+  const raw = periodChoiceEl.value === "custom" ? periodDaysEl.value : periodChoiceEl.value;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= 365 ? n : null;
+}
+function nPeriods() {
+  const n = Number(nPeriodsEl.value);
+  return Number.isInteger(n) && n >= 1 && n <= 60 ? n : null;
+}
+function onOrAfter() {
+  return document.getElementById("mode-after").getAttribute("aria-pressed") === "true";
+}
+function setOnOrAfter(on) {
+  document.getElementById("mode-on").setAttribute("aria-pressed", on ? "false" : "true");
+  document.getElementById("mode-after").setAttribute("aria-pressed", on ? "true" : "false");
+}
+// Grouping follows the period until it is picked; it never changes the period.
+function syncBucket() {
+  bucketEl.value = bucketChoice === "auto" ? (AUTO_GROUPING[periodDays()] || "week") : bucketChoice;
+}
+function syncPeriodChrome() {
+  document.getElementById("period-custom").hidden = periodChoiceEl.value !== "custom";
+  syncBucket();
+}
+
+// --- Payload, autosave ------------------------------------------------
+function sourcePayload() {
+  source.table = sourceTable();
+  return Object.assign({}, source);
+}
+function payload() {
+  const d = Object.fromEntries(new FormData(form).entries());
+  delete d.retention_source_mode;
+  d.retention_source = sourcePayload();
+  d.retention_start = Object.assign(readCard(startEl), {entry_time: entryChoice});
+  d.retention_return = readCard(returnEl);
+  d.retention_period_days = periodDays() || (periodChoiceEl.value === "custom" ? periodDaysEl.value : periodChoiceEl.value);
+  d.retention_n_periods = nPeriods() || nPeriodsEl.value;
+  d.retention_on_or_after = onOrAfter();
+  d.retention_cohort_bucket = bucketChoice;
+  d.retention_range = readRange();
+  d.override_cap = document.getElementById("override_cap").checked;
+  return d;
+}
+function formIncomplete(body) {
+  if (!MAPPING_READY) return "Mapping is incomplete. Open Setup.";
+  if (otherTable() && !(body.retention_source.table && body.retention_source.entity && body.retention_source.event_time)) {
+    return "Pick a table, an entity and a timestamp under Another table.";
+  }
+  const cards = cardsIncomplete();
+  if (cards) return cards;
+  if (periodDays() == null) return "Period must be a whole number of days, 1 to 365.";
+  if (nPeriods() == null) return "Show periods must be 1 to 60.";
+  if (body.retention_range.range_mode === "custom" && !(body.retention_range.start_date && body.retention_range.end_date)) {
+    return "Pick a start and end date";
+  }
+  return "";
+}
+const RETENTION_SAVE = [
+  "retention_source", "retention_start", "retention_return", "retention_period_days",
+  "retention_n_periods", "retention_on_or_after", "retention_cohort_bucket", "retention_range",
+];
+let dirty = false;
+const autosave = fcAutosave({
+  save: (init) => {
+    const body = payload();
+    dirty = false;
+    const out = {};
+    RETENTION_SAVE.forEach((k) => { out[k] = body[k]; });
+    return post("/api/retention/save", out, init);
+  },
+  onSaved: () => showToast("Saved", "saved"),
+  onFail: (msg) => showToast(msg ? "Not saved: " + msg : "Not saved", "fail"),
+  suppressed: () => suppressChange,
+  // Mid-edit invalidity is the inline hint's to report, not a fail toast.
+  gate: () => periodDays() != null && nPeriods() != null,
+});
+// A rail link navigates away mid-debounce; only a keepalive flush survives it.
+window.addEventListener("pagehide", () => {
+  if (dirty) autosave.flush();
+});
+
+// --- Estimate and cost gate -------------------------------------------
+{% include "_estimate_chip.js" %}
+let estimateGen = 0;
+let estimateTimer = 0;
+let estimatePending = false;
+let lastEstimateKey = "";
+let lastEstimate = null;
+let capBlock = null;
+let runInFlight = false;
+function estimateKey(body) {
+  return [body.bytes_cap_gb].concat(RETENTION_SAVE.map((k) => JSON.stringify(body[k]))).join("\0");
+}
+function capBlocked() {
+  if (!CAPABILITIES.has("scan_cap") || !capBlock) return false;
+  if (document.getElementById("override_cap").checked) return false;
+  return capBlock.key === estimateKey(payload());
+}
+// Sole writer of #run.disabled and #cap-override.hidden (as on Events).
+function syncCostGate() {
+  const blocked = capBlocked();
+  document.getElementById("cap-override").hidden =
+    !CAPABILITIES.has("scan_cap")
+    || (!blocked && !estimatePending && !document.getElementById("override_cap").checked);
+  document.getElementById("run").disabled =
+    !MAPPING_READY || runInFlight || blocked || !!cardsIncomplete();
+}
+function setEstimatePending(on) {
+  if (estimatePending === !!on) return;
+  estimatePending = !!on;
+  syncCostGate();
+}
+function hideEstimate() {
+  document.getElementById("run-estimate-wrap").hidden = true;
+  document.getElementById("run-estimate").textContent = "";
+}
+async function runEstimate() {
+  if (!CAPABILITIES.has("dry_run")) {
+    hideEstimate();
+    syncCostGate();
+    return;
+  }
+  const gen = ++estimateGen;
+  const body = payload();
+  const key = estimateKey(body);
+  if (formIncomplete(body)) {
+    hideEstimate();
+    return;
+  }
+  const el = document.getElementById("run-estimate");
+  if (key === lastEstimateKey && el.textContent && el.textContent !== "Estimating…") return;
+  const wrap = document.getElementById("run-estimate-wrap");
+  wrap.hidden = false;
+  el.textContent = "Estimating…";
+  wrap.classList.remove("over-cap", "warn", "hot");
+  document.getElementById("run-estimate-bar").hidden = false;
+  document.getElementById("run-estimate-fill").style.width = "0";
+  setEstimatePending(true);
+  try {
+    const data = await post("/api/retention/estimate", body);
+    if (gen !== estimateGen) return;
+    setEstimatePending(false);
+    if (!data.ok || data.bytes == null) {
+      hideEstimate();
+      return;
+    }
+    lastEstimateKey = key;
+    lastEstimate = {key: key, bytes: data.bytes};
+    paintEstimate(data.bytes, data.cap, !!data.over_cap);
+    if (data.over_cap) {
+      capBlock = {key: key, bytes: data.bytes, cap: data.cap};
+    } else if (data.cap != null && (!capBlock || capBlock.key === key)) {
+      capBlock = null;
+    }
+    syncCostGate();
+  } catch (err) {
+    if (gen !== estimateGen) return;
+    hideEstimate();
+  } finally {
+    if (gen === estimateGen) setEstimatePending(false);
+  }
+}
+function cancelEstimate() {
+  clearTimeout(estimateTimer);
+  estimateGen += 1;
+  setEstimatePending(false);
+  if (document.getElementById("run-estimate").textContent === "Estimating…") hideEstimate();
+}
+document.getElementById("override_cap").addEventListener("change", () => {
+  const key = estimateKey(payload());
+  if (lastEstimate && lastEstimate.key === key) {
+    const cap = document.getElementById("override_cap").checked ? null : setupCapBytes();
+    const overCap = cap != null && lastEstimate.bytes > cap;
+    paintEstimate(lastEstimate.bytes, cap, overCap);
+    capBlock = overCap ? {key: key, bytes: lastEstimate.bytes, cap: cap} : null;
+  } else {
+    scheduleEstimate();
+  }
+  syncCostGate();
+});
+
+// --- SQL pane ---------------------------------------------------------
+function showSql(text) {
+  const el = document.getElementById("sql");
+  el.textContent = text || "SQL updates as you change the form.";
+  el.classList.toggle("empty", !text);
+}
+let sqlGen = 0;
+async function compileSql() {
+  const gen = ++sqlGen;
+  const body = payload();
+  if (formIncomplete(body)) {
+    showSql("");
+    return;
+  }
+  try {
+    const data = await post("/api/retention/sql", body);
+    if (gen !== sqlGen) return;
+    showSql(data.ok ? data.sql : "");
+  } catch (err) {
+    /* the next change compiles again */
+  }
+}
+function scheduleEstimate() {
+  clearTimeout(estimateTimer);
+  estimateTimer = setTimeout(() => {
+    syncCostGate();
+    compileSql();
+    runEstimate();
+  }, 400);
+}
+function formChanged() {
+  if (suppressChange) return;
+  dirty = true;
+  autosave.schedule();
+  syncCostGate();
+  scheduleEstimate();
+  if (!lastRun) setChartEmpty("wait");
+}
+form.addEventListener("change", (e) => {
+  if (e.target && e.target.id === "override_cap") return;
+  if (e.target && e.target.id === "range_choice") syncRangeChrome();
+  if (e.target === periodChoiceEl) {
+    if (periodChoiceEl.value === "custom" && !periodDaysEl.value) periodDaysEl.value = "35";
+    syncPeriodChrome();
+  }
+  if (e.target === bucketEl) bucketChoice = bucketEl.value;
+  if (e.target === entryEl) entryChoice = entryEl.value;
+  if (e.target && e.target.classList.contains("card-pick")) {
+    if (e.target.closest("#card-start")) fillEntryTime();
+    syncCards();
+  }
+  formChanged();
+});
+form.addEventListener("input", (e) => {
+  if (e.target === periodDaysEl) syncBucket();
+  if (e.target && e.target.tagName === "INPUT" && e.target.type !== "checkbox") formChanged();
+});
+["mode-on", "mode-after"].forEach((id) => {
+  document.getElementById(id).addEventListener("click", () => {
+    setOnOrAfter(id === "mode-after");
+    formChanged();
+  });
+});
+
+// --- Event names (same cache and refresh as Events) -------------------
+{% include "_mapping_checks.js" %}
+function catalogLookbackDays() {
+  const n = Number(document.getElementById("catalog_lookback_days").value);
+  return Number.isFinite(n) && n >= 0 ? n : 90;
+}
+if (HAS_EVENT_COLUMN) {
+  bindCachedList({
+    items: eventNameCache,
+    paint: (items) => {
+      eventNameCache = items || [];
+      [startEl, returnEl].forEach((card) => fillPick(card.querySelector(".card-pick")));
+    },
+    loadingFor: [document.getElementById("event_value")],
+    statusFor: document.getElementById("event-names-status"),
+    statusText: () => (writeDestReady() ? "Loading event names from the cache…" : "Loading event names…"),
+    refreshButtons: [document.getElementById("refresh-events")],
+    loadIfEmpty: true,
+    async load(opts) {
+      const body = Object.fromEntries(new FormData(form).entries());
+      delete body.retention_source_mode;
+      if (!body.table || !body.event_column) return null;
+      if (!catalogLocationReady()) return null;
+      const data = await post("/api/event_values", {
+        ...body,
+        catalog: true,
+        catalog_lookback_days: catalogLookbackDays(),
+        rebuild: !!(opts && opts.user) && eventNameCacheMeta.kind === "table",
+        event_name_cache: eventNameCacheMeta,
+      });
+      if (!data.ok) {
+        setError(data.error || "Could not refresh events");
+        return null;
+      }
+      if (data.kind) {
+        eventNameCacheMeta = {v: 1, table: body.table, event_column: body.event_column, kind: data.kind};
+      }
+      return data.values || [];
+    },
+  });
+}
+
+// --- Mascot (the Events cat, same kinds) ------------------------------
+{% include "_mascot.js" %}
+let failCopy = null;
+function setRunningCopy(copy) {
+  if (!catReduceMotion()) {
+    copy.textContent = "Running…";
+    return;
+  }
+  if (copy.querySelector(".run-dots")) return;
+  copy.textContent = "Running";
+  copy.appendChild(buildRunDots());
+}
+function setChartEmpty(kind) {
+  const empty = document.getElementById("chart-empty");
+  const copy = document.getElementById("empty-copy");
+  if (kind === "none") {
+    empty.hidden = true;
+    stopCatMotion();
+    catKind = "none";
+    return;
+  }
+  empty.hidden = false;
+  document.getElementById("results").hidden = true;
+  empty.classList.toggle("fail", kind === "fail");
+  document.getElementById("waiting-cat").hidden = false;
+  if (kind === "running") setRunningCopy(copy);
+  else if (kind === "fail") copy.textContent = failCopy || "Query failed.";
+  else if (kind === "empty") setMarked(copy, "Nothing to `cat`.");
+  else if (!MAPPING_READY) copy.textContent = "Map a table on Setup before Retention can run.";
+  else copy.textContent = cardsIncomplete() || "No rows yet. The cat is waiting.";
+  if (kind === catKind) return;
+  catKind = kind;
+  if (kind === "running") startRunCat();
+  else if (kind === "fail") {
+    stopCatMotion();
+    setCatSrc(CAT.fail);
+  } else if (kind === "empty") {
+    stopCatMotion();
+    setCatSrc(CAT.sniff);
+  } else {
+    startIdleCat();
+  }
+}
+let runBtnTimer = 0;
+function startRunButtonDots() {
+  const btn = document.getElementById("run");
+  btn.textContent = "Running";
+  btn.appendChild(buildRunDots());
+  let n = 1;
+  const step = () => {
+    btn.querySelectorAll(".run-dots span").forEach((d, i) => d.classList.toggle("on", i < n));
+    n = n >= 3 ? 1 : n + 1;
+    runBtnTimer = setTimeout(step, 550);
+  };
+  step();
+}
+function stopRunButtonDots() {
+  clearTimeout(runBtnTimer);
+  runBtnTimer = 0;
+}
+
+// --- Results ----------------------------------------------------------
+let chart = null;
+let lastRun = null;
+let lastData = null;
+function cssToken(name, fallback) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July",
+  "August", "September", "October", "November", "December"];
+function dayLabel(iso, withYear) {
+  const d = new Date(iso + "T00:00:00Z");
+  const opts = {day: "numeric", month: "short", timeZone: "UTC"};
+  if (withYear) opts.year = "numeric";
+  return d.toLocaleDateString("en-GB", opts);
+}
+function cohortLabel(iso, grouping) {
+  if (!iso) return "–";
+  if (grouping === "month") {
+    return MONTH_NAMES[Number(iso.slice(5, 7)) - 1] + " " + iso.slice(0, 4);
+  }
+  const year = iso.slice(0, 4) !== String(new Date().getFullYear());
+  return grouping === "week" ? "Week of " + dayLabel(iso, year) : dayLabel(iso, year);
+}
+function cellShade(pct) {
+  const share = Math.round(8 + 82 * Math.min(Math.max(pct, 0), 100) / 100);
+  return {bg: "color-mix(in srgb, var(--fc-ochre) " + share + "%, var(--fc-snow))", deep: share > 55};
+}
+function cohortsOf(data) {
+  const byCohort = new Map();
+  (data.rows || []).forEach((r) => {
+    if (!byCohort.has(r.cohort)) byCohort.set(r.cohort, {cohort: r.cohort, size: r.cohort_size, cells: []});
+    byCohort.get(r.cohort).cells[r.period_index] = r;
+  });
+  return [...byCohort.values()];
+}
+function periodSpan(n, p) {
+  if (p === 1) return "day " + n + " after entry";
+  return "days " + (n * p) + "–" + ((n + 1) * p - 1) + " after entry";
+}
+function showTip(td, html) {
+  const tip = document.getElementById("hm-tip");
+  const wrap = document.getElementById("hm-wrap");
+  tip.innerHTML = html;
+  tip.hidden = false;
+  const w = wrap.getBoundingClientRect();
+  const c = td.getBoundingClientRect();
+  const left = Math.min(c.left - w.left + wrap.scrollLeft, wrap.scrollWidth - tip.offsetWidth - 4);
+  tip.style.left = Math.max(0, left) + "px";
+  tip.style.top = (c.bottom - w.top + 4) + "px";
+}
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"]/g, (ch) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
+}
+function renderHeatmap(data) {
+  const table = document.getElementById("heatmap");
+  table.innerHTML = "";
+  const n = (data.average || []).length;
+  document.getElementById("hm-wrap").style.setProperty("--hm-periods", String(n));
+  const p = data.period_days;
+  const word = (data.entities_label || entitiesWord());
+  const colgroup = document.createElement("colgroup");
+  colgroup.innerHTML = '<col style="width:7.5rem"><col style="width:4.6rem">' + "<col>".repeat(n);
+  table.appendChild(colgroup);
+  const head = document.createElement("tr");
+  head.innerHTML = '<th class="l">Cohort</th><th class="size"></th>';
+  head.children[1].textContent = word;
+  for (let i = 0; i < n; i += 1) {
+    const th = document.createElement("th");
+    th.textContent = i === 0 ? "Period 0" : String(i);
+    head.appendChild(th);
+  }
+  const thead = document.createElement("thead");
+  thead.appendChild(head);
+  table.appendChild(thead);
+  const body = document.createElement("tbody");
+  const avg = document.createElement("tr");
+  avg.className = "avg";
+  avg.innerHTML = '<td class="l">Average</td><td class="size"></td>';
+  avg.children[1].textContent = fmtInt(data.entities);
+  (data.average || []).forEach((a) => {
+    const td = document.createElement("td");
+    if (a.retention_pct == null) {
+      td.textContent = "–";
+    } else {
+      const s = cellShade(a.retention_pct);
+      td.style.background = s.bg;
+      td.classList.toggle("deep", s.deep);
+      td.textContent = fmtPct(a.retention_pct);
+      td.dataset.tip = "Average · period " + a.period_index + " (" + periodSpan(a.period_index, p) + ")<br>"
+        + escapeHtml(fmtInt(a.cohort_size)) + " " + escapeHtml(word.toLowerCase()) + " in cohorts that have finished it";
+    }
+    avg.appendChild(td);
+  });
+  body.appendChild(avg);
+  cohortsOf(data).forEach((c) => {
+    const tr = document.createElement("tr");
+    tr.dataset.cohort = c.cohort;
+    const label = cohortLabel(c.cohort, data.grouping);
+    tr.innerHTML = '<td class="l"></td><td class="size"></td>';
+    tr.children[0].textContent = label;
+    tr.children[0].title = label;
+    tr.children[1].textContent = fmtInt(c.size);
+    for (let i = 0; i < n; i += 1) {
+      const cell = c.cells[i];
+      const td = document.createElement("td");
+      if (cell && cell.state !== "not_started" && cell.retention_pct != null) {
+        const tipHead = escapeHtml(label) + " · period " + i + " (" + periodSpan(i, p) + ")<br>"
+          + escapeHtml(fmtInt(cell.retained_entities)) + " of " + escapeHtml(fmtInt(cell.cohort_size)) + " "
+          + escapeHtml(word.toLowerCase()) + " · " + escapeHtml(fmtPct(cell.retention_pct));
+        if (cell.state === "in_progress") {
+          td.className = "prog";
+          td.textContent = fmtPct(cell.retention_pct) + "*";
+          td.dataset.tip = tipHead + '<br><span class="prog-note">* in progress: some of this cohort have not reached day '
+            + ((i + 1) * p) + "</span>";
+        } else {
+          const s = cellShade(cell.retention_pct);
+          td.style.background = s.bg;
+          td.classList.toggle("deep", s.deep);
+          td.textContent = fmtPct(cell.retention_pct);
+          td.dataset.tip = tipHead;
+        }
+      }
+      tr.appendChild(td);
+    }
+    body.appendChild(tr);
+  });
+  table.appendChild(body);
+}
+function curveValues(cells, n) {
+  const out = [];
+  for (let i = 0; i < n; i += 1) {
+    const c = cells[i];
+    out.push(c && c.state !== "not_started" && c.retention_pct != null ? c.retention_pct : null);
+  }
+  return out;
+}
+// The curve's points sit over the heatmap's period columns, so one reads against the other.
+function labelColumnsWidth() {
+  const table = document.getElementById("heatmap");
+  const first = table.querySelector("thead th:nth-child(3)");
+  if (!first) return 0;
+  return first.getBoundingClientRect().left - table.getBoundingClientRect().left;
+}
+let curveStale = false;
+function drawCurve(data) {
+  if (document.getElementById("panel-chart").hidden) {
+    curveStale = true;
+    return;
+  }
+  curveStale = false;
+  if (chart) {
+    chart.destroy();
+    chart = null;
+  }
+  const n = (data.average || []).length;
+  const labels = [];
+  for (let i = 0; i < n; i += 1) labels.push(i === 0 ? "Period 0" : String(i));
+  const ink = cssToken("--fc-ink", "#1C1917");
+  const line = cssToken("--fc-line", "#E6DCCF");
+  const snow = cssToken("--fc-snow", "#FFFCF7");
+  const ochre = cssToken("--fc-ochre", "#C4841D");
+  const slate = cssToken("--fc-slate", "#5C6B73");
+  const left = labelColumnsWidth();
+  chart = new Chart(document.getElementById("chart").getContext("2d"), {
+    type: "line",
+    data: {
+      labels,
+      datasets: [
+        {label: "Average", data: (data.average || []).map((a) => a.retention_pct), borderColor: ochre,
+          backgroundColor: ochre, borderWidth: 2, pointRadius: 3, spanGaps: false},
+        {label: "Cohort", data: [], borderColor: slate, backgroundColor: slate, borderWidth: 1.5,
+          pointRadius: 0, spanGaps: false},
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      layout: {padding: {top: 6, right: 0, left: 0}},
+      interaction: {mode: "index", intersect: false},
+      scales: {
+        x: {offset: true, display: false, grid: {display: false}},
+        y: {
+          min: 0, max: 100,
+          ticks: {color: ink, stepSize: 25, callback: (v) => v + "%"},
+          border: {color: line}, grid: {color: line},
+          afterFit: (scale) => { if (left > 0) scale.width = left; },
+        },
+      },
+      plugins: {
+        legend: {display: false},
+        tooltip: {
+          backgroundColor: snow, titleColor: ink, bodyColor: ink, borderColor: line, borderWidth: 1,
+          filter: (item) => item.raw != null,
+          callbacks: {
+            title: (items) => "Period " + items[0].dataIndex,
+            label: (item) => (item.datasetIndex === 0 ? "Average" : (document.getElementById("legend-row-text").textContent || "Cohort"))
+              + ": " + fmtPct(item.raw),
+          },
+        },
+      },
+    },
+  });
+}
+function overlayCohort(tr) {
+  const data = lastData;
+  if (!data || !chart) return;
+  document.querySelectorAll("#heatmap tr.on").forEach((r) => r.classList.remove("on"));
+  const legend = document.getElementById("legend-row");
+  if (!tr || !tr.dataset.cohort) {
+    chart.data.datasets[1].data = [];
+    legend.hidden = true;
+    chart.update("none");
+    return;
+  }
+  tr.classList.add("on");
+  const c = cohortsOf(data).find((x) => x.cohort === tr.dataset.cohort);
+  chart.data.datasets[1].data = c ? curveValues(c.cells, (data.average || []).length) : [];
+  document.getElementById("legend-row-text").textContent = cohortLabel(tr.dataset.cohort, data.grouping) + " (row under the pointer)";
+  legend.hidden = false;
+  chart.update("none");
+}
+const heatmapEl = document.getElementById("heatmap");
+heatmapEl.addEventListener("mouseover", (e) => {
+  const td = e.target.closest("td");
+  const tr = e.target.closest("tbody tr");
+  overlayCohort(tr && !tr.classList.contains("avg") ? tr : null);
+  if (td && td.dataset.tip) showTip(td, td.dataset.tip);
+  else document.getElementById("hm-tip").hidden = true;
+});
+heatmapEl.addEventListener("mouseleave", () => {
+  document.getElementById("hm-tip").hidden = true;
+  overlayCohort(null);
+});
+const STATE_WORDS = {complete: "complete", in_progress: "in progress", not_started: "not started"};
+function renderTable(data) {
+  const tbody = document.getElementById("rows");
+  tbody.innerHTML = "";
+  const rows = (data && data.rows) || [];
+  rows.forEach((r) => {
+    const tr = document.createElement("tr");
+    [
+      [r.cohort ? dayLabel(r.cohort, true) : "–", ""],
+      [String(r.period_index), "r"],
+      [fmtInt(r.cohort_size), "r"],
+      [r.retained_entities == null ? "" : fmtInt(r.retained_entities), "r"],
+      [r.retention_pct == null ? "" : fmtPct(r.retention_pct), "r"],
+      [STATE_WORDS[r.state] || r.state, ""],
+    ].forEach(([text, cls]) => {
+      const td = document.createElement("td");
+      td.textContent = text;
+      if (cls) td.className = cls;
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  if (data && data.entities_label) document.getElementById("table-entities").textContent = data.entities_label;
+  document.getElementById("result-table").hidden = !rows.length;
+  const empty = document.getElementById("table-empty");
+  empty.hidden = !!rows.length;
+  empty.classList.remove("fail");
+  empty.textContent = rows.length ? "" : "No rows.";
+}
+function selectTab(name) {
+  ["chart", "table", "sql"].forEach((t) => {
+    const on = t === name;
+    document.getElementById("tab-" + t).setAttribute("aria-selected", on ? "true" : "false");
+    document.getElementById("panel-" + t).hidden = !on;
+  });
+  if (name === "chart" && curveStale && lastData) requestAnimationFrame(() => drawCurve(lastData));
+  else if (name === "chart" && chart) requestAnimationFrame(() => chart.resize());
+}
+["chart", "table", "sql"].forEach((t) => {
+  document.getElementById("tab-" + t).addEventListener("click", () => selectTab(t));
+});
+// The server sends caller SQL as its own segment: shown as code, never parsed.
+function setCaption(segments) {
+  const el = document.getElementById("retention-caption");
+  el.textContent = "";
+  (segments || []).forEach((seg) => {
+    if (seg.sql != null) {
+      const code = document.createElement("code");
+      code.className = "fc-sql";
+      code.textContent = seg.sql;
+      el.appendChild(code);
+    } else {
+      el.appendChild(document.createTextNode(seg.text || ""));
+    }
+  });
+  el.hidden = !el.textContent;
+}
+function clearResults() {
+  if (chart) {
+    chart.destroy();
+    chart = null;
+  }
+  lastData = null;
+  document.getElementById("results").hidden = true;
+  document.getElementById("heatmap").innerHTML = "";
+}
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setError("");
+  const body = payload();
+  const why = formIncomplete(body);
+  if (why) {
+    setError(why);
+    return;
+  }
+  cancelEstimate();
+  runInFlight = true;
+  failCopy = null;
+  syncCostGate();
+  startRunButtonDots();
+  if (!lastData) setChartEmpty("running");
+  try {
+    const res = await fetch("/api/retention/run", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (data.sql) showSql(data.sql);
+    if (!data.ok) {
+      let msg = data.error || res.statusText || "Query failed.";
+      if (data.over_cap) {
+        capBlock = {key: estimateKey(body), bytes: data.bytes, cap: data.cap};
+        const ours = !document.getElementById("override_cap").checked;
+        if (data.bytes != null) {
+          paintEstimate(data.bytes, data.cap, true);
+          msg = "Query failed: " + bytesLabel(data.bytes)
+            + (data.cap != null && ours ? " (over the " + bytesLabel(data.cap) + " cap)." : " (over the byte limit).");
+        } else {
+          msg = "Query failed: over the byte limit.";
+        }
+        if (!ours) msg += " Factcat's cap is off — this is your BigQuery project's own limit.";
+      }
+      failCopy = msg;
+      lastRun = null;
+      clearResults();
+      setCaption([]);
+      renderTable(null);
+      document.getElementById("table-empty").classList.add("fail");
+      setChartEmpty("fail");
+      // The chart tab is the only place the reason is shown; elsewhere say it here.
+      setError(document.getElementById("panel-chart").hidden ? msg : "");
+      return;
+    }
+    capBlock = null;
+    lastRun = body;
+    renderTable(data);
+    if (!(data.rows || []).length) {
+      clearResults();
+      setChartEmpty("empty");
+      setCaption(data.empty);
+      return;
+    }
+    lastData = data;
+    setChartEmpty("none");
+    document.getElementById("results").hidden = false;
+    renderHeatmap(data);
+    drawCurve(data);
+    setCaption((data.caption || []).concat(data.truncated
+      ? [{text: " Only the most recent cohorts are shown: the result reached the " + fmtInt(data.limit) + "-row limit."}]
+      : []));
+  } catch (err) {
+    failCopy = "Query failed.";
+    setChartEmpty("fail");
+  } finally {
+    stopRunButtonDots();
+    runInFlight = false;
+    syncCostGate();
+    document.getElementById("run").textContent = "Run";
+  }
+});
+window.addEventListener("resize", () => {
+  if (lastData && !document.getElementById("panel-chart").hidden) drawCurve(lastData);
+});
+
+// --- Boot -------------------------------------------------------------
+(function boot() {
+  const r = saved.range && Object.keys(saved.range).length ? saved.range : {range_mode: "last", range_n: 30};
+  document.getElementById("range_choice").value = choiceFromSaved(r);
+  if (document.getElementById("range_choice").value === "last:n") document.getElementById("range_n").value = r.range_n || 30;
+  document.getElementById("start_date").value = r.start_date || "";
+  document.getElementById("end_date").value = r.end_date || "";
+  syncRangeChrome();
+  const p = Number(saved.periodDays) || 1;
+  if (PERIOD_PRESETS.includes(p)) {
+    periodChoiceEl.value = String(p);
+  } else {
+    periodChoiceEl.value = "custom";
+    periodDaysEl.value = String(p);
+  }
+  nPeriodsEl.value = String(saved.nPeriods || 7);
+  setOnOrAfter(!!saved.onOrAfter);
+  syncPeriodChrome();
+  paintSource();
+  initCard(startEl, saved.start && Object.keys(saved.start).length ? saved.start : {mode: "any"});
+  initCard(returnEl, saved.ret || {});
+  bindSource();
+  syncSourceChrome();
+  syncCards();
+  ensureSourceLists();
+  prefetchCat();
+  setChartEmpty("wait");
+  syncCostGate();
+  suppressChange = false;
+  scheduleEstimate();
+})();
+</script>
+{% endblock %}
