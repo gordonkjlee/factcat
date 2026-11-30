@@ -84,7 +84,10 @@ columns: `offset_days`, `period_index`, and `within_period_offset`. A five-day d
 window is `within_period_offset <= 5`. That is the whole idea.
 
 Funnels work the same way - ordered steps as arbitrary predicates, at whatever grain you
-choose, with the completion window measured from the first step:
+choose, with the completion window measured from the first step in elapsed days (24-hour
+spans). Each later step is the earliest matching event at or after the previous one.
+`entry_where` limits step 1 only, so a date range there picks who enters and later steps
+may land after it, up to the window; `where` filters every step:
 
 ```python
 from factcat import FunnelSpec, funnel_sql
@@ -96,6 +99,7 @@ spec = FunnelSpec(
     steps=("event = 'trial_start'", "event = 'invited_teammate'", "event = 'paid'"),
     step_labels=("trial", "invited a teammate", "converted"),
     within_days=30,
+    entry_where="occurred_at >= TIMESTAMP '2026-11-01' AND occurred_at < TIMESTAMP '2026-12-01'",
 )
 ```
 
@@ -105,9 +109,18 @@ entity, not of users. **Active** is a rolling count: on each day, the distinct
 entities with a row in the trailing `window_days` days ending that day, so
 `window_days=1`, `7` and `30` are daily, weekly and monthly active users. Keep
 the default day bucket for Active: the series is one value per day (a DATE), and a
-weekly or monthly figure is the value on the day you pick. On a
+weekly or monthly figure is the value on the day you pick. To report from a date, pass
+`report_from` and let your `where` reach `window_days - 1` days earlier, or the first
+days count only part of their window. On a
 numeric column: **Sum**, **Average**, **Median**, and
 **Distinct** (mean distinct values per entity). Not min/max.
+
+In the app, the Measure menu's **Active users** group offers Daily, Weekly and
+Monthly active users (1, 7 and 30 days) and a custom window of 1 to 365 days
+(Active users: N days). The scan
+reaches N − 1 days before the date range so the first points count in full, a
+Week or Month point is the value on that period's last day (today's value for
+the current one), and Hour, Day of week and Hour of day are off for it.
 
 ```python
 from factcat import EventsSpec, events_sql
@@ -634,6 +647,14 @@ The suite runs against DuckDB with hand-computed ground truth, and every expecte
 mutation guards: disable the `retained` predicate and February's period 1 reports **100%
 retention on a payment that failed**, which is what the naive "any event retains" model
 tells you.
+
+The default run leaves out the browser screenshots. To take them (the warehouse is mocked,
+PNGs land in `packages/engine/test-results/ui/`):
+
+```bash
+pip install playwright && python -m playwright install chromium
+cd packages/engine && python -m pytest -m ui tests/ui
+```
 
 Three rules the code is held to, so a contribution knows what a review will ask:
 

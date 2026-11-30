@@ -107,6 +107,38 @@ def test_overlay_series_compile(kind, grain, extra, sqlglot_warnings):
 
 
 @pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("grain", ["day", "week", "month"])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"measure": "active", "window_days": 7},
+        {"measure": "active", "window_days": 30, "breakdown_column": "country"},
+        {
+            "breakdown_column": "country",
+            "series": [
+                {"event": "started", "measure": "active", "window_days": 1},
+                {"event": "started", "measure": "active", "window_days": 30},
+                {"event": "completed", "measure": "total"},
+            ],
+        },
+    ],
+    ids=["weekly", "monthly_by_group", "overlay_shared_group"],
+)
+def test_active_users_compile(kind, grain, extra, sqlglot_warnings):
+    """Active users through the app per shipped adapter: the lookback shift,
+    the day bucket, the report-day bounds and the fc_roll arms."""
+    sql = events_sql_from_form(
+        _form(kind, grain=grain, range_mode="last", range_unit=grain, range_n=3, **extra)
+    )
+    assert "FACTCAT_DATE_SHIFT" not in sql.upper()
+    if "series" in extra:
+        assert "FC_ROLL" in sql.upper()
+    assert sqlglot_warnings.messages == [], (
+        f"sqlglot warned for {kind}: {sqlglot_warnings.messages}"
+    )
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
 def test_breakdown_value_semantics_compile(kind, sqlglot_warnings):
     """Value at × If missing × Fill from compiles per shipped adapter:
     carried stream, range anchor, and no placeholder residue."""
@@ -340,3 +372,31 @@ def test_values_table_compiles_through_the_form_on_every_adapter(kind, sqlglot_w
     ):
         assert "fc_column_index" in stmt
     assert sqlglot_warnings.messages == []
+
+
+_STATS_FORMS = {
+    "bigquery": ({"kind": "bigquery", "write_project": "p", "write_dataset": "fc"}, {"project": "p", "dataset": "fc"}),
+    "snowflake": (
+        {"kind": "snowflake", "account": "xy1", "user": "ALEX", "role": "R", "warehouse": "WH",
+         "snowflake_auth": "externalbrowser", "write_database": "DB", "write_schema": "FC"},
+        {"account": "xy1", "user": "ALEX", "role": "R", "warehouse": "WH", "database": "DB", "schema": "FC"},
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_managed_table_stats_reach_each_adapter_with_its_login(kind, monkeypatch):
+    """Setup's managed-tables list runs ``_stats`` on every kind; the app tests stub it whole."""
+    import importlib
+
+    from factcat_app import managed
+
+    assert kind in _STATS_FORMS, f"add a managed-stats form for {kind}"
+    form, expected = _STATS_FORMS[kind]
+    seen: dict = {}
+    module = importlib.import_module(f"factcat.warehouses.{kind}")
+    monkeypatch.setattr(module, "table_stats", lambda **kw: seen.update(kw) or {"rows": 1})
+    assert managed._stats(form, "fc_event_names") == {"rows": 1}
+    assert seen["table"] == "fc_event_names"
+    for key, value in expected.items():
+        assert seen[key] == value, key

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -72,6 +74,12 @@ def test_project_iam_http_failure_names_the_failure(google_stack):
         status=403, body={"error": {"message": "API not enabled"}}
     )
     with pytest.raises(AdapterError, match="HTTP 403.*API not enabled"):
+        bq.test_project_iam(project="p")
+
+
+def test_project_iam_without_the_client_session_raises_for_the_dry_run_fallback(google_stack):
+    google_stack.client._http = None
+    with pytest.raises(AdapterError, match="could not check project permissions"):
         bq.test_project_iam(project="p")
 
 
@@ -294,6 +302,29 @@ def test_snowflake_denial_blocks_save_with_role_and_warehouse_named(monkeypatch,
     assert res["ok"] is False and "R has no USAGE on WH, so it cannot run queries there." in res["error"]
 
 
+def test_snowflake_denial_blocks_a_save_whose_role_and_warehouse_were_disabled(monkeypatch, tmp_path):
+    """A catalogue load disables Role and Warehouse, so the autosave form omits them while
+    the stored mapping keeps them. Mutation: judge the raw form in _job_refusal and this goes red."""
+    client = _client(monkeypatch, tmp_path)
+    full = {"kind": "snowflake", "account": "xy", "user": "U", "role": "R", "warehouse": "WH"}
+    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "ok"})
+    assert client.post("/api/save", json=full).json()["ok"] is True
+    asked: list[tuple] = []
+
+    def denied(form):
+        asked.append((form.get("role"), form.get("warehouse")))
+        return {"status": "denied", "role": "R", "warehouse": "WH"}
+
+    monkeypatch.setattr(main_mod, "job_access_from_form", denied)
+    client.post("/api/job_access", json=full)
+    partial = {k: v for k, v in full.items() if k not in ("role", "warehouse")}
+    partial["database"] = "DB"
+    res = client.post("/api/save", json=partial).json()
+    assert res["ok"] is False and "R has no USAGE on WH" in res["error"]
+    assert asked == [("R", "WH"), ("R", "WH")]  # the save's re-check asks about the stored target
+    assert json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8")).get("database") != "DB"
+
+
 def test_key_separates_billing_projects_and_credentials():
     assert job_access_key(_bq()) != job_access_key(_bq(project="q"))
     assert job_access_key(_bq()) != job_access_key(_bq(credentials="k.json"))
@@ -308,6 +339,26 @@ def test_setup_page_carries_the_callouts_and_the_gate():
     assert 'id="job-access-hint-sf"' in text
     assert "gate: jobAccessGate" in text
     assert "/api/job_access" in text
+
+
+def test_job_access_verdicts_land_inside_a_live_region_that_is_always_there():
+    """A status region shown in the same tick its text is set is often not announced.
+    Mutation: put ``role="status"`` back on the hidden callout and this goes red."""
+    text = TestClient(app).get("/setup").text
+    for kind in ("bq", "sf"):
+        assert f'<div id="job-access-live-{kind}" role="status"><div class="callout" id="job-access-hint-{kind}" hidden></div></div>' in text
+    assert 'class="callout" id="job-access-hint-bq" role="status"' not in text
+
+
+def test_job_access_rings_are_named_and_turn_on_only_when_the_probe_is_sent():
+    """The ring is the check running, not the debounce before it; on the warehouse label
+    only one ring turns at a time. The browser harness proves the behaviour; these pin the shape."""
+    text = TestClient(app).get("/setup").text
+    for ring in ("job-access-loading-bq", "job-access-loading-sf", "warehouse-loading"):
+        assert f'<span id="{ring}" class="loading" role="img" hidden aria-label=' in text
+    assert 'const running = jobAccess.state === "pending" && !!jobAccess.sent;' in text
+    assert 'setJobAccess({key, state: "pending", sent: false});\n  jobAccessTimer' in text
+    assert '(id === "job-access-loading-sf" && listing)' in text
 
 
 # --- layout probe billing split ---------------------------------------------

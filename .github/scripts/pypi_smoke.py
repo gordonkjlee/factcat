@@ -101,9 +101,11 @@ def install_plan(
             [python, "-c", SMOKE],
         ]
     if installer == "uv":
+        # uv caches PyPI's index answer, so an attempt made before the CDN has
+        # the release keeps hearing "no such version" for the whole retry window.
         return [
-            ["uv", "tool", "install", req],
-            ["uv", "tool", "run", "--from", req, "python", "-c", SMOKE],
+            ["uv", "tool", "install", "--refresh-package", "factcat", req],
+            ["uv", "tool", "run", "--refresh-package", "factcat", "--from", req, "python", "-c", SMOKE],
         ]
     raise ValueError(f"installer must be one of {INSTALLERS}, got {installer!r}")
 

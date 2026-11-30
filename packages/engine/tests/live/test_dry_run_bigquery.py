@@ -19,6 +19,7 @@ from typing import Any, Callable
 
 import pytest
 
+from factcat import FunnelSpec, funnel_sql
 from factcat.warehouses import (
     ADAPTERS,
     CAP_DRY_RUN,
@@ -33,6 +34,7 @@ from factcat_app.query import (
     event_name_cache_rebuild_sql,
     event_values_sql,
     events_sql_from_form,
+    qualified_table,
 )
 
 pytestmark = pytest.mark.live
@@ -194,6 +196,60 @@ def _named_zone(live: Any) -> dict[str, Any]:
     return live.form(event_time=cols[0], event_time_epoch="", event_time_tz="Europe/Berlin")
 
 
+def _active_day(live: Any) -> dict[str, Any]:
+    """Weekly active users by day: the lookback widens the scan, the fan-out
+    joins the period grid, and the report bounds are DATEs."""
+    return live.form(measure="active", window_days=7)
+
+
+def _active_week_future(live: Any) -> dict[str, Any]:
+    """A custom range ending in the future, at Week grain: the reported end
+    is LEAST(range end, tomorrow)."""
+    end = date.today().replace(day=1).replace(year=date.today().year + 1)
+    return live.form(
+        measure="active",
+        window_days=30,
+        grain="week",
+        range_mode="custom",
+        custom_kind="absolute",
+        start_date="2026-01-05",
+        end_date=end.isoformat(),
+    )
+
+
+def _active_breakdown(live: Any) -> dict[str, Any]:
+    (col,) = _text(live, 1)
+    return live.form(measure="active", window_days=7, breakdown_column=col)
+
+
+def _active_overlay_breakdown(live: Any) -> dict[str, Any]:
+    """Weekly and Monthly active users split by one shared group list."""
+    (col,) = _text(live, 1)
+    return live.form(
+        breakdown_column=col,
+        series=[
+            {"event": PROBE_EVENT, "measure": "active", "window_days": 7},
+            {"event": PROBE_EVENT, "measure": "active", "window_days": 30},
+        ],
+    )
+
+
+def _active_overlay_mixed(live: Any) -> dict[str, Any]:
+    """Daily and Monthly active users beside Volume: arms of different
+    windows and measures in one UNION ALL, with the fc_roll flag column."""
+    return live.form(
+        grain="week",
+        range_mode="last",
+        range_n=6,
+        range_unit="week",
+        series=[
+            {"event": PROBE_EVENT, "measure": "active", "window_days": 1},
+            {"event": PROBE_EVENT, "measure": "active", "window_days": 30},
+            {"event": PROBE_EVENT + "_b", "measure": "total"},
+        ],
+    )
+
+
 EVENT_SHAPES: dict[str, Callable[[Any], dict[str, Any]]] = {
     "base": _base,
     "week": _week,
@@ -208,6 +264,11 @@ EVENT_SHAPES: dict[str, Callable[[Any], dict[str, Any]]] = {
     "numeric_fold": _numeric_fold,
     "epoch_millis": _epoch_millis,
     "named_zone": _named_zone,
+    "active_day": _active_day,
+    "active_week_future": _active_week_future,
+    "active_breakdown": _active_breakdown,
+    "active_overlay_mixed": _active_overlay_mixed,
+    "active_overlay_breakdown": _active_overlay_breakdown,
 }
 
 
@@ -217,6 +278,36 @@ def test_events_shapes_dry_run(kind, shape, live, sqlglot_warnings):
     _ready(kind, live)
     form = EVENT_SHAPES[shape](live)
     _dry(live, events_sql_from_form(form), sqlglot_warnings)
+
+
+# ---------------------------------------------------------------- funnel
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("time_of", ["instant", "date"])
+@pytest.mark.parametrize("within_days", [7, None])
+def test_funnel_dry_run(kind, within_days, time_of, live, sqlglot_warnings):
+    """The elapsed window adds an hour interval to the mapped time column's own
+    type; only the warehouse can say that type accepts it."""
+    _ready(kind, live)
+    form = live.form()
+    event_column, event_time = form.get("event_column"), form["event_time"]
+    if not event_column:
+        pytest.skip("the mapping has no event column")
+    if form.get("event_time_epoch"):
+        pytest.skip("an epoch time column reaches the library through the app's instant wrapper")
+    if time_of == "date":
+        event_time = f"DATE({event_time})"
+    step = f"{event_column} = '{PROBE_EVENT}'"
+    spec = FunnelSpec(
+        table=qualified_table(form),
+        entity=form["entity"],
+        event_time=event_time,
+        steps=(step, step, step),
+        within_days=within_days,
+        entry_where=f"{event_time} IS NOT NULL",
+    )
+    _dry(live, funnel_sql(spec, dialect=live.adapter.dialect), sqlglot_warnings)
 
 
 # ---------------------------------------------------------------- managed

@@ -1,10 +1,10 @@
 """Ordered funnel SQL generation.
 
 Same principle as retention: the entity is a parameter, the step predicates are
-arbitrary SQL, and the completion window is measured from the first step rather
-than from the previous one. Each step takes the **earliest** qualifying event at
-or after the previous step, which is the semantics every funnel tool implements
-and few document.
+arbitrary SQL, and the completion window is elapsed time measured from the first
+step rather than from the previous one. Each step takes the **earliest**
+qualifying event at or after the previous step, which is the semantics every
+funnel tool implements and few document.
 
 Internal join keys are prefixed ``fc_`` so a source column called ``entity_id``
 cannot make the join ambiguous. Step predicates reference source columns
@@ -15,7 +15,7 @@ No period grid is needed here, so this transpiles straight through sqlglot.
 
 from __future__ import annotations
 
-from ._emit import day_diff, transpile
+from ._emit import transpile
 from .spec import FunnelSpec
 
 
@@ -31,6 +31,7 @@ def build_sql(spec: FunnelSpec, dialect: str = "duckdb") -> str:
     and the percentage of the first step's entities that got there.
     """
     where = f"WHERE {spec.where}" if spec.where else ""
+    entry = f" AND ({spec.entry_where})" if spec.entry_where else ""
     labels = spec.labels()
 
     ctes: list[str] = [
@@ -50,7 +51,7 @@ def build_sql(spec: FunnelSpec, dialect: str = "duckdb") -> str:
             MIN(fc_event_ts)     AS fc_reached_at,
             MIN(fc_event_ts)     AS fc_first_at
         FROM base
-        WHERE ({spec.steps[0]})
+        WHERE ({spec.steps[0]}){entry}
         GROUP BY 1
     )""",
     ]
@@ -58,8 +59,10 @@ def build_sql(spec: FunnelSpec, dialect: str = "duckdb") -> str:
     for i, predicate in enumerate(spec.steps[1:], start=1):
         window = ""
         if spec.within_days is not None:
-            elapsed = day_diff("p.fc_first_at", "b.fc_event_ts")
-            window = f"AND {elapsed} <= {spec.within_days}"
+            # Hours, not days: a day interval on a zoned timestamp follows the
+            # calendar, so a daylight-saving day would be 23 or 25 hours long.
+            hours = spec.within_days * 24
+            window = f"AND b.fc_event_ts <= p.fc_first_at + INTERVAL '{hours}' HOUR"
         ctes.append(
             f"""step_{i} AS (
         SELECT

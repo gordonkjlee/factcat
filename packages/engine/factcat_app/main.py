@@ -47,7 +47,7 @@ from .layout import (
     write_access_from_form,
 )
 from .extras import extra_commands, install_command, run_install
-from .config import config_path, load, mapping_ready, save, warehouse_kind
+from .config import config_path, load, mapping_ready, merged_with, save, warehouse_kind
 from .build import BUILD_ID, build_info
 from .filters import filter_ui
 from .sql_display import apply_sql_keyword_case, sql_chrome, sql_plain
@@ -55,9 +55,11 @@ from . import managed as managed_mod
 from . import prefs as prefs_mod
 from .query import (
     REPORTING_TIMEZONES,
+    active_caption,
     annotate_incomplete,
     catalog_event_values,
     catalog_lookback_days,
+    collapse_active_rows,
     connection_from_form,
     event_values_sql,
     ensure_epoch,
@@ -343,12 +345,13 @@ _JOB_VERDICTS: dict[str, str] = {}
 @app.post("/api/job_access")
 async def api_job_access(request: Request) -> JSONResponse:
     form = await request.json()
+    mapping = merged_with(form)
     try:
-        payload = await run_in_threadpool(job_access_from_form, form)
+        payload = await run_in_threadpool(job_access_from_form, mapping)
     except (ValueError, AdapterError, LookupError, ImportError) as exc:
         return _catalog_error(exc, form)
     if payload.get("status") in ("ok", "denied"):
-        _JOB_VERDICTS[job_access_key(form)] = payload["status"]
+        _JOB_VERDICTS[job_access_key(mapping)] = payload["status"]
     return JSONResponse({"ok": True, **payload})
 
 
@@ -358,11 +361,14 @@ def _job_refusal(form: dict[str, Any]) -> str:
     Only a verdict of ``denied`` blocks, and only after asking again, so a
     grant made in the console clears it without a restart.
     """
-    key = job_access_key(form)
+    # Judge what save will write: a field disabled mid-load is absent from the
+    # form but keeps its stored value, and the probe's verdict is keyed the same way.
+    mapping = merged_with(form)
+    key = job_access_key(mapping)
     if _JOB_VERDICTS.get(key) != "denied":
         return ""
     try:
-        payload = job_access_from_form(form)
+        payload = job_access_from_form(mapping)
     except (ValueError, AdapterError, LookupError, ImportError):
         return ""
     if payload.get("status") in ("ok", "denied"):
@@ -664,6 +670,12 @@ def _estimate_payload(processed: int | None, cap: int | None, *, over_cap: bool)
     }
 
 
+def _pane_sql(sql: str, note: str | None) -> str:
+    """SQL as the pane shows it: the Active users caption as a header comment.
+    The warehouse never receives the header."""
+    return f"-- {' '.join(note.split())}\n{sql}" if note else sql
+
+
 @app.post("/api/sql")
 async def api_sql(request: Request) -> JSONResponse:
     """Compile Events SQL from the form. No warehouse round-trip."""
@@ -676,7 +688,8 @@ async def api_sql(request: Request) -> JSONResponse:
     prefs = prefs_mod.load()
     if prefs.get("vocab") == "sql" and prefs.get("sql_case") == "lower":
         sql = apply_sql_keyword_case(sql, form_kind(form), "lower")
-    return JSONResponse({"ok": True, "sql": sql})
+    note = active_caption(form)
+    return JSONResponse({"ok": True, "sql": _pane_sql(sql, note), "active_note": note})
 
 
 @app.post("/api/estimate")
@@ -910,13 +923,20 @@ async def api_run(request: Request) -> JSONResponse:
         item["bucket"] = str(r.get("bucket", ""))
         item["value"] = r.get("value")
         raw_rows.append(item)
-    rows = fill_cyclic_buckets(annotate_incomplete(raw_rows, form), form)
+    # The fuse counts rows the warehouse returned, before Active users
+    # days are reduced to Week or Month points.
+    fetched = len(raw_rows)
+    rows = fill_cyclic_buckets(
+        annotate_incomplete(collapse_active_rows(raw_rows, form), form), form
+    )
     limit = query_row_limit(form)
+    note = active_caption(form)
     body: dict[str, Any] = {
         "ok": True,
-        "sql": sql,
+        "sql": _pane_sql(sql, note),
+        "active_note": note,
         "rows": rows,
-        "truncated": len(rows) >= limit,
+        "truncated": fetched >= limit,
         "limit": limit,
     }
     if managed_failed:
