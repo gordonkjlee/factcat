@@ -13,7 +13,9 @@ Mutations that turn this file red:
   ``test_under_the_fuse_nothing_before_the_earliest_period_is_filled``;
 - drop the ``min(last, now.date())`` clamp: ``test_a_future_range_end_stops_at_today``;
 - match an overlay row to its card by the whole series only (no prefix):
-  ``test_overlay_series_joined_with_groups_find_their_card``.
+  ``test_overlay_series_joined_with_groups_find_their_card``;
+- name a repeated wall hour twice in the hour grid:
+  ``test_hour_across_clock_changes_follows_the_wall_clock``.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ import pytest
 
 from factcat_app.query import (
     WAREHOUSE_KINDS,
+    _period_grid,
     annotate_incomplete,
     events_sql_from_form,
     fill_periods,
@@ -209,6 +212,8 @@ def test_hour_across_clock_changes_follows_the_wall_clock():
     form.update(start_date="2026-10-25", end_date="2026-10-25")
     autumn = fill_periods([{"bucket": "2026-10-25 00:00:00", "value": 1}], form, now=now.replace(month=11))
     assert [r["bucket"][11:13] for r in autumn] == [f"{h:02d}" for h in range(24)]
+    # The grid itself names the repeated hour once, for any other reader.
+    assert len(_period_grid(form, "hour", now.replace(month=11))) == 24
 
 
 def test_cyclic_grains_fill_every_slot_by_measure_family():
