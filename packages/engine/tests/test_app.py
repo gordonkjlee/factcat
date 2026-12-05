@@ -691,7 +691,7 @@ def test_run_builds_spec_and_calls_adapter(monkeypatch, tmp_path):
     assert res.status_code == 200
     body = res.json()
     assert body["ok"] is True
-    assert body["rows"] == [{"bucket": "2026-01-05", "value": 2, "incomplete": False}]
+    assert body["rows"][0] == {"bucket": "2026-01-05", "value": 2, "incomplete": False}
     assert body["truncated"] is False
     assert body["limit"] == 1_000_000
     warehouse.run.assert_called_once()

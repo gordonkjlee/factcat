@@ -75,7 +75,7 @@ from .query import (
     event_values_sql,
     ensure_epoch,
     events_sql_from_form,
-    fill_cyclic_buckets,
+    fill_periods,
     form_kind,
     funnel_range_days,
     funnel_rows,
@@ -985,10 +985,13 @@ async def api_run(request: Request) -> JSONResponse:
     # The fuse counts rows the warehouse returned, before Active users
     # days are reduced to Week or Month points.
     fetched = len(raw_rows)
-    rows = fill_cyclic_buckets(
-        annotate_incomplete(collapse_active_rows(raw_rows, form), form), form
-    )
     limit = query_row_limit(form)
+    rows = annotate_incomplete(
+        fill_periods(
+            collapse_active_rows(raw_rows, form), form, truncated=fetched >= limit
+        ),
+        form,
+    )
     note = active_caption(form)
     body: dict[str, Any] = {
         "ok": True,
