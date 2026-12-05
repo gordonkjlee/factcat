@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 pytestmark = pytest.mark.ui
-sync_api = pytest.importorskip("playwright.sync_api")
+pytest.importorskip("playwright.sync_api")
 
 # Longer than the probe debounce plus the save debounce, so a save the gate
 # let through has been sent by the time we look.
@@ -77,17 +77,9 @@ class SetupPage:
         self.page.wait_for_timeout(SETTLE_MS)
 
 
-@pytest.fixture()
-def browser():
-    with sync_api.sync_playwright() as p:
-        b = p.chromium.launch()
-        yield b
-        b.close()
-
-
-def _open(browser, base_url, mapping, verdict) -> SetupPage:
+def _open(new_page, base_url, mapping, verdict) -> SetupPage:
     _write_mapping(mapping)
-    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page = new_page(viewport={"width": 1440, "height": 900})
     setup = SetupPage(page, verdict)
     page.goto(base_url + "/setup")
     page.wait_for_load_state("load")
@@ -111,8 +103,8 @@ def _bq_by_project(table):
     return lambda body: {"ok": True, "status": table[body.get("project")], "project": body.get("project")}
 
 
-def test_bigquery_denial_blocks_autosave(browser, base_url):
-    s = _open(browser, base_url, BQ, _bq_by_project({"proj-a": "denied"}))
+def test_bigquery_denial_blocks_autosave(new_page, base_url):
+    s = _open(new_page, base_url, BQ, _bq_by_project({"proj-a": "denied"}))
     s.edit_row_limit("5000")
     s.settle(probes=1)
     assert s.probes[0]["project"] == "proj-a"
@@ -123,8 +115,8 @@ def test_bigquery_denial_blocks_autosave(browser, base_url):
     assert s.errors == []
 
 
-def test_new_billing_project_clears_the_denial_once_its_verdict_is_ok(browser, base_url):
-    s = _open(browser, base_url, BQ, _bq_by_project({"proj-a": "denied", "proj-b": "ok"}))
+def test_new_billing_project_clears_the_denial_once_its_verdict_is_ok(new_page, base_url):
+    s = _open(new_page, base_url, BQ, _bq_by_project({"proj-a": "denied", "proj-b": "ok"}))
     s.edit_row_limit("5000")
     s.settle(probes=1)
     assert s.saves == []
@@ -137,8 +129,8 @@ def test_new_billing_project_clears_the_denial_once_its_verdict_is_ok(browser, b
     assert s.errors == []
 
 
-def test_an_ok_verdict_for_another_key_does_not_count(browser, base_url):
-    s = _open(browser, base_url, BQ, _bq_by_project({"proj-a": "ok", "proj-b": "denied"}))
+def test_an_ok_verdict_for_another_key_does_not_count(new_page, base_url):
+    s = _open(new_page, base_url, BQ, _bq_by_project({"proj-a": "ok", "proj-b": "denied"}))
     s.edit_row_limit("5000")
     s.settle(probes=1)
     assert s.saves, "proj-a may run jobs, so the edit saves"
@@ -153,11 +145,11 @@ def test_an_ok_verdict_for_another_key_does_not_count(browser, base_url):
     assert s.errors == []
 
 
-def test_snowflake_denial_on_role_and_warehouse_blocks_autosave(browser, base_url):
+def test_snowflake_denial_on_role_and_warehouse_blocks_autosave(new_page, base_url):
     def verdict(body):
         return {"ok": True, "status": "denied", "role": body.get("role"), "warehouse": body.get("warehouse")}
 
-    s = _open(browser, base_url, SF, verdict)
+    s = _open(new_page, base_url, SF, verdict)
     s.edit_row_limit("5000")
     s.settle(probes=1)
     probe = s.probes[0]
@@ -174,8 +166,8 @@ def test_snowflake_denial_on_role_and_warehouse_blocks_autosave(browser, base_ur
     [{"ok": False, "error": "token expired"}, {"ok": True, "status": "error", "error": "token expired"}, None],
     ids=["route-error", "probe-error", "no-answer"],
 )
-def test_a_check_that_could_not_run_says_so_and_saves(browser, base_url, answer):
-    s = _open(browser, base_url, BQ, lambda body: answer)
+def test_a_check_that_could_not_run_says_so_and_saves(new_page, base_url, answer):
+    s = _open(new_page, base_url, BQ, lambda body: answer)
     s.edit_row_limit("5000")
     s.settle(probes=1)
     assert s.saves, "only a definite denial blocks; a failed check must save"
