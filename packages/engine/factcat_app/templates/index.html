@@ -667,7 +667,10 @@
     .event-card-head, .event-group-head {
       display: flex; align-items: center; gap: 0.35rem;
     }
-    .event-card-head .event-card-name { flex: 1; margin: 0; min-width: 0; }
+    /* The event name is what a card is: it keeps a readable floor and the
+       measure and Remove wrap below it rather than squeeze it. */
+    .event-card-head { flex-wrap: wrap; }
+    .event-card-head .event-card-name { flex: 1 1 8rem; margin: 0; min-width: 8rem; }
     .event-card-head .series-measure,
     .event-group-head .series-measure {
       flex: 0 1 11rem; width: auto; min-width: 7rem; margin: 0; font-size: 0.8rem;
