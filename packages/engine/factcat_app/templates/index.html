@@ -4564,6 +4564,19 @@ function seriesNames() {
     .sort(([a, ai], [b, bi]) => rank.get(a) - rank.get(b) || ai - bi)
     .map(([s]) => s);
 }
+// With one line per card the card picks the colour, so a card that came
+// back empty does not hand its colour to the next one.
+function seriesColorSlots(names) {
+  const rank = new Map();
+  for (const row of tableRows) {
+    const s = row.series || "";
+    if (!rank.has(s)) rank.set(s, row.rank || 0);
+  }
+  const ranks = names.map((s) => rank.get(s));
+  return seriesOrder.length && new Set(ranks).size === ranks.length
+    ? ranks
+    : names.map((_, i) => i);
+}
 function effectiveChartType(n) {
   const chosen = document.getElementById("chart_type").value || "auto";
   if (chosen !== "auto") return chosen;
@@ -4731,8 +4744,9 @@ function drawChart() {
   if (!window.Chart) return;
   const furn = chartFurniture();
   const gridMode = document.getElementById("chart_grid").value || "major";
+  const slots = seriesColorSlots(names);
   const datasets = names.map((name, i) => {
-    const color = name === "(other)" ? MUTED : SERIES_COLORS[i % SERIES_COLORS.length];
+    const color = name === "(other)" ? MUTED : SERIES_COLORS[slots[i] % SERIES_COLORS.length];
     const byBucket = {};
     for (const r of shown) {
       if ((r.series || "") === name) byBucket[r.bucket] = r;

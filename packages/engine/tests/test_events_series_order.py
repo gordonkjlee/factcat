@@ -1,8 +1,9 @@
 """Overlay series keep card order, and saved cards come back as they were saved.
 
 Mutations that must fail here: drop ``series_order`` from the run body; sort
-``seriesNames`` by first arrival instead of rank; drop ``series`` from the
-page's ``saved`` seed (cards then reload as one any-of group).
+``seriesNames`` by first arrival instead of rank; colour lines by position
+instead of card; drop ``series`` from the page's ``saved`` seed (cards then
+reload as one any-of group).
 """
 
 from __future__ import annotations
@@ -206,3 +207,32 @@ def test_saved_cards_reload_as_saved(monkeypatch, tmp_path):
         {"kind": "any_of", "members": ["signup", "checkout"], "measure": "total"},
         {"event": "checkout", "measure": "uniques"},
     ]
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("order", "rows", "want"),
+    [
+        # Card two came back empty: card three keeps the third colour.
+        (["A", "B", "C"], ["A", "C"], [0, 2]),
+        # Under a breakdown a card has several lines, coloured in turn.
+        (["A", "B"], ["A · US", "A · DE", "B · US"], [0, 1, 2]),
+        # One series: its groups are coloured in turn.
+        ([], ["US", "DE"], [0, 1]),
+    ],
+)
+def test_a_card_keeps_its_colour_when_another_comes_back_empty(order, rows, want):
+    source = TEMPLATE.read_text(encoding="utf-8")
+    assert "SERIES_COLORS[slots[i] % SERIES_COLORS.length]" in _js_function(source, "drawChart")
+    script = "\n".join(
+        [
+            "let tableRows = [];",
+            f"let seriesOrder = {json.dumps(order)};",
+            _js_function(source, "seriesRank"),
+            _js_function(source, "seriesNames"),
+            _js_function(source, "seriesColorSlots"),
+            f"tableRows = {json.dumps(rows)}.map((s) => ({{ series: s, rank: seriesRank(s) }}));",
+            "console.log(JSON.stringify(seriesColorSlots(seriesNames())));",
+        ]
+    )
+    assert _node(script) == want
