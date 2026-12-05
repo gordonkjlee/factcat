@@ -56,10 +56,20 @@ def browser():
         b.close()
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    # Checked in the call phase so a stray request fails the test itself, not its teardown.
+    result = yield
+    external = getattr(item, "fc_external", [])
+    assert external == [], f"a ui test requested a non-loopback URL: {external}"
+    return result
+
+
 @pytest.fixture()
-def new_page(browser):
+def new_page(browser, request):
     contexts = []
     external: list[str] = []
+    request.node.fc_external = external
 
     def route(r):
         url = r.request.url
@@ -80,4 +90,3 @@ def new_page(browser):
     yield make
     for context in contexts:
         context.close()
-    assert external == [], f"a ui test requested a non-loopback URL: {external}"
