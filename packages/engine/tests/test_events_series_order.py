@@ -236,3 +236,20 @@ def test_a_card_keeps_its_colour_when_another_comes_back_empty(order, rows, want
         ]
     )
     assert _node(script) == want
+
+
+@needs_node
+def test_a_row_belongs_to_the_card_with_the_longest_matching_label():
+    """An Active card's label starts with a plain card's label on the same event."""
+    source = TEMPLATE.read_text(encoding="utf-8")
+    active = "page_view · Daily active users (1 day)"
+    script = "\n".join(
+        [
+            f"let seriesOrder = {json.dumps([active, 'page_view'])};",
+            _js_function(source, "seriesRank"),
+            "console.log(JSON.stringify(["
+            f"seriesRank({json.dumps(active + ' · US')}), seriesRank('page_view · US'),"
+            f" seriesRank({json.dumps(active)}), seriesRank('page_view')]));",
+        ]
+    )
+    assert _node(script) == [0, 1, 0, 1]
