@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/gordonkjlee/factcat/compare/v0.9.0...v0.10.0) (2026-12-06)
+
+
+### Features
+
+* **app:** show rows per charted event per period under the Events chart ([#142](https://github.com/gordonkjlee/factcat/issues/142)) ([08b20f1](https://github.com/gordonkjlee/factcat/commit/08b20f1345903163f1959bc4afc229d7da1c1d24))
+
+
+### Bug Fixes
+
+* **app:** keep a period with no rows on the Events chart ([#140](https://github.com/gordonkjlee/factcat/issues/140)) ([1c5f979](https://github.com/gordonkjlee/factcat/commit/1c5f979ef9d29e9cc5c7116d0b66d212aec920be))
+* **app:** keep overlay series in card order and reload saved cards as saved ([#139](https://github.com/gordonkjlee/factcat/issues/139)) ([c74376c](https://github.com/gordonkjlee/factcat/commit/c74376ccdffe6cc97a3065f10e17196f726aef2d))
+
 ## [0.9.0](https://github.com/gordonkjlee/factcat/compare/v0.8.0...v0.9.0) (2026-11-30)
 
 
