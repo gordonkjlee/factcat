@@ -422,7 +422,8 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert 'id="copy-chart" class="icon-btn" disabled' in res.text
     assert 'id="copy-table" class="icon-btn" disabled' in res.text
     assert 'id="copy-sql" class="icon-btn" disabled' in res.text
-    assert res.text.count('class="format-pop disabled"') == 3
+    assert 'id="copy-volume" class="icon-btn" disabled' in res.text
+    assert res.text.count('class="format-pop disabled"') == 4
     assert "setExportEnabled" in res.text
     assert res.headers.get("cache-control") == "no-store"
     assert 'id="chart_type"' in res.text
@@ -491,8 +492,9 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert "applySeps" in res.text
     assert "chartFurniture" in res.text
     assert "const furn = chartFurniture()" in res.text
-    assert 'cssToken("--fc-ochre"' not in res.text
     palette = res.text.split("const SERIES_COLORS = [")[1].split("];")[0]
+    # Series identity is fixed; theme tokens are chrome (grid, bands, flags) only.
+    assert "cssToken" not in palette
     assert palette.count("#") >= 20
     assert palette.strip().startswith('"#C4841D"')
     assert '"#0072B2"' in res.text
@@ -2503,6 +2505,7 @@ def test_blocking_endpoints_use_threadpool():
         main_mod.api_managed,
         main_mod.api_managed_action,
         main_mod.api_run,
+        main_mod.api_volume,
         main_mod.api_funnel_sql,
         main_mod.api_funnel_estimate,
         main_mod.api_funnel_run,

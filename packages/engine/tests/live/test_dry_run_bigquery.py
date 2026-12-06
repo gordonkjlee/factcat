@@ -37,6 +37,7 @@ from factcat_app.query import (
     funnel_sql_from_form,
     qualified_table,
     retention_sql_from_form,
+    volume_sql_from_form,
 )
 
 pytestmark = pytest.mark.live
@@ -280,6 +281,72 @@ def test_events_shapes_dry_run(kind, shape, live, sqlglot_warnings):
     _ready(kind, live)
     form = EVENT_SHAPES[shape](live)
     _dry(live, events_sql_from_form(form), sqlglot_warnings)
+
+
+
+# ---------------------------------------------------------------- event volume
+
+VOLUME_SHAPES: dict[str, Callable[[Any], dict[str, Any]]] = {
+    "base": _base,
+    "week": _week,
+    "hour": _hour,
+    "hour_of_day": _hour_of_day,
+    "named_zone": _named_zone,
+    "epoch_millis": _epoch_millis,
+}
+
+
+def _two_events(live: Any, **extra: Any) -> dict[str, Any]:
+    return live.form(
+        grain="day", range_mode="last", range_n=30, range_unit="day", include_current=True,
+        series=[{"event": PROBE_EVENT}, {"event": PROBE_EVENT + "_2", "measure": "total"}],
+        **extra,
+    )
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("shape", list(VOLUME_SHAPES))
+def test_volume_shapes_dry_run(kind, shape, live, sqlglot_warnings):
+    _ready(kind, live)
+    form = VOLUME_SHAPES[shape](live)
+    _dry(live, volume_sql_from_form(form), sqlglot_warnings)
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_volume_bills_no_more_than_the_chart(kind, live, sqlglot_warnings):
+    """The cost decision rests on this: the panel reads the time and
+    event-name columns over the chart's range, a subset of what the chart
+    reads, so its estimate is never the larger."""
+    _ready(kind, live)
+    if not str(live.mapping.get("event_column") or "").strip():
+        pytest.skip("the mapping has no event-name column")
+    form = _two_events(live)
+    panel = live.adapter.run(volume_sql_from_form(form), dry_run=True).bytes_processed
+    chart = live.adapter.run(events_sql_from_form(form), dry_run=True).bytes_processed
+    assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
+    assert panel is not None and chart is not None
+    assert panel <= chart, (panel, chart)
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_volume_entity_column_is_pruned(kind, live, sqlglot_warnings):
+    """``EventsSpec`` needs an entity that ``COUNT(*)`` never reads. With the
+    event-name column standing in as the entity, the query reads only the
+    time and event-name columns; the real entity must cost the same."""
+    _ready(kind, live)
+    event_column = str(live.mapping.get("event_column") or "").strip()
+    if not event_column:
+        pytest.skip("the mapping has no event-name column")
+    # All history, so a sandbox whose rows are old still estimates above zero.
+    form = {**_two_events(live), "range_mode": "custom", "custom_kind": "absolute",
+            "start_date": "2000-01-01", "end_date": date.today().isoformat()}
+    real = live.adapter.run(volume_sql_from_form(form), dry_run=True).bytes_processed
+    floor = live.adapter.run(
+        volume_sql_from_form({**form, "entity": event_column}), dry_run=True
+    ).bytes_processed
+    if not floor:
+        pytest.skip("the sandbox table estimates 0 bytes; pruning cannot be told apart")
+    assert real == floor, (real, floor)
 
 
 # ---------------------------------------------------------------- funnel

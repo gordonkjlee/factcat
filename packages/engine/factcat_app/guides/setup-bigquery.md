@@ -9,6 +9,11 @@ Events, Funnel and Retention all run on this mapping, with the same estimate,
 scan cap and override. Retention can also read another table you can query
 (picked on that screen, saved with it only), in the dataset's own location.
 
+While the **Event volume** pane under the Events chart is open, each Run starts
+a second query that reads only the timestamp and event-name columns over the
+chart's date range; the estimate chip includes it (its tooltip names the share),
+and it runs under the same scan cap and timeout as the chart.
+
 ## Credentials
 
 `gcloud auth application-default login` unless you set a key file under

@@ -32,6 +32,7 @@ from factcat_app.query import (
     events_sql_from_form,
     funnel_sql_from_form,
     retention_sql_from_form,
+    volume_sql_from_form,
 )
 
 
@@ -680,3 +681,89 @@ def test_managed_table_stats_reach_each_adapter_with_its_login(kind, monkeypatch
     assert seen["table"] == "fc_event_names"
     for key, value in expected.items():
         assert seen[key] == value, key
+
+
+VOLUME_VARIANTS = {
+    "day": {},
+    "week": {"grain": "week"},
+    "hour": {"grain": "hour"},
+    "hour_of_day": {"grain": "hour_of_day"},
+    "day_of_week": {"grain": "day_of_week"},
+    "any_of": {"series": [{"kind": "any_of", "members": [{"event": "paid"}, {"event": "refunded"}]}]},
+    "quote_in_a_name": {"series": [{"event": "it's paid"}]},
+    "no_event_column": {"event_column": "", "event_value": ""},
+    "zoned_datetime": {"event_time_tz": "Europe/Berlin"},
+    "epoch_millis": {"event_time_epoch": "milliseconds"},
+    "active_card": {"series": [{"event": "paid", "measure": "active", "window_days": 7}]},
+}
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("variant", sorted(VOLUME_VARIANTS))
+def test_volume_sql_from_form_compiles(kind, variant, sqlglot_warnings):
+    """The event volume panel's SQL per shipped adapter, with no app
+    placeholder left and an instant converted once, never twice."""
+    sql = volume_sql_from_form(_form(kind, project="p", location="EU", **VOLUME_VARIANTS[variant]))
+    assert not re.search(r"(?i)factcat_\w+\s*\(", sql), sql
+    assert "-- safety cap, not meant to be hit" in sql
+    for bad in ("TIMESTAMP(fc_event_ts,", "TIMESTAMP_MILLIS(fc_event_ts",
+                "CONVERT_TIMEZONE('Europe/Berlin', fc_event_ts"):
+        assert bad not in sql, f"{kind}/{variant}: {bad} converts the instant twice"
+    assert sqlglot_warnings.messages == [], (
+        f"sqlglot warned for {kind}: {sqlglot_warnings.messages}"
+    )
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_volume_runs_on_every_kind(kind, monkeypatch):
+    from datetime import datetime, timezone
+    from unittest.mock import MagicMock
+
+    from factcat.warehouses import QueryResult
+
+    today = datetime.now(timezone.utc).date().isoformat()
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(rows=[{"bucket": today, "fc_event": "paid", "value": 4}])
+    seen = {}
+
+    def fake_connect(k, **kw):
+        seen["kind"] = k
+        return warehouse
+
+    monkeypatch.setattr("factcat_app.main.connect", fake_connect)
+    body = TestClient(main_app).post(
+        "/api/volume", json=_form(kind, project="p", location="EU", series=[{"event": "paid"}])
+    ).json()
+    assert body["ok"] is True, body
+    assert seen["kind"] == kind
+    assert [r["rows"] for r in body["rows"] if r["bucket"] == today] == [4]
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_volume_estimate_rides_the_dry_run_capability(kind, monkeypatch, tmp_path):
+    """An open pane prices its job only where a dry run exists; elsewhere the
+    estimate still says it is unsupported and opens no connection."""
+    monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / f"{kind}.json"))
+    if CAP_DRY_RUN in capabilities(kind):
+        from unittest.mock import MagicMock
+
+        from factcat.warehouses import QueryResult
+
+        warehouse = MagicMock()
+        warehouse.run.return_value = QueryResult(rows=[], bytes_processed=100)
+        monkeypatch.setattr("factcat_app.main.connect", lambda k, **kw: warehouse)
+        body = TestClient(main_app).post(
+            "/api/estimate",
+            json=_form(kind, project="p", location="EU", series=[{"event": "paid"}], volume_open=True),
+        ).json()
+        assert body["volume_bytes"] == 100 and body["bytes"] == 200, body
+        return
+
+    def _boom(*a, **kw):
+        raise AssertionError(f"{kind} must not connect to estimate")
+
+    monkeypatch.setattr("factcat_app.main.connect", _boom)
+    res = TestClient(main_app).post(
+        "/api/estimate", json=_form(kind, project="p", location="EU", volume_open=True)
+    )
+    assert res.json()["supported"] is False

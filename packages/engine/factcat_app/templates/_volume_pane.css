@@ -1,0 +1,17 @@
+    /* Event volume: rows per charted event per period, under the chart. */
+    .volume-summary { font-size: 0.8rem; color: var(--fc-slate); }
+    .volume-summary.unusual { color: var(--fc-ochre-deep); }
+    .volume-caption { font-size: 0.75rem; color: var(--fc-slate); margin: 0 0 0.35rem; }
+    .volume-caption[hidden] { display: none !important; }
+    .volume-canvas { position: relative; }
+    .volume-canvas[hidden] { display: none !important; }
+    .volume-canvas canvas { width: 100% !important; height: 100% !important; }
+    .volume-loading { display: flex; align-items: center; gap: 0.45rem; margin: 0; font-size: 0.85rem; color: var(--fc-slate); }
+    .volume-loading .loading { margin-left: 0; }
+    .volume-loading[hidden] { display: none !important; }
+    .volume-status .callout { margin: 0; }
+    .volume-note { font-size: 0.75rem; color: var(--fc-ochre-deep); margin: 0.35rem 0 0; }
+    .volume-note strong { font-weight: 650; }
+    .volume-note[hidden] { display: none !important; }
+    #volume-more { margin: 0.2rem 0 0; }
+    #volume-more[hidden] { display: none !important; }
