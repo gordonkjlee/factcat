@@ -287,6 +287,12 @@ def test_job_denial_falls_back_to_the_message_without_a_typed_cause():
     assert is_job_denial(_wrapped(RuntimeError("boom"), DENIED))
     assert not is_job_denial(_wrapped(RuntimeError("boom"), TABLE_READ_403))
 
+    class Other(Exception):
+        def code(self):  # a status method, as some drivers have, is not an HTTP status
+            return "PERMISSION_DENIED"
+
+    assert is_job_denial(_wrapped(Other("boom"), DENIED))
+
 
 def test_dry_run_fallback_reads_a_real_shaped_denial_through_the_adapter(google_stack, monkeypatch):
     """The unmocked wrap path: the client raises, the adapter wraps, Setup says denied."""

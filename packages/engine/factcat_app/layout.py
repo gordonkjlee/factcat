@@ -762,6 +762,8 @@ def is_job_denial(exc: BaseException) -> bool:
     client's own error is not attached."""
     cause = exc.__cause__
     code = getattr(cause, "code", None)
+    if not isinstance(code, int):
+        code = None  # other drivers' errors use the name for something else
     errors = [e for e in (getattr(cause, "errors", None) or []) if isinstance(e, dict)]
     if code is None and not errors:
         return JOBS_CREATE in str(exc).lower()
