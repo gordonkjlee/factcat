@@ -1086,7 +1086,7 @@
         <p id="incomplete-note" class="incomplete-note" hidden></p>
       </div>
     </section>
-    <div id="row-divider" class="row-divider" role="separator" aria-orientation="horizontal" aria-label="Resize the chart"{% if not config.pane_chart_open or not config.pane_table_open %} hidden{% endif %}></div>
+    <div id="row-divider" class="row-divider" role="separator" aria-orientation="horizontal" aria-label="Resize the chart"{% if not config.pane_chart_open or not (config.pane_volume_open or config.pane_table_open) %} hidden{% endif %}></div>
 {% include "_volume_pane.html" %}
     <section class="pane pane-table{% if not config.pane_table_open %} closed{% endif %}">
       <div class="pane-head">
@@ -5186,9 +5186,10 @@ bindDivider(document.getElementById("row-divider"), {
 function paneFor(name) {
   return document.querySelector(".pane-" + name);
 }
+// The handle resizes the chart against the next open pane below it.
 function syncRowDivider() {
-  document.getElementById("row-divider").hidden =
-    paneFor("chart").classList.contains("closed") || paneFor("table").classList.contains("closed");
+  const open = (name) => !paneFor(name).classList.contains("closed");
+  document.getElementById("row-divider").hidden = !open("chart") || !(open("volume") || open("table"));
 }
 function setPaneOpen(name, open, persist) {
   const pane = paneFor(name);

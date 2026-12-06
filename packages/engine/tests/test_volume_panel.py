@@ -17,7 +17,11 @@ Mutations that turn this file red:
   ``test_weekends_do_not_flag_at_day_grain``;
 - give the panel the Active users lookback:
   ``test_active_users_lookback_is_not_counted``;
-- ``<`` for ``<=`` in the low test: ``test_exactly_half_flags_and_just_over_does_not``.
+- ``<`` for ``<=`` in the low test: ``test_exactly_half_flags_and_just_over_does_not``;
+- flag empty periods of a sparse event too:
+  ``test_a_mostly_empty_event_flags_its_swings_but_not_its_gaps``;
+- compare at Hour grain against the plain median (no same-hour baseline):
+  ``test_a_daily_curve_does_not_flag_at_hour_grain_but_a_dead_hour_does``.
 """
 
 from __future__ import annotations
@@ -257,6 +261,40 @@ def test_exactly_half_flags_and_just_over_does_not():
     assert _synthetic([100, 100, 100, 100, 0])[-1]["flag"] == "empty"
 
 
+def test_a_mostly_empty_event_flags_its_swings_but_not_its_gaps():
+    # Rows in 4 of 9 periods: sparse. Its 30 is three times its usual 10.
+    rows = _synthetic([0, 10, 0, 10, 0, 0, 10, 0, 30])
+    assert [r["flag"] for r in rows] == [None] * 8 + ["high"]
+    # Rows in exactly half: not sparse, so its empty periods flag.
+    rows = _synthetic([0, 10, 0, 10, 0, 10, 0, 10])
+    assert [r["flag"] for r in rows] == ["empty", None] * 4
+
+
+# Rows per hour of a normal day, written by hand: quiet nights, busy afternoons.
+HOURLY = (4, 3, 3, 2, 2, 3, 6, 12, 24, 36, 44, 50, 52, 54, 52, 50, 46, 40, 32, 24, 16, 10, 7, 5)
+HOUR_DAYS = [date(2026, 1, 5) + timedelta(days=i) for i in range(4)]
+DEAD = (HOUR_DAYS[2], 14)
+
+
+def test_a_daily_curve_does_not_flag_at_hour_grain_but_a_dead_hour_does():
+    form = {"grain": "hour", "range_mode": "custom", "custom_kind": "absolute",
+            "start_date": HOUR_DAYS[0].isoformat(), "end_date": HOUR_DAYS[-1].isoformat(),
+            "event_column": "event_name", "series": [{"event": "e"}]}
+    raw = [
+        {"bucket": f"{d.isoformat()} {h:02d}:00:00", "fc_event": "e",
+         "value": 0 if (d, h) == DEAD else n}
+        for d in HOUR_DAYS for h, n in enumerate(HOURLY)
+    ]
+    rows = volume_rows(raw, form, ["e"], datetime(2026, 2, 1, tzinfo=timezone.utc))
+    assert len(rows) == 96 and sum(r["rows"] for r in rows) == 4 * sum(HOURLY) - HOURLY[14]
+    flagged = [(r["bucket"], r["flag"]) for r in rows if r["flag"]]
+    assert flagged == [(f"{DEAD[0].isoformat()} 14:00:00", "empty")]
+    dead = next(r for r in rows if r["flag"])
+    assert dead["same_hour"] is True and dead["typical"] == HOURLY[14]
+    note = volume_note(rows, "hour", date(2026, 2, 1))
+    assert note[2] == {"text": " on Wed 7 Jan at 14:00, no rows; 14:00 is usually ~52"}
+
+
 def test_fewer_than_four_complete_periods_flag_nothing():
     assert not any(r["flag"] for r in _synthetic([100, 100, 0]))
     assert _synthetic([100, 100, 100, 0])[-1]["flag"] == "empty"
@@ -414,6 +452,14 @@ def test_pane_volume_open_persists_and_is_server_rendered(monkeypatch, tmp_path)
     html = client.get("/events").text
     assert 'class="pane pane-volume closed"' in html
     assert '<span id="volume-summary" class="volume-summary">Not counted while closed</span>' in html
+    # The table still sits under the chart, so the resize handle stays.
+    assert 'aria-label="Resize the chart">' in html
+    client.post("/api/save", json={"pane_table_open": False})
+    html = client.get("/events").text
+    assert 'aria-label="Resize the chart" hidden>' in html
+    client.post("/api/save", json={"pane_volume_open": True})
+    html = client.get("/events").text
+    assert 'aria-label="Resize the chart">' in html
 
 
 def test_the_closed_head_says_the_same_thing_server_side_and_in_js():

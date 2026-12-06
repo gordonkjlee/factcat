@@ -2657,6 +2657,15 @@ def _volume_key_text(key: date | datetime) -> str:
     return key.isoformat()
 
 
+def _volume_slot(bucket: str, grain: str) -> int | None:
+    """The seasonal slot a period is compared within: weekday at Day, hour of day at Hour."""
+    if grain == "day":
+        return date.fromisoformat(bucket[:10]).weekday()
+    if grain == "hour":
+        return int(bucket[11:13])
+    return None
+
+
 def _median(values: list[int]) -> float:
     ordered = sorted(values)
     mid = len(ordered) // 2
@@ -2678,8 +2687,10 @@ def volume_rows(
     A period with no rows is 0, the current period is partial and never
     flagged, and a complete period is ``empty``, ``low`` (half or less) or
     ``high`` (one and a half times or more) against that name's typical
-    period: the median of its other complete non-zero periods, at Day grain
-    of the same weekday when two or more of those exist.
+    period: the median of its other complete non-zero periods, of the same
+    weekday at Day grain or the same hour of day at Hour grain when two or
+    more of those exist. An event with rows in fewer than half its complete
+    periods is sparse: its empty periods are not flagged.
     """
     grain = volume_grain(form)
     grid = _period_grid(form, grain, now)
@@ -2713,28 +2724,28 @@ def volume_rows(
             )
     out = annotate_incomplete(out, form, now=now, grain=grain)
     for row in out:
-        row.update(flag=None, typical=None, same_weekday=False)
+        row.update(flag=None, typical=None, same_weekday=False, same_hour=False)
     for name in labels:
         own = [r for r in out if r["event"] == name and not r["incomplete"]]
         if len(own) < VOLUME_MIN_PERIODS:
             continue
+        # A mostly empty event has quiet periods by nature; only its swings flag.
+        sparse = 2 * sum(1 for r in own if r["rows"] > 0) < len(own)
         for row in own:
             others = [r for r in own if r is not row and r["rows"] > 0]
-            if grain == "day":
-                weekday = date.fromisoformat(row["bucket"][:10]).weekday()
-                same = [
-                    r for r in others
-                    if date.fromisoformat(r["bucket"][:10]).weekday() == weekday
-                ]
+            slot = _volume_slot(row["bucket"], grain)
+            if slot is not None:
+                same = [r for r in others if _volume_slot(r["bucket"], grain) == slot]
                 if len(same) >= 2:
                     others = same
-                    row["same_weekday"] = True
+                    row["same_weekday" if grain == "day" else "same_hour"] = True
             if not others:
                 continue
             typical = _median([r["rows"] for r in others])
             row["typical"] = typical
             if row["rows"] == 0:
-                row["flag"] = "empty"
+                if not sparse:
+                    row["flag"] = "empty"
             elif 2 * row["rows"] <= typical:
                 row["flag"] = "low"
             elif 2 * row["rows"] >= 3 * typical:
@@ -2787,6 +2798,8 @@ def volume_note(
         if row.get("same_weekday"):
             d = date.fromisoformat(row["bucket"][:10])
             usual = f"a {_WEEKDAY_NAME[d.weekday()]} is usually"
+        elif row.get("same_hour"):
+            usual = f"{row['bucket'][11:16]} is usually"
         when = _volume_when(row["bucket"], grain, today)
         if row["flag"] == "empty":
             text = f" {when}, no rows; {usual} ~{_approx(typical)}"

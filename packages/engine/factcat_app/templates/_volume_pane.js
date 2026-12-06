@@ -2,8 +2,9 @@
 // chart. `var`, not `let`: the page's stale-note and cost-gate syncs can run
 // before this block during boot.
 var VOLUME_ROWS_SHOWN = 8;
-var VOLUME_ROW_PX = 38;
-var VOLUME_AXIS_PX = 26;
+var VOLUME_ROW_REM = 2.4;
+// The x axis's drawn height, measured after the first draw; the guess is only for it.
+var volumeAxisDrawnPx = 28;
 // The chart and the panel share this y-axis width, so their plot areas share
 // a left edge and each bar sits under its point.
 var CHART_Y_AXIS_PX = 56;
@@ -85,6 +86,9 @@ function volumeUsual(row) {
   if (row.same_weekday) {
     const p = volumeDate(row.bucket);
     if (p) who = "a " + VOLUME_WEEKDAYS[p.d.getUTCDay()] + " is usually";
+  } else if (row.same_hour) {
+    const p = volumeDate(row.bucket);
+    if (p && p.hm) who = p.hm + " is usually";
   }
   return who + " ~" + volumeNumber(row.typical);
 }
@@ -253,7 +257,9 @@ function drawVolume() {
   const labels = aligned ? chart.data.labels.slice() : own;
   const hatch = volumeHatch(ochre);
   const wrap = document.getElementById("volume-canvas");
-  wrap.style.height = (names.length * VOLUME_ROW_PX + VOLUME_AXIS_PX) + "px";
+  const rowPx = VOLUME_ROW_REM * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+  const fit = () => { wrap.style.height = (names.length * rowPx + volumeAxisDrawnPx) + "px"; };
+  fit();
   const scales = {
     x: {
       type: "category",
@@ -371,6 +377,12 @@ function drawVolume() {
       },
     }],
   });
+  const drawn = volumeChart.scales.x.height;
+  if (Math.abs(drawn - volumeAxisDrawnPx) > 0.1) {
+    volumeAxisDrawnPx = drawn;
+    fit();
+    volumeChart.resize();
+  }
 }
 function volumeFailCopy(data) {
   let reason;

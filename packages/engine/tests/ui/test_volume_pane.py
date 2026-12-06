@@ -193,3 +193,37 @@ def test_rows_stack_in_card_order_top_down(new_page, base_url):
     assert [n for n, _top in sorted(tops, key=lambda t: t[1])] == names
     assert ev.page.inner_text("#volume-summary") == ""
     assert ev.page.is_hidden("#volume-note")
+
+
+def test_a_row_is_two_point_four_rem(new_page, base_url):
+    names = ["signup_completed", "invoice_paid", "invoice_retried"]
+    rows = [
+        {"bucket": d, "event": n, "rows": 10, "incomplete": False, "flag": None,
+         "typical": None, "same_weekday": False}
+        for d in DAYS for n in names
+    ]
+    ev = _open(new_page, base_url, volume=_volume_answer(
+        names=[{"event": n, "card": i} for i, n in enumerate(names)], rows=rows, note=None, unusual=0))
+    ev.run_query()
+    got = ev.page.evaluate("""() => {
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const heights = volumeChart.data.datasets.map((d) => volumeChart.scales[d.yAxisID].height);
+      return {rem, heights};
+    }""")
+    for h in got["heights"]:
+        assert abs(h - 2.4 * got["rem"]) <= 0.5, got
+
+
+@pytest.mark.parametrize(("chart", "volume", "table", "shown"), [
+    (True, True, True, True),
+    (True, True, False, True),
+    (True, False, True, True),
+    (True, False, False, False),
+    (False, True, True, False),
+])
+def test_the_resize_handle_follows_the_chart_and_the_next_open_pane(new_page, base_url, chart, volume, table, shown):
+    ev = _open(new_page, base_url)
+    for name, want in (("chart", chart), ("volume", volume), ("table", table)):
+        if ev.page.evaluate(f"() => paneFor('{name}').classList.contains('closed')") == want:
+            ev.page.click(f".pane-toggle[data-pane='{name}']")
+    assert ev.page.evaluate("() => !document.getElementById('row-divider').hidden") is shown
