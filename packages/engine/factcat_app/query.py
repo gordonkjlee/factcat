@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import re
 from typing import Any, Callable
 
@@ -2759,8 +2760,9 @@ def volume_unusual(rows: list[dict[str, Any]]) -> int:
 
 
 def _approx(value: float) -> str:
+    # Half up, as the page's Math.round, so the sentence and the tooltip agree.
     if value >= 10 or float(value).is_integer():
-        return f"{round(value):,}"
+        return f"{math.floor(value + 0.5):,}"
     return f"{value:.1f}"
 
 

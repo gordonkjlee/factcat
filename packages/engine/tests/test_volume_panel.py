@@ -20,6 +20,7 @@ Mutations that turn this file red:
 - ``<`` for ``<=`` in the low test: ``test_exactly_half_flags_and_just_over_does_not``;
 - flag empty periods of a sparse event too:
   ``test_a_mostly_empty_event_flags_its_swings_but_not_its_gaps``;
+- Python's ``round`` (half to even) in ``_approx``: ``test_a_half_rounds_up_as_the_page_does``;
 - compare at Hour grain against the plain median (no same-hour baseline):
   ``test_a_daily_curve_does_not_flag_at_hour_grain_but_a_dead_hour_does``.
 """
@@ -320,6 +321,13 @@ def test_the_sentence_names_the_event_the_period_and_the_numbers():
         {"text": " on Tue 24 Nov, 38 rows; a Tuesday is usually ~4,100 (−99 %)"},
         {"text": "."},
     ]
+
+
+def test_a_half_rounds_up_as_the_page_does():
+    rows = [{"bucket": "2026-11-24", "event": "e", "rows": 100, "incomplete": False,
+             "flag": "low", "typical": 292.5, "same_weekday": False}]
+    note = volume_note(rows, "day", date(2026, 12, 5))
+    assert note[2] == {"text": " on Tue 24 Nov, 100 rows; usually ~293 (−66 %)"}
 
 
 def test_the_sentence_lists_three_then_counts_the_rest():

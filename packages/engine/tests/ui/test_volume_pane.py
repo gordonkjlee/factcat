@@ -227,3 +227,58 @@ def test_the_resize_handle_follows_the_chart_and_the_next_open_pane(new_page, ba
         if ev.page.evaluate(f"() => paneFor('{name}').classList.contains('closed')") == want:
             ev.page.click(f".pane-toggle[data-pane='{name}']")
     assert ev.page.evaluate("() => !document.getElementById('row-divider').hidden") is shown
+
+
+def test_the_tooltip_and_the_sentence_round_a_half_alike(new_page, base_url):
+    from datetime import date as _date
+
+    from factcat_app.query import volume_note
+
+    row = {"bucket": DAYS[2], "event": "e", "rows": 100, "incomplete": False,
+           "flag": "low", "typical": 292.5, "same_weekday": False}
+    ev = _open(new_page, base_url)
+    tip = ev.page.evaluate(f"() => volumeUsual({json.dumps(row)})")
+    sentence = volume_note([row], "day", _date.today())[2]["text"]
+    assert tip == "usually ~293" and "usually ~293 " in sentence
+
+
+def _rgb(hexcolor):
+    return [int(hexcolor[i:i + 2], 16) for i in (1, 3, 5)]
+
+
+def _nearer(rgb, one, other):
+    """True when the pixel is nearer ``one`` than ``other`` (edges antialias)."""
+    dist = lambda c: sum((a - b) ** 2 for a, b in zip(rgb, _rgb(c)))  # noqa: E731
+    return dist(one) < dist(other)
+
+
+def test_only_a_flagged_empty_period_has_an_ochre_stub(new_page, base_url):
+    """A sparse event's quiet days are normal: slate stubs, one ochre spike.
+    A busy event's flagged empty day keeps its ochre stub."""
+    sparse = [0, 10, 0, 0, 10, 0, 30, 0]
+    busy = [50, 52, 0, 49, 55, 50, 51, 14]
+    rows = []
+    for i, d in enumerate(DAYS):
+        rows.append({"bucket": d, "event": "refund_issued", "rows": sparse[i], "incomplete": i == 7,
+                     "flag": "high" if i == 6 else None, "typical": 10.0, "same_weekday": False})
+        rows.append({"bucket": d, "event": "signup_completed", "rows": busy[i], "incomplete": i == 7,
+                     "flag": "empty" if i == 2 else None, "typical": 50.5, "same_weekday": False})
+    names = [{"event": "refund_issued", "card": 0}, {"event": "signup_completed", "card": 0}]
+    ev = _open(new_page, base_url, volume=_volume_answer(names=names, rows=rows, note=None, unusual=2))
+    ev.run_query()
+    got = ev.page.evaluate("""() => {
+      const c = volumeChart, g = c.canvas.getContext("2d"), r = window.devicePixelRatio || 1;
+      return c.data.datasets.map((d, i) => {
+        const s = c.scales[d.yAxisID];
+        return c.getDatasetMeta(i).data.map((b, j) => d.data[j] === 0
+          ? Array.from(g.getImageData(Math.round(b.x * r), Math.round((s.bottom - 1) * r), 1, 1).data).slice(0, 3)
+          : null);
+      });
+    }""")
+    ochre = ev.page.evaluate("() => cssToken('--fc-ochre', '#C4841D')")
+    slate = ev.page.evaluate("() => cssToken('--fc-slate', '#5C6B73')")
+    refund, signup = got
+    # The partial last day draws no stub.
+    quiet = [px for px in refund[:7] if px is not None]
+    assert len(quiet) == 4 and all(_nearer(px, slate, ochre) for px in quiet), quiet
+    assert _nearer(signup[2], ochre, slate), signup[2]

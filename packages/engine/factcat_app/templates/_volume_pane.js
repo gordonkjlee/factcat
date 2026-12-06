@@ -347,12 +347,13 @@ function drawVolume() {
         meta.forEach((m, i) => {
           const s = c.scales[m.axis];
           const bars = c.getDatasetMeta(i).data;
-          // Nothing is still something: a 0 period gets a stub on the baseline.
+          // Nothing is still something: a 0 period gets a stub on the baseline,
+          // ochre only when it is flagged, as a bar is.
           if (m.max > 0) {
-            g.fillStyle = ochre;
             m.cells.forEach((r, j) => {
               if (!r || r.rows !== 0 || r.incomplete || !bars[j]) return;
               const w = bars[j].width || 4;
+              g.fillStyle = r.flag ? ochre : bar;
               g.fillRect(bars[j].x - w / 2, s.bottom - 2, w, 2);
             });
           }
