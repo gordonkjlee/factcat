@@ -4929,6 +4929,11 @@ document.getElementById("copy-chart").addEventListener("click", async () => {
     setError("Could not copy image. Use the download menu instead.");
   }
 });
+// A cycle has no most recent rows: its cut is arbitrary, so the note does not say which.
+function limitNoteScope() {
+  return isCyclicGrain(resultGrain()) ? "" : " (most recent)";
+}
+
 function showLimitNote(truncated, limit) {
   const el = document.getElementById("limit-note");
   el.innerHTML = "";
@@ -4939,7 +4944,7 @@ function showLimitNote(truncated, limit) {
   el.hidden = false;
   el.appendChild(document.createTextNode(
     "Results truncated at " + Number(limit).toLocaleString() +
-    " rows (most recent). The grain may be too fine, the range too long, or a group has too many values. "
+    " rows" + limitNoteScope() + ". The grain may be too fine, the range too long, or a group has too many values. "
   ));
   const next = limit * 2;
   if (Number.isFinite(next) && next > limit) {

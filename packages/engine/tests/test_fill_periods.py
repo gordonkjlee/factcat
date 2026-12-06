@@ -321,6 +321,14 @@ def test_truncated_weekdays_come_back_in_week_order(week_start, want):
     assert [r["value"] for r in got] == [int(b) + 1 for b in want]
 
 
+def test_truncated_weekdays_are_placed_by_slot_not_by_their_text():
+    # A warehouse may spell a slot "6.0": it is still Sunday, first in a Sunday week.
+    form = {"grain": "day_of_week", "week_start": "sunday"}
+    rows = [{"bucket": b, "value": 1} for b in ("3", "6.0", "0")]
+    got = fill_periods(rows, form, truncated=True)
+    assert [r["bucket"] for r in got] == ["6.0", "0", "3"]
+
+
 def test_truncated_hours_of_day_come_back_in_clock_order():
     # As text "10" sorts before "2" and "9": the order is the slot's, not the string's.
     rows = [{"bucket": b, "value": int(b)} for b in ("23", "10", "9", "0", "2")]

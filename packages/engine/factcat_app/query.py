@@ -972,7 +972,8 @@ def fill_periods(
     A missing period is 0 for a count and None (a gap) for a property
     measure. Lines come only from the rows: no group or series is invented.
     Under the row fuse the earliest periods were cut, so nothing at or
-    before the earliest returned period is filled.
+    before the earliest returned period is filled; on a cyclic grain the cut
+    is arbitrary, so the rows are put in cycle order and nothing is filled.
     """
     if not rows:
         return rows
@@ -2530,7 +2531,10 @@ def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
 
 
 def _row_fused(sql: str, form: dict[str, Any], grain: str) -> str:
-    """``sql`` under the result-row crash fuse, keeping the most recent rows."""
+    """``sql`` under the result-row crash fuse, keeping the most recent rows.
+
+    A cyclic grain has no most recent: which of its rows are kept is arbitrary.
+    """
     n = query_row_limit(form)
     inner = _indent_sql(sql.rstrip(), 4)
     order = (

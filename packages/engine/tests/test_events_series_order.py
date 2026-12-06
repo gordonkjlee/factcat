@@ -184,6 +184,61 @@ def test_a_cyclic_axis_keeps_the_runs_period_order(order, arrived):
 
 
 @needs_node
+@pytest.mark.parametrize(
+    ("grain", "order", "arrived"),
+    [
+        # A time grain, overlay: the second card has a period the first lacks.
+        ("day", ["Daily", "Weekly"], [("Weekly", "b1"), ("Daily", "b2"), ("Weekly", "b2"), ("Weekly", "b3"), ("Daily", "b3")]),
+        # A time grain, one card with groups, a group missing a period.
+        ("week", [], [("US", "b1"), ("DE", "b1"), ("US", "b2"), ("DE", "b3"), ("US", "b3")]),
+        # A whole cycle, every line filled in cycle order, as an uncut run returns it.
+        ("day_of_week", ["Daily", "Weekly"], [(s, b) for b in ("6", "0", "1") for s in ("Weekly", "Daily")]),
+    ],
+)
+def test_an_uncut_chart_keeps_the_axis_it_had(grain, order, arrived):
+    """The axis is each period's first appearance in the ordered rows, as before."""
+    source = TEMPLATE.read_text(encoding="utf-8")
+    script = "\n".join(
+        [
+            f"let seriesOrder = {json.dumps(order)};",
+            f"function resultGrain() {{ return {json.dumps(grain)}; }}",
+            _js_function(source, "isCyclicGrain"),
+            _js_function(source, "seriesRank"),
+            _js_function(source, "orderRowsByCard"),
+            _js_function(source, "chartLabels"),
+            f"const raw = {json.dumps(arrived)};",
+            "const rows = orderRowsByCard(raw.map(([s, b]) =>"
+            " ({ series: s, bucket: 'd' + b, bucketRaw: b, rank: seriesRank(s) })));",
+            "const first = [];",
+            "for (const r of rows) if (!first.includes(r.bucket)) first.push(r.bucket);",
+            "console.log(JSON.stringify({ labels: chartLabels(rows), first }));",
+        ]
+    )
+    got = _node(script)
+    assert got["labels"] == got["first"]
+    assert got["labels"] == ["d" + b for b in dict.fromkeys(b for _s, b in arrived)]
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("grain", "want"),
+    [("day", " (most recent)"), ("hour", " (most recent)"), ("day_of_week", ""), ("hour_of_day", "")],
+)
+def test_the_limit_note_claims_most_recent_only_where_the_cut_is(grain, want):
+    source = TEMPLATE.read_text(encoding="utf-8")
+    script = "\n".join(
+        [
+            f"function resultGrain() {{ return {json.dumps(grain)}; }}",
+            _js_function(source, "isCyclicGrain"),
+            _js_function(source, "limitNoteScope"),
+            "console.log(JSON.stringify(limitNoteScope()));",
+        ]
+    )
+    assert _node(script) == want
+    assert "limitNoteScope()" in _js_function(source, "showLimitNote")
+
+
+@needs_node
 def test_card_one_leads_the_legend_when_its_first_row_comes_late():
     source = TEMPLATE.read_text(encoding="utf-8")
     script = "\n".join(
