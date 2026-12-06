@@ -1,0 +1,285 @@
+"""Overlay series keep card order, and saved cards come back as they were saved.
+
+Mutations that must fail here: drop ``series_order`` from the run body; sort
+``seriesNames`` by first arrival instead of rank; colour lines by position
+instead of card; drop ``series`` from the page's ``saved`` seed (cards then
+reload as one any-of group).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from factcat.warehouses import QueryResult
+from factcat_app.main import APP_DIR, app
+
+TEMPLATE = Path(APP_DIR) / "templates" / "index.html"
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="node runs the page's own functions")
+
+MAPPING = {
+    "project": "p",
+    "location": "EU",
+    "table": "analytics.events",
+    "dataset": "analytics",
+    "table_name": "events",
+    "entity": "account_id",
+    "event_time": "occurred_at",
+    "event_column": "event_name",
+    "grain": "day",
+    "lookback_days": 30,
+}
+CARDS = [
+    {"event": "page_view", "filters": [], "measure": "active", "window_days": 1},
+    {"event": "page_view", "filters": [], "measure": "active", "window_days": 7},
+    {"event": "page_view", "filters": [], "measure": "active", "window_days": 30},
+    {
+        "kind": "any_of",
+        "members": [
+            {"event": "signup", "filters": []},
+            {"event": "checkout", "filters": []},
+        ],
+        "measure": "total",
+    },
+    {"event": "checkout", "filters": [], "measure": "uniques"},
+]
+LABELS = [
+    "page_view · Daily active users (1 day)",
+    "page_view · Weekly active users (7 days)",
+    "page_view · Monthly active users (30 days)",
+    "signup or checkout",
+    "checkout",
+]
+
+
+def _js_function(source: str, name: str) -> str:
+    """A top-level function of the page, verbatim: from its line to the closing brace."""
+    match = re.search(rf"^function {name}\(.*?^}}$", source, re.S | re.M)
+    assert match, f"{name} not found in the page"
+    return match.group(0)
+
+
+def _node(script: str):
+    out = subprocess.run(
+        [NODE, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True
+    )
+    return json.loads(out.stdout)
+
+
+def test_run_returns_series_order_in_card_order(monkeypatch, tmp_path):
+    monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
+    warehouse = MagicMock()
+    # The warehouse's order is not the cards': last card first.
+    warehouse.run.return_value = QueryResult(
+        rows=[
+            {"bucket": "2026-01-05", "series": label, "fc_roll": 0, "value": 1}
+            for label in reversed(LABELS)
+        ]
+    )
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: warehouse)
+    res = TestClient(app).post("/api/run", json={**MAPPING, "series": CARDS})
+    body = res.json()
+    assert body["ok"] is True, body
+    assert body["series_order"] == LABELS
+    # Each name is the literal its arm emits as `series`, arm by arm.
+    sql = warehouse.run.call_args.args[0]
+    at = [sql.index(f"'{label}' AS series") for label in LABELS]
+    assert at == sorted(at)
+
+
+def test_single_series_run_has_no_order(monkeypatch, tmp_path):
+    monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(rows=[{"bucket": "2026-01-05", "value": 1}])
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: warehouse)
+    body = TestClient(app).post("/api/run", json={**MAPPING, "series": CARDS[:1]}).json()
+    assert body["series_order"] == []
+
+
+def test_page_orders_rows_by_the_runs_series_order():
+    source = TEMPLATE.read_text(encoding="utf-8")
+    assert "seriesOrder = Array.isArray(data.series_order)" in source
+    assert "tableRows = orderRowsByCard(" in source
+    assert "const names = seriesNames();" in _js_function(source, "drawChart")
+
+
+@needs_node
+@pytest.mark.parametrize("grain", ["day", "day_of_week"])
+def test_legend_and_table_follow_card_order(grain):
+    """Cards Daily, Weekly, Monthly whose rows arrive Monthly, Daily, Weekly
+    draw and tabulate as Daily, Weekly, Monthly; a card's groups keep their order."""
+    source = TEMPLATE.read_text(encoding="utf-8")
+    order = ["Daily", "Weekly", "Monthly", "Daily · x"]
+    arrived = [
+        ("Monthly", "b1"), ("Daily · US", "b1"), ("Daily · DE", "b1"), ("Weekly", "b1"),
+        ("Daily · x · US", "b1"),
+        ("Monthly", "b2"), ("Weekly", "b2"), ("Daily · US", "b2"), ("Daily · DE", "b2"),
+        ("Daily · x · US", "b2"),
+    ]
+    if grain == "day_of_week":
+        # Cyclic rows arrive line by line (fill_cyclic_buckets).
+        first = [s for s, _ in arrived]
+        arrived.sort(key=lambda r: first.index(r[0]))
+    script = "\n".join(
+        [
+            "let tableRows = [];",
+            f"let seriesOrder = {json.dumps(order)};",
+            f"function resultGrain() {{ return {json.dumps(grain)}; }}",
+            _js_function(source, "isCyclicGrain"),
+            _js_function(source, "seriesRank"),
+            _js_function(source, "orderRowsByCard"),
+            _js_function(source, "seriesNames"),
+            f"const raw = {json.dumps(arrived)};",
+            "tableRows = orderRowsByCard(raw.map(([s, b]) => ({ series: s, bucketRaw: b, rank: seriesRank(s) })));",
+            "console.log(JSON.stringify({ names: seriesNames(), table: tableRows.map((r) => [r.series, r.bucketRaw]) }));",
+        ]
+    )
+    got = _node(script)
+    assert got["names"] == ["Daily · US", "Daily · DE", "Weekly", "Monthly", "Daily · x · US"]
+    lines = ["Daily · US", "Daily · DE", "Weekly", "Monthly", "Daily · x · US"]
+    if grain == "day_of_week":
+        want = [[s, b] for s in lines for b in ("b1", "b2")]
+    else:
+        want = [[s, b] for b in ("b1", "b2") for s in lines]
+    assert got["table"] == want
+
+
+@needs_node
+def test_card_one_leads_the_legend_when_its_first_row_comes_late():
+    source = TEMPLATE.read_text(encoding="utf-8")
+    script = "\n".join(
+        [
+            "let tableRows = [];",
+            'let seriesOrder = ["Daily", "Weekly"];',
+            'function resultGrain() { return "day"; }',
+            _js_function(source, "isCyclicGrain"),
+            _js_function(source, "seriesRank"),
+            _js_function(source, "orderRowsByCard"),
+            _js_function(source, "seriesNames"),
+            'const raw = [["Weekly", "b1"], ["Weekly", "b2"], ["Daily", "b2"]];',
+            "tableRows = orderRowsByCard(raw.map(([s, b]) => ({ series: s, bucketRaw: b, rank: seriesRank(s) })));",
+            "console.log(JSON.stringify(seriesNames()));",
+        ]
+    )
+    assert _node(script) == ["Daily", "Weekly"]
+
+
+@needs_node
+def test_saved_cards_reload_as_saved(monkeypatch, tmp_path):
+    """Three separate cards on one event come back as three cards, and an
+    any-of group comes back as one group: save, render the page, seed it."""
+    monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
+    client = TestClient(app)
+    assert client.post("/api/save", json={**MAPPING, "series": CARDS}).json()["ok"] is True
+    html = client.get("/events").text
+    seed = re.search(r"^const saved = \{.*?^\};$", html, re.S | re.M)
+    assert seed, "the page's saved seed is missing"
+    source = TEMPLATE.read_text(encoding="utf-8")
+    script = "\n".join(
+        [
+            seed.group(0),
+            _js_function(source, "savedEventNames"),
+            _js_function(source, "formMeasureValue"),
+            _js_function(source, "savedMeasureFields"),
+            _js_function(source, "withMeasure"),
+            # Stand-ins for the DOM builders: record what each card would hold.
+            "const built = [];",
+            "function addEventCard(u) { built.push({ event: u.event, measure: u.measure }); }",
+            "function addAnyOf(members, u) {"
+            " built.push({ kind: 'any_of', members: members.map((m) => m.event), measure: u.measure }); }",
+            _js_function(source, "seedSeries"),
+            "seedSeries();",
+            "console.log(JSON.stringify(built));",
+        ]
+    )
+    assert _node(script) == [
+        {"event": "page_view", "measure": "active_1"},
+        {"event": "page_view", "measure": "active_7"},
+        {"event": "page_view", "measure": "active_30"},
+        {"kind": "any_of", "members": ["signup", "checkout"], "measure": "total"},
+        {"event": "checkout", "measure": "uniques"},
+    ]
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("order", "rows", "want"),
+    [
+        # Card two came back empty: card three keeps the third colour.
+        (["A", "B", "C"], ["A", "C"], [0, 2]),
+        # Under a breakdown a card has several lines, coloured in turn.
+        (["A", "B"], ["A · US", "A · DE", "B · US"], [0, 1, 2]),
+        # One series: its groups are coloured in turn.
+        ([], ["US", "DE"], [0, 1]),
+    ],
+)
+def test_a_card_keeps_its_colour_when_another_comes_back_empty(order, rows, want):
+    source = TEMPLATE.read_text(encoding="utf-8")
+    assert "SERIES_COLORS[slots[i] % SERIES_COLORS.length]" in _js_function(source, "drawChart")
+    script = "\n".join(
+        [
+            "let tableRows = [];",
+            f"let seriesOrder = {json.dumps(order)};",
+            _js_function(source, "seriesRank"),
+            _js_function(source, "seriesNames"),
+            _js_function(source, "seriesColorSlots"),
+            f"tableRows = {json.dumps(rows)}.map((s) => ({{ series: s, rank: seriesRank(s) }}));",
+            "console.log(JSON.stringify(seriesColorSlots(seriesNames())));",
+        ]
+    )
+    assert _node(script) == want
+
+
+@needs_node
+def test_a_row_belongs_to_the_card_with_the_longest_matching_label():
+    """An Active card's label starts with a plain card's label on the same event."""
+    source = TEMPLATE.read_text(encoding="utf-8")
+    active = "page_view · Daily active users (1 day)"
+    script = "\n".join(
+        [
+            f"let seriesOrder = {json.dumps([active, 'page_view'])};",
+            _js_function(source, "seriesRank"),
+            "console.log(JSON.stringify(["
+            f"seriesRank({json.dumps(active + ' · US')}), seriesRank('page_view · US'),"
+            f" seriesRank({json.dumps(active)}), seriesRank('page_view')]));",
+        ]
+    )
+    assert _node(script) == [0, 1, 0, 1]
+
+
+def test_a_card_head_wraps_before_it_squeezes_the_event_name():
+    """With a measure and Remove beside it, the event select kept a zero floor
+    and collapsed to a sliver once a second card showed Remove."""
+    source = TEMPLATE.read_text(encoding="utf-8")
+    head = re.search(r"^\s*\.event-card-head \{([^}]*)\}", source, re.M)
+    name = re.search(r"^\s*\.event-card-head \.event-card-name \{([^}]*)\}", source, re.M)
+    assert head and name
+    assert "flex-wrap: wrap" in head.group(1)
+    floor = re.search(r"min-width:\s*([\d.]+)rem", name.group(1))
+    assert floor and float(floor.group(1)) >= 6
+
+
+@needs_node
+def test_an_overlay_title_names_each_event_once():
+    """Three Active cards on page_view title as one page_view, not three."""
+    source = TEMPLATE.read_text(encoding="utf-8")
+    script = "\n".join(
+        [
+            'const rangeChoiceEl = { selectedOptions: [{ textContent: "Last 7 days" }] };',
+            'function measureTitle() { return "Active users"; }',
+            'function chartBreakdownSlots() { return []; }',
+            'function collectSeries() { return [{ event: "page_view" }, { event: "page_view" },'
+            ' { kind: "any_of", members: [{ event: "signup" }, { event: "page_view" }] }, { event: "page_view" }]; }',
+            _js_function(source, "defaultTitle"),
+            "console.log(JSON.stringify(defaultTitle()));",
+        ]
+    )
+    assert _node(script) == "Active users · page_view · signup or page_view · Last 7 days"

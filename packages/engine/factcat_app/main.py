@@ -92,6 +92,7 @@ from .query import (
     retention_rows,
     retention_source_form,
     retention_sql_from_form,
+    series_labels,
     stored_event_name_cache,
 )
 
@@ -995,6 +996,7 @@ async def api_run(request: Request) -> JSONResponse:
         "sql": _pane_sql(sql, note),
         "active_note": note,
         "rows": rows,
+        "series_order": series_labels(form),
         "truncated": fetched >= limit,
         "limit": limit,
     }

@@ -667,7 +667,10 @@
     .event-card-head, .event-group-head {
       display: flex; align-items: center; gap: 0.35rem;
     }
-    .event-card-head .event-card-name { flex: 1; margin: 0; min-width: 0; }
+    /* The event name is what a card is: it keeps a readable floor and the
+       measure and Remove wrap below it rather than squeeze it. */
+    .event-card-head { flex-wrap: wrap; }
+    .event-card-head .event-card-name { flex: 1 1 8rem; margin: 0; min-width: 8rem; }
     .event-card-head .series-measure,
     .event-group-head .series-measure {
       flex: 0 1 11rem; width: auto; min-width: 7rem; margin: 0; font-size: 0.8rem;
@@ -1156,6 +1159,10 @@ const saved = {
   event_value: {{ config.event_value|tojson }},
   event_values: {{ (config.event_values or [])|tojson }},
   filters: {{ (config.filters or [])|tojson }},
+  series: {{ (config.series or [])|tojson }},
+  measure: {{ (config.measure or "uniques")|tojson }},
+  on: {{ (config.on or "")|tojson }},
+  window_days: {{ (config.window_days or 7)|tojson }},
   of_column: {{ (config.of_column or "")|tojson }},
   of_expr: {{ (config.of_expr or "")|tojson }},
   of_json_key: {{ (config.of_json_key or "")|tojson }},
@@ -1333,6 +1340,8 @@ const cachedColumns = {{ config.columns|tojson }};
 let eventNameCacheMeta = {{ (config.event_name_cache or {})|tojson }};
 let chart;
 let tableRows = [];
+// The run's arm labels in card order: card 1 is always line 1 and its colour.
+let seriesOrder = [];
 let lastRun = null;
 let sortKey = "";
 let sortDir = 1;
@@ -3785,7 +3794,7 @@ function defaultTitle() {
   const ev = collectSeries().map((u) => {
     if (u.kind === "any_of") return (u.members || []).map((m) => m.event).filter(Boolean).join(" or ");
     return u.event;
-  }).filter(Boolean).join(" · ");
+  }).filter((e, i, all) => e && all.indexOf(e) === i).join(" · ");
   const names = (typeof chartBreakdownSlots === "function" ? chartBreakdownSlots() : []).map((s) => {
     if (s.breakdown_expr) return "expression";
     if (s.breakdown_json_key) return s.breakdown_column + "." + s.breakdown_json_key;
@@ -4520,14 +4529,56 @@ const SERIES_COLORS = [
   "#3D6F8A",
 ];
 const MUTED = "#8A8178";
+// A row's card: its series cell is the arm label, or the label then its
+// groups. The longest label wins, as one label can prefix another.
+function seriesRank(cell) {
+  if (cell == null || !seriesOrder.length) return 0;
+  const text = String(cell);
+  let best = seriesOrder.length;
+  let bestLen = -1;
+  seriesOrder.forEach((label, i) => {
+    if ((text === label || text.startsWith(label + " · ")) && label.length > bestLen) {
+      best = i;
+      bestLen = label.length;
+    }
+  });
+  return best;
+}
+// Within a card, rows keep the order they arrived in, so its groups do too.
+function orderRowsByCard(rows) {
+  const firstAt = new Map();
+  rows.forEach((r, i) => { if (!firstAt.has(r.bucketRaw)) firstAt.set(r.bucketRaw, i); });
+  const byCard = isCyclicGrain(resultGrain());
+  return rows
+    .map((r, i) => [r, i])
+    .sort(([a, ai], [b, bi]) => (byCard ? 0 : firstAt.get(a.bucketRaw) - firstAt.get(b.bucketRaw))
+      || a.rank - b.rank || ai - bi)
+    .map(([r]) => r);
+}
 function seriesNames() {
   const names = [];
-  const seen = new Set();
+  const rank = new Map();
   for (const row of tableRows) {
     const s = row.series || "";
-    if (!seen.has(s)) { seen.add(s); names.push(s); }
+    if (!rank.has(s)) { rank.set(s, row.rank || 0); names.push(s); }
   }
-  return names;
+  return names
+    .map((s, i) => [s, i])
+    .sort(([a, ai], [b, bi]) => rank.get(a) - rank.get(b) || ai - bi)
+    .map(([s]) => s);
+}
+// With one line per card the card picks the colour, so a card that came
+// back empty does not hand its colour to the next one.
+function seriesColorSlots(names) {
+  const rank = new Map();
+  for (const row of tableRows) {
+    const s = row.series || "";
+    if (!rank.has(s)) rank.set(s, row.rank || 0);
+  }
+  const ranks = names.map((s) => rank.get(s));
+  return seriesOrder.length && new Set(ranks).size === ranks.length
+    ? ranks
+    : names.map((_, i) => i);
 }
 function effectiveChartType(n) {
   const chosen = document.getElementById("chart_type").value || "auto";
@@ -4696,8 +4747,9 @@ function drawChart() {
   if (!window.Chart) return;
   const furn = chartFurniture();
   const gridMode = document.getElementById("chart_grid").value || "major";
+  const slots = seriesColorSlots(names);
   const datasets = names.map((name, i) => {
-    const color = name === "(other)" ? MUTED : SERIES_COLORS[i % SERIES_COLORS.length];
+    const color = name === "(other)" ? MUTED : SERIES_COLORS[slots[i] % SERIES_COLORS.length];
     const byBucket = {};
     for (const r of shown) {
       if ((r.series || "") === name) byBucket[r.bucket] = r;
@@ -4966,7 +5018,8 @@ form.addEventListener("submit", async (e) => {
     document.getElementById("result-table").hidden = false;
     setTableActions("table");
     snapshotLastRun(body);
-    tableRows = (data.rows || []).map((row) => {
+    seriesOrder = Array.isArray(data.series_order) ? data.series_order : [];
+    tableRows = orderRowsByCard((data.rows || []).map((row) => {
       const dims = {};
       Object.keys(row).forEach((k) => {
         if (k !== "bucket" && k !== "value" && k !== "incomplete" && k !== "series") dims[k] = row[k];
@@ -4977,11 +5030,12 @@ form.addEventListener("submit", async (e) => {
         value: row.value,
         series: seriesFromRow(row),
         seriesCell: "series" in row ? row.series : undefined,
+        rank: seriesRank(row.series),
         dims,
         dimKeys: Object.keys(dims),
         incomplete: !!row.incomplete,
       };
-    });
+    }));
     sortKey = "";
     sortDir = 1;
     renderTable();

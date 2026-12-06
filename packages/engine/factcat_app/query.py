@@ -2285,6 +2285,28 @@ def _series_arm_sql(
     )
 
 
+def series_labels(form: dict[str, Any]) -> list[str]:
+    """The ``series`` value of each overlay arm, in card order; [] for one series.
+
+    The run returns it so the chart can order lines by card, not by which
+    row the warehouse happened to send first.
+    """
+    units = _series_units(form)
+    if len(units) < 2:
+        return []
+    event_column = (form.get("event_column") or "").strip()
+    plural = str(form.get("entity_label_plural") or "users")
+    labels: list[str] = []
+    for unit in units:
+        _pred, label = _unit_predicate(unit, event_column, form)
+        if _unit_is_active(form, unit):
+            # Two cards on one event differ only by window; the name
+            # keeps their lines apart.
+            label = f"{label} · {active_name(_active_window_days(form, unit), plural)}"
+        labels.append(label)
+    return labels
+
+
 SHARED_TOP = "fc_shared_top"
 
 
@@ -2339,15 +2361,7 @@ def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
         )
         arms: list[str] = []
         any_active = any(spec.measure == "active" for spec in specs)
-        plural = str(form.get("entity_label_plural") or "users")
-        for i, (unit, spec) in enumerate(zip(units, specs)):
-            _pred, label = _unit_predicate(
-                unit, (form.get("event_column") or "").strip(), form
-            )
-            if spec.measure == "active":
-                # Two cards on one event differ only by window; the name
-                # keeps their lines apart.
-                label = f"{label} · {active_name(spec.window_days, plural)}"
+        for i, (spec, label) in enumerate(zip(specs, series_labels(form))):
             inner = events_sql(
                 spec,
                 dialect=dialect,
