@@ -355,6 +355,39 @@ def test_a_check_that_errors_does_not_block_saving(monkeypatch, tmp_path):
     assert client.post("/api/save", json={"kind": "bigquery", "project": "p"}).json()["ok"]
 
 
+def test_the_verdict_table_is_bounded_and_keeps_the_newest(monkeypatch, tmp_path):
+    """Every project typed into Setup is a key. Mutation: stop evicting, or evict
+    the newest instead of the oldest, and this goes red."""
+    client = _client(monkeypatch, tmp_path)
+    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "denied", "project": form["project"]})
+    cap = main_mod._JOB_VERDICTS_MAX
+    for i in range(cap * 3):
+        client.post("/api/job_access", json={"kind": "bigquery", "project": f"p{i}"})
+        assert len(main_mod._JOB_VERDICTS) <= cap
+    assert len(main_mod._JOB_VERDICTS) == cap
+    newest = {"kind": "bigquery", "project": f"p{cap * 3 - 1}"}
+    assert main_mod._JOB_VERDICTS[job_access_key(newest)] == "denied"
+    assert job_access_key({"kind": "bigquery", "project": "p0"}) not in main_mod._JOB_VERDICTS
+    res = client.post("/api/save", json=newest).json()
+    assert res["ok"] is False and "cannot run queries" in res["error"]
+
+
+def test_asking_about_a_key_again_keeps_it_from_being_evicted(monkeypatch, tmp_path):
+    """Oldest means least recently asked, so the project in use outlives a run of typos.
+    Mutation: leave a re-asked key at its old place in the table and this goes red."""
+    client = _client(monkeypatch, tmp_path)
+    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "denied", "project": form["project"]})
+    cap = main_mod._JOB_VERDICTS_MAX
+    kept = {"kind": "bigquery", "project": "kept"}
+    client.post("/api/job_access", json=kept)
+    for i in range(cap - 1):
+        client.post("/api/job_access", json={"kind": "bigquery", "project": f"p{i}"})
+    client.post("/api/job_access", json=kept)
+    client.post("/api/job_access", json={"kind": "bigquery", "project": "one-more"})
+    assert main_mod._JOB_VERDICTS.get(job_access_key(kept)) == "denied"
+    assert client.post("/api/save", json=kept).json()["ok"] is False
+
+
 def test_snowflake_denial_blocks_save_with_role_and_warehouse_named(monkeypatch, tmp_path):
     client = _client(monkeypatch, tmp_path)
     body = {"kind": "snowflake", "account": "xy", "user": "U", "role": "R", "warehouse": "WH"}

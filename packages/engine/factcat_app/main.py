@@ -395,6 +395,16 @@ async def api_layout(request: Request) -> JSONResponse:
 # refuse a mapping that would 403 on its first chart even when a client skips
 # the Setup gate.
 _JOB_VERDICTS: dict[str, str] = {}
+# The key is whatever was typed into Setup, so the table is bounded; a verdict
+# that falls out is only asked again.
+_JOB_VERDICTS_MAX = 64
+
+
+def _remember_job_verdict(key: str, status: str) -> None:
+    _JOB_VERDICTS.pop(key, None)
+    _JOB_VERDICTS[key] = status
+    while len(_JOB_VERDICTS) > _JOB_VERDICTS_MAX:
+        del _JOB_VERDICTS[next(iter(_JOB_VERDICTS))]
 
 
 @app.post("/api/job_access")
@@ -406,7 +416,7 @@ async def api_job_access(request: Request) -> JSONResponse:
     except (ValueError, AdapterError, LookupError, ImportError) as exc:
         return _catalog_error(exc, form)
     if payload.get("status") in ("ok", "denied"):
-        _JOB_VERDICTS[job_access_key(mapping)] = payload["status"]
+        _remember_job_verdict(job_access_key(mapping), payload["status"])
     return JSONResponse({"ok": True, **payload})
 
 
@@ -427,7 +437,7 @@ def _job_refusal(form: dict[str, Any]) -> str:
     except (ValueError, AdapterError, LookupError, ImportError):
         return ""
     if payload.get("status") in ("ok", "denied"):
-        _JOB_VERDICTS[key] = payload["status"]
+        _remember_job_verdict(key, payload["status"])
     if payload.get("status") != "denied":
         return ""
     if payload.get("warehouse"):
