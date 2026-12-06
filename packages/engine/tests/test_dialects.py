@@ -486,6 +486,35 @@ def test_snowflake_elapsed_days_keep_the_operands_and_count_milliseconds():
     assert "DATEDIFF(MILLISECOND,C.COHORT_TS,B.FC_EVENT_TS)" in sql
 
 
+def test_postgres_elapsed_days_subtract_epochs_with_no_naive_cast():
+    """A naive TIMESTAMP cast reads a TIMESTAMPTZ in the session zone, so a
+    daylight-saving change moves a row by an hour.
+    Mutation: drop the Postgres branch of ``elapsed_millis`` -> red."""
+    for spec in (RETENTION, RETENTION_ENTRY):
+        sql = " ".join(retention_sql(spec, dialect="postgres").split())
+        assert (
+            "CAST(( EXTRACT(EPOCH FROM b.fc_event_ts) - EXTRACT(EPOCH FROM c.cohort_ts) )"
+            " * 1000 AS BIGINT)"
+        ) in sql
+        assert "AS TIMESTAMP)" not in sql.upper()
+        assert "factcat_elapsed_operand" not in sql.lower()
+
+
+def test_redshift_elapsed_days_keep_the_operands():
+    """Redshift has a native DATEDIFF, so sqlglot adds no cast there and it
+    stays on the transpiled path."""
+    sql = "".join(retention_sql(RETENTION, dialect="redshift").split()).upper()
+    assert "DATEDIFF(MILLISECOND,C.COHORT_TS,B.FC_EVENT_TS)" in sql
+    assert "ASTIMESTAMP)" not in sql
+
+
+def test_postgres_funnel_window_adds_hours_to_the_bare_column():
+    """The funnel's window is an interval comparison, not the elapsed clock,
+    and must reach Postgres with neither side cast."""
+    sql = funnel_sql(dataclasses.replace(FUNNEL, within_days=7), dialect="postgres")
+    assert "b.fc_event_ts <= p.fc_first_at + INTERVAL '168 HOUR'" in " ".join(sql.split())
+
+
 @pytest.mark.parametrize("dialect", SUPPORTED)
 def test_funnel_emits_without_warnings(dialect, sqlglot_warnings):
     funnel_sql(FUNNEL, dialect=dialect)

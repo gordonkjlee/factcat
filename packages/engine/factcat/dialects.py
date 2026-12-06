@@ -36,12 +36,12 @@ window functions. These constructs do not survive cleanly:
    ``DATE_DIFF`` on DATE, and no portable cast fixes it: a zoned cast moves a
    DATE by the session zone's offset, a naive one drops a zoned instant's.
    Only the operands are per dialect; the difference itself is transpiled,
-   in milliseconds (Trino and Presto refuse microseconds). Known gaps on
-   generation-only and unverified kinds: sqlglot casts both operands to a
-   naive TIMESTAMP on Postgres, so a TIMESTAMPTZ column is read as wall clock
-   in the session zone and a daylight-saving change can move a row by an
-   hour there; on Snowflake a DATE meets a zoned timestamp at the session
-   zone's midnight, while BigQuery reads it as midnight UTC.
+   in milliseconds (Trino and Presto refuse microseconds). Postgres is the
+   exception: sqlglot's difference casts both operands to a naive TIMESTAMP,
+   which reads a TIMESTAMPTZ as wall clock in the session zone, so the
+   difference there is taken between two epochs. Known gap: on Snowflake a
+   DATE meets a zoned timestamp at the session zone's midnight, while
+   BigQuery reads it as midnight UTC.
 
 Everything else is one emitter.
 """
@@ -816,11 +816,26 @@ ELAPSED_OPERAND = "factcat_elapsed_operand"
 
 def elapsed_operand(expr: str, dialect: str) -> str:
     """One side of an elapsed-time difference. On BigQuery a DATE becomes
-    midnight UTC; elsewhere nothing is added here (sqlglot's own casts still
-    apply, as on Postgres)."""
+    midnight UTC; elsewhere nothing is added here."""
     if dialect == "bigquery":
         return f"CAST({expr} AS TIMESTAMP)"
     return expr
+
+
+def elapsed_millis(start: str, end: str, dialect: str) -> str:
+    """Milliseconds from ``start`` to ``end``, in DuckDB dialect for the
+    transpiler. Holds ``ELAPSED_OPERAND`` calls to splice afterwards."""
+    if dialect == "postgres":
+        # An epoch keeps a TIMESTAMPTZ's instant and reads a DATE as midnight
+        # UTC, whatever the session zone. The cast rounds as sqlglot's did.
+        return (
+            f"CAST((EXTRACT(EPOCH FROM {end}) - EXTRACT(EPOCH FROM {start})) "
+            "* 1000 AS BIGINT)"
+        )
+    return (
+        f"date_diff('millisecond', {ELAPSED_OPERAND}({start}), "
+        f"{ELAPSED_OPERAND}({end}))"
+    )
 
 
 def splice_elapsed_operands(sql: str, dialect: str) -> str:
