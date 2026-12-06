@@ -453,6 +453,30 @@ def test_a_quoted_warehouse_pick_is_saved_probed_and_run_under_one_spelling(monk
     assert job_access_key(stored) != job_access_key({**stored, "warehouse": "my_wh"})
 
 
+def test_a_quoted_role_pick_is_saved_probed_and_run_under_one_spelling(monkeypatch, tmp_path):
+    """The role's counterpart of the warehouse case above."""
+    from factcat_app.catalog import sf_auth
+    from factcat_app.query import connection_from_form
+
+    client = _client(monkeypatch, tmp_path)
+    pick = '"analyst"'
+    body = {"kind": "snowflake", "account": "xy", "user": "U", "role": pick, "warehouse": "WH"}
+    probed: list[str] = []
+
+    def verdict(form):
+        probed.append(sf_auth(form)["role"])
+        return {"status": "ok", "role": "analyst", "warehouse": "WH"}
+
+    monkeypatch.setattr(main_mod, "job_access_from_form", verdict)
+    client.post("/api/job_access", json=body)
+    assert client.post("/api/save", json=body).json()["ok"] is True
+    stored = json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8"))
+    assert stored["role"] == pick
+    assert probed == [pick]
+    assert connection_from_form(stored)["role"] == pick
+    assert job_access_key(stored) != job_access_key({**stored, "role": "analyst"})
+
+
 def test_key_separates_billing_projects_and_credentials():
     assert job_access_key(_bq()) != job_access_key(_bq(project="q"))
     assert job_access_key(_bq()) != job_access_key(_bq(credentials="k.json"))

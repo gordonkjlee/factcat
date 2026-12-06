@@ -115,6 +115,11 @@ def _offer_ident(name: str) -> str:
     return name if _BARE_IDENT.fullmatch(name) else _quote_ident(name)
 
 
+def _name_order(name: str) -> tuple[str, str]:
+    """Names that differ only in case are two objects; the name breaks the tie."""
+    return (name.lower(), name)
+
+
 def _sql_like(name: str) -> str:
     escaped = (
         name.replace("\\", "\\\\")
@@ -435,7 +440,7 @@ def list_roles(
             cur.close()
         if ctx is not None:
             ctx.close()
-    return sorted(names, key=str.lower)
+    return [_offer_ident(n) for n in sorted(names, key=_name_order)]
 
 
 def list_warehouses(
@@ -480,7 +485,7 @@ def list_warehouses(
             cur.close()
         if ctx is not None:
             ctx.close()
-    names = [_offer_ident(n) for n in sorted(names, key=str.lower)]
+    names = [_offer_ident(n) for n in sorted(names, key=_name_order)]
     return {"warehouses": names, "default": default}
 
 
@@ -850,7 +855,7 @@ def can_run_statement(
     first = got[0] if got else {}
     current_role = str(_row_get(first, "fc_role", "CURRENT_ROLE()") or role or "")
     current_wh = str(_row_get(first, "fc_wh", "CURRENT_WAREHOUSE()") or "").strip()
-    if current_wh != _warehouse_key(warehouse):
+    if current_wh != _ident_key(warehouse):
         raise WarehouseNotUsable(
             f"Role {current_role or 'the default role'} has no USAGE on warehouse "
             f"{warehouse}: the session opened with "
@@ -859,7 +864,7 @@ def can_run_statement(
     return {"role": current_role, "warehouse": current_wh}
 
 
-def _warehouse_key(name: str) -> str:
+def _ident_key(name: str) -> str:
     """The name Snowflake resolves a pick to: quoted kept exact, unquoted upper-cased."""
     text = (name or "").strip()
     if len(text) >= 2 and text[0] == text[-1] == '"':
@@ -898,7 +903,7 @@ def schema_write_privileges(
             authenticator=authenticator,
         )
         cur = ctx.cursor()
-        session_role = (role or "").strip().upper()
+        session_role = _ident_key(role or "")
         if not session_role:
             cur.execute("SELECT CURRENT_ROLE() AS fc_role")
             got = list(_fetch_maps(cur) or [])

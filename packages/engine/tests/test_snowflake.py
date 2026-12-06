@@ -15,6 +15,7 @@ from factcat.warehouses.snowflake import (
     can_run_statement,
     list_roles,
     list_warehouses,
+    schema_write_privileges,
 )
 
 
@@ -220,6 +221,41 @@ def test_a_listed_warehouse_is_the_one_the_probe_finds(snowflake_stack, stored):
     )
     assert snowflake_stack.connector.connect.call_args.kwargs["warehouse"] == offered
     assert got["warehouse"] == stored
+
+
+def test_list_roles_quotes_a_name_that_would_not_survive_upper_casing(snowflake_stack):
+    """Mutation: offer every role bare again and this goes red."""
+    snowflake_stack.cur.description = [("role",)]
+    snowflake_stack.cur.fetchall.return_value = [
+        ("ANALYST",), ("analyst",), ("Data Team",), ('odd"role',), ("PUBLIC",)
+    ]
+    names = list_roles(account="xy12345", user="U", private_key_path=snowflake_stack.key)
+    assert names == ["ANALYST", '"analyst"', '"Data Team"', '"odd""role"', "PUBLIC"]
+
+
+@pytest.mark.parametrize("stored", ["ANALYST", "analyst", "Data Team", 'odd"role'])
+def test_a_listed_role_is_the_one_the_probe_and_the_grant_check_use(snowflake_stack, stored):
+    """The offered spelling goes to the driver as listed; the grants are read for the stored name.
+
+    Mutation: match the grantee against the pick with its quotes on and the quoted roles go red.
+    """
+    snowflake_stack.cur.description = [("role",)]
+    snowflake_stack.cur.fetchall.return_value = [(stored,)]
+    offered = list_roles(account="xy12345", user="U", private_key_path=snowflake_stack.key)[0]
+    auth = dict(account="xy12345", user="U", role=offered, private_key_path=snowflake_stack.key)
+
+    snowflake_stack.cur.description = [("FC_ROLE",), ("FC_WH",)]
+    snowflake_stack.cur.fetchall.return_value = [(stored, "WH")]
+    got = can_run_statement(warehouse="WH", **auth)
+    assert snowflake_stack.connector.connect.call_args.kwargs["role"] == offered
+    assert got["role"] == stored
+
+    snowflake_stack.cur.description = [("privilege",), ("grantee_name",)]
+    snowflake_stack.cur.fetchall.return_value = [("CREATE TABLE", stored)]
+    grants = schema_write_privileges(database="DB", schema="S", **auth)
+    assert grants["create_table"] is True
+    snowflake_stack.cur.fetchall.return_value = [("CREATE TABLE", "SOMEONE_ELSE")]
+    assert schema_write_privileges(database="DB", schema="S", **auth)["create_table"] is False
 
 
 def test_list_roles_uses_grants_to_user(snowflake_stack):
