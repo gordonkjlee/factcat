@@ -213,7 +213,8 @@ class RetentionSpec:
     can tell which periods every member has finished).
 
     A DATE ``entity_time`` against a zoned ``event_time`` is midnight UTC on
-    BigQuery and the session zone's midnight on other warehouses.
+    BigQuery and in generated Postgres SQL, and the session zone's midnight on
+    Snowflake.
     """
 
     table: str
@@ -357,7 +358,10 @@ class EventsSpec:
                     monthly figure as of some day is the caller's pick from
                     the daily series.
         report_from: SQL DATE expression; for ``active`` only the days on or
-                    after it are reported. Optional.
+                    after it are reported. Optional. ``where`` must still
+                    reach ``window_days - 1`` days before it: a narrower scan
+                    raises nothing, and the first reported days count only
+                    the part of their window that was read.
         report_until: SQL DATE expression; for ``active`` only the days
                     before it (exclusive) are reported. Optional. Without
                     it the series runs ``window_days - 1`` days past the last

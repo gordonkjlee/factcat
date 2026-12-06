@@ -66,6 +66,8 @@ from .sql_display import apply_sql_keyword_case, sql_chrome, sql_plain
 from . import managed as managed_mod
 from . import prefs as prefs_mod
 from .query import (
+    ACTIVE_GRAIN_REASON,
+    ACTIVE_GRAIN_SNAP_NOTE,
     REPORTING_TIMEZONES,
     active_caption,
     annotate_incomplete,
@@ -196,6 +198,10 @@ def _page(request: Request, template: str, screen: str, cfg: dict) -> HTMLRespon
                 for name in ADAPTERS
             },
             "filter_ui": filter_ui(user),
+            "active_copy": {
+                "grain_reason": ACTIVE_GRAIN_REASON,
+                "grain_snap": ACTIVE_GRAIN_SNAP_NOTE,
+            },
             "mapping_ready": mapping_ready(cfg),
             "reporting_timezones": REPORTING_TIMEZONES,
             "table_steps": table_steps(kind),
@@ -1037,7 +1043,7 @@ async def api_run(request: Request) -> JSONResponse:
     limit = query_row_limit(form)
     rows = annotate_incomplete(
         fill_periods(
-            collapse_active_rows(raw_rows, form),
+            collapse_active_rows(raw_rows, form, now=asked_at),
             form,
             truncated=fetched >= limit,
             now=asked_at,
@@ -1045,7 +1051,7 @@ async def api_run(request: Request) -> JSONResponse:
         form,
         now=asked_at,
     )
-    note = active_caption(form)
+    note = active_caption(form, asked_at)
     body: dict[str, Any] = {
         "ok": True,
         "sql": _pane_sql(sql, note),
@@ -1244,7 +1250,9 @@ async def api_retention_run(request: Request) -> JSONResponse:
         form = await run_in_threadpool(retention_ensure_epoch, form)
         conn = connection_from_form(retention_source_form(form))
         sql = retention_sql_from_form(form)
-        days = retention_range_days(form)
+        # One reading before the job, so the caption names the days it asked about.
+        asked_at = _now_in_zone(form)
+        days = retention_range_days(form, asked_at)
         save({key: form[key] for key in RETENTION_KEYS if key in form})
         warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
         result = await run_in_threadpool(warehouse.run, sql)
@@ -1253,7 +1261,8 @@ async def api_retention_run(request: Request) -> JSONResponse:
     except (ValueError, AdapterError, LookupError, ImportError) as exc:
         return _fail(exc, sql)
     limit = query_row_limit(form)
-    shaped = retention_rows(list(result.rows), form)
+    # The reading from before the job: a cell the query only partly saw is not complete.
+    shaped = retention_rows(list(result.rows), form, asked_at)
     return JSONResponse(
         {
             "ok": True,
@@ -1262,7 +1271,7 @@ async def api_retention_run(request: Request) -> JSONResponse:
             "grouping": retention_grouping(form),
             "period_days": retention_period_days(form),
             "entities_label": retention_entities(form),
-            **retention_caption(form, days, shaped["rows"]),
+            **retention_caption(form, days, shaped["rows"], asked_at.date()),
             "truncated": len(result.rows) >= limit,
             "limit": limit,
             **days,

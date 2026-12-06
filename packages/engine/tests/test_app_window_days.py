@@ -101,13 +101,12 @@ def test_today_is_the_reporting_zones_day():
 @pytest.mark.parametrize(
     "form",
     [form for form, _f, _l in CASES
-     if form.get("range_unit") in {"day", "week"}
+     if form.get("range_unit") in {"day", "week", "month", "quarter", "year"}
      and form.get("custom_kind") != "absolute"],
 )
 def test_days_agree_with_the_sql_bounds_on_duckdb(form):
     """The dates and the WHERE clause come from one set of boundaries: the
-    SQL bounds evaluated by a warehouse land on the same days. Day and week
-    only: DuckDB's emitter cannot parse a negative month interval."""
+    SQL bounds evaluated by a warehouse land on the same days."""
     start, end = _window_recipes(form)
     exprs = [start[1]] + ([] if end is None else [end[1]])
     con = duckdb.connect()

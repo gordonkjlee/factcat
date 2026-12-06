@@ -727,7 +727,7 @@ def _time_clauses(
     start, end = _window_recipes(form)
     if lookback_days:
         if start[0] != "date":
-            raise ValueError("Active users are counted over days. Choose Day, Week or Month.")
+            raise ValueError(active_grain_reason(form))
         start = ("date", f"factcat_date_shift({start[1]}, {-lookback_days})")
     clauses = [f"{lhs} >= {_window_rhs(start, form)}"]
     if end is not None:
@@ -824,37 +824,66 @@ def collapse_active_rows(
     rows: list[dict[str, Any]],
     form: dict[str, Any],
     *,
-    today: date | None = None,
+    now: datetime | None = None,
 ) -> list[dict[str, Any]]:
     """Reduce Active users rows from days to Week or Month points.
 
     The query returns one value per day. A Week or Month point is the value
-    as of that period's last day (as of today for the current period), and
-    carries the period's start as its bucket. Rows of other measures pass
-    through. Day grain changes nothing but drops the ``fc_roll`` flag.
+    as of that period's last day, or as of the range's last day or today when
+    the period runs past either, and carries the period's start as its
+    bucket. A line with earlier days in a period but none on that day was
+    active on none of the days it looks back over: its point is 0. Rows of
+    other measures pass through. Day grain changes nothing but drops the
+    ``fc_roll`` flag.
     """
     grain = _grain(form)
     flagged = any("fc_roll" in row for row in rows)
     if not flagged and not _active_present(form):
         return rows
-    if today is None:
-        today = _now_in_zone(form).date()
+    if now is None:
+        now = _now_in_zone(form)
     week_start = _week_start(form)
-    out: list[dict[str, Any]] = []
-    for row in rows:
-        item = {k: v for k, v in row.items() if k != "fc_roll"}
+    cutoff = now.date()
+    if grain != "day":
+        range_last = window_days(form, now)[1]
+        if range_last is not None:
+            cutoff = min(cutoff, range_last)
+
+    def place(row: dict[str, Any]) -> tuple[date, int] | None:
+        """The row's period start, and its day against the period's as-of day."""
         if grain == "day" or (flagged and not row.get("fc_roll")):
-            out.append(item)
-            continue
+            return None
         day = _parse_bucket(row.get("bucket"))
         if day is None:
+            return None
+        start = _grain_start(day, grain, week_start)
+        as_of = min(_grain_next(start, grain, week_start) - timedelta(days=1), cutoff)
+        return start, (day > as_of) - (day < as_of)
+
+    def line(item: dict[str, Any], start: date) -> str:
+        rest = {k: v for k, v in item.items() if k not in ("bucket", "value")}
+        return json.dumps([start.isoformat(), rest], default=str, sort_keys=True)
+
+    placed = [
+        ({k: v for k, v in row.items() if k != "fc_roll"}, place(row)) for row in rows
+    ]
+    pointed = {line(item, at[0]) for item, at in placed if at is not None and at[1] == 0}
+    out: list[dict[str, Any]] = []
+    for item, at in placed:
+        if at is None:
             out.append(item)
             continue
-        start = _grain_start(day, grain, week_start)
-        last = _grain_next(start, grain, week_start) - timedelta(days=1)
-        if day == last or day == today:
-            item["bucket"] = start.isoformat()
-            out.append(item)
+        start, side = at
+        if side > 0:
+            continue
+        if side < 0:
+            key = line(item, start)
+            if key in pointed:
+                continue
+            pointed.add(key)
+            item["value"] = 0
+        item["bucket"] = start.isoformat()
+        out.append(item)
     return out
 
 
@@ -972,15 +1001,14 @@ def fill_periods(
     A missing period is 0 for a count and None (a gap) for a property
     measure. Lines come only from the rows: no group or series is invented.
     Under the row fuse the earliest periods were cut, so nothing at or
-    before the earliest returned period is filled.
+    before the earliest returned period is filled; on a cyclic grain the cut
+    is arbitrary, so the rows are put in cycle order and nothing is filled.
     """
     if not rows:
         return rows
     grain = str(form.get("grain") or "day").strip().lower()
     if grain not in _GRAINS:
         grain = "day"
-    if truncated and grain in _CYCLIC_GRAINS:
-        return rows
     keyed: list[tuple[Any, dict[str, Any]]] = []
     for row in rows:
         key = _period_key(row.get("bucket"), grain)
@@ -988,6 +1016,10 @@ def fill_periods(
             return rows
         keyed.append((key, row))
     grid = _period_grid(form, grain, now or _now_in_zone(form))
+    if truncated and grain in _CYCLIC_GRAINS:
+        # Which slots the fuse cut is unknowable on a cycle: order what came back, fill nothing.
+        slot = {key: i for i, key in enumerate(grid)}
+        return [row for _key, row in sorted(keyed, key=lambda kr: slot.get(kr[0], len(grid)))]
     if truncated:
         earliest = min(key for key, _row in keyed)
         grid = [key for key in grid if key > earliest]
@@ -2145,6 +2177,22 @@ def _measure_from_form(
 ACTIVE_NAMES = {1: "Daily active", 7: "Weekly active", 30: "Monthly active"}
 ACTIVE_TAGS = {1: "DAU", 7: "WAU", 30: "MAU"}
 ACTIVE_GRAINS = ("day", "week", "month")
+# Written once: the Events page fills the same placeholders with the label
+# and grain on screen.
+ACTIVE_GRAIN_REASON = "Active {plural} are counted over days. Choose Day, Week or Month."
+ACTIVE_GRAIN_SNAP_NOTE = (
+    "Time grain moved from {grain} to Day: active {plural} are counted over days."
+)
+
+
+def _active_plural(form: dict[str, Any]) -> str:
+    """The entity's plural label as Active users copy spells it."""
+    return str(form.get("entity_label_plural") or "").strip().lower() or "users"
+
+
+def active_grain_reason(form: dict[str, Any]) -> str:
+    """Why an Active users series refuses a grain finer or other than days."""
+    return ACTIVE_GRAIN_REASON.replace("{plural}", _active_plural(form))
 
 
 def _active_window_days(
@@ -2175,7 +2223,7 @@ def _active_windows(form: dict[str, Any]) -> list[int]:
     return sorted(wins)
 
 
-def active_caption(form: dict[str, Any]) -> str | None:
+def active_caption(form: dict[str, Any], now: datetime | None = None) -> str | None:
     """What an Active users point means, or None when no series counts one.
 
     The one definition: the chart caption and the SQL pane header both show it.
@@ -2183,7 +2231,7 @@ def active_caption(form: dict[str, Any]) -> str | None:
     wins = _active_windows(form)
     if not wins:
         return None
-    plural = str(form.get("entity_label_plural") or "").strip().lower() or "users"
+    plural = _active_plural(form)
 
     def name(w: int) -> str:
         if w in ACTIVE_NAMES:
@@ -2203,10 +2251,14 @@ def active_caption(form: dict[str, Any]) -> str | None:
         )
     grain = _grain(form)
     if grain in ("week", "month"):
-        text += (
-            f" A {grain} shows the value on its last day; the current {grain} "
-            "shows today's value."
-        )
+        text += f" A {grain} shows the value on its last day"
+        if now is None:
+            now = _now_in_zone(form)
+        # Only a range that reaches today has a current period to speak of.
+        last = window_days(form, now)[1]
+        if last is None or last >= now.date():
+            text += f"; the current {grain} shows today's value"
+        text += "."
     return text
 
 
@@ -2281,11 +2333,11 @@ def spec_from_form(
     report_from = report_until = None
     if measure == "active":
         if grain not in ACTIVE_GRAINS:
-            raise ValueError("Active users are counted over days. Choose Day, Week or Month.")
+            raise ValueError(active_grain_reason(form))
         window_days = _active_window_days(form, unit)
         start, end = _window_recipes(form)
         if start[0] != "date" or (end is not None and end[0] != "date"):
-            raise ValueError("Active users are counted over days. Choose Day, Week or Month.")
+            raise ValueError(active_grain_reason(form))
         report_from = start[1]
         # Never report days after today: a window that runs to now, or a
         # custom range ending in the future, would otherwise show the days
@@ -2528,7 +2580,10 @@ def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
 
 
 def _row_fused(sql: str, form: dict[str, Any], grain: str) -> str:
-    """``sql`` under the result-row crash fuse, keeping the most recent rows."""
+    """``sql`` under the result-row crash fuse, keeping the most recent rows.
+
+    A cyclic grain has no most recent: which of its rows are kept is arbitrary.
+    """
     n = query_row_limit(form)
     inner = _indent_sql(sql.rstrip(), 4)
     order = (
@@ -2861,13 +2916,17 @@ def _report_range_form(form: dict[str, Any], key: str) -> dict[str, Any]:
 
 def funnel_range_days(
     form: dict[str, Any], now: datetime | None = None
-) -> dict[str, str | None]:
+) -> dict[str, str]:
     """The Funnel range's first and last day as ISO dates for the caption;
-    ``range_last`` is None when the range runs to now."""
-    first, last = window_days(_funnel_range_form(form), now)
+    a range that runs to now ends on ``now``'s day in the reporting zone."""
+    scope = _funnel_range_form(form)
+    # One clock read for both ends, in the zone the query's bounds use.
+    if now is None:
+        now = _now_in_zone(scope)
+    first, last = window_days(scope, now)
     return {
         "range_first": first.isoformat(),
-        "range_last": None if last is None else last.isoformat(),
+        "range_last": (now.date() if last is None else last).isoformat(),
     }
 
 

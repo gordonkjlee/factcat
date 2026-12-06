@@ -3688,20 +3688,23 @@ function relabelMeasures() {
 }
 // Active users count days: Hour and the cyclic grains are switched off while
 // a series uses it. The caption itself comes from the server (active_note).
+function activeCopy(key, words) {
+  const copy = {{ active_copy|tojson }};
+  return copy[key].replace(/\{(\w+)\}/g, (m, k) => (k in words ? words[k] : m));
+}
 function syncActive(series) {
   const ACTIVE_BLOCKED_GRAINS = ["hour", "day_of_week", "hour_of_day"];
-  const ACTIVE_GRAIN_REASON = "Active users are counted over days. Choose Day, Week or Month.";
   const active = series.some((u) => u.measure === "active");
   for (const o of grainEl.options) {
     if (!ACTIVE_BLOCKED_GRAINS.includes(o.value)) continue;
     o.disabled = active;
-    o.title = active ? ACTIVE_GRAIN_REASON : "";
+    o.title = active ? activeCopy("grain_reason", {plural: pluralWord()}) : "";
   }
   if (active && ACTIVE_BLOCKED_GRAINS.includes(grainEl.value)) {
     const was = grainEl.selectedOptions[0] ? grainEl.selectedOptions[0].textContent : grainEl.value;
     grainEl.value = "day";
     grainEl.dispatchEvent(new Event("change"));
-    grainSnapNote = "Time grain moved from " + was + " to Day: active users are counted over days.";
+    grainSnapNote = activeCopy("grain_snap", {grain: was, plural: pluralWord()});
     setRunNote(grainSnapNote, true);
   }
 }
@@ -4563,13 +4566,25 @@ function seriesRank(cell) {
 // Within a card, rows keep the order they arrived in, so its groups do too.
 function orderRowsByCard(rows) {
   const firstAt = new Map();
-  rows.forEach((r, i) => { if (!firstAt.has(r.bucketRaw)) firstAt.set(r.bucketRaw, i); });
+  rows.forEach((r, i) => {
+    if (!firstAt.has(r.bucketRaw)) firstAt.set(r.bucketRaw, i);
+    r.axisAt = firstAt.get(r.bucketRaw);
+  });
   const byCard = isCyclicGrain(resultGrain());
   return rows
     .map((r, i) => [r, i])
     .sort(([a, ai], [b, bi]) => (byCard ? 0 : firstAt.get(a.bucketRaw) - firstAt.get(b.bucketRaw))
       || a.rank - b.rank || ai - bi)
     .map(([r]) => r);
+}
+// The axis follows the run's period order, not the cards': a card may lack
+// a period another card has.
+function chartLabels(rows) {
+  const at = new Map();
+  for (const r of rows) {
+    if (!at.has(r.bucket)) at.set(r.bucket, r.axisAt || 0);
+  }
+  return [...at.keys()].sort((a, b) => at.get(a) - at.get(b));
 }
 function seriesNames() {
   const names = [];
@@ -4738,11 +4753,7 @@ function drawChart() {
   const shown = tableRows;
   const names = seriesNames();
   const multi = names.length > 1 || (names.length === 1 && names[0] !== "");
-  const labels = [];
-  const seenBucket = new Set();
-  for (const r of shown) {
-    if (!seenBucket.has(r.bucket)) { seenBucket.add(r.bucket); labels.push(r.bucket); }
-  }
+  const labels = chartLabels(shown);
   const showLabels = document.getElementById("chart_labels").checked;
   const kind = effectiveChartType(labels.length);
   const isBar = kind === "bar";
@@ -4921,6 +4932,11 @@ document.getElementById("copy-chart").addEventListener("click", async () => {
     setError("Could not copy image. Use the download menu instead.");
   }
 });
+// A cycle has no most recent rows: its cut is arbitrary, so the note does not say which.
+function limitNoteScope() {
+  return isCyclicGrain(resultGrain()) ? "" : " (most recent)";
+}
+
 function showLimitNote(truncated, limit) {
   const el = document.getElementById("limit-note");
   el.innerHTML = "";
@@ -4931,7 +4947,7 @@ function showLimitNote(truncated, limit) {
   el.hidden = false;
   el.appendChild(document.createTextNode(
     "Results truncated at " + Number(limit).toLocaleString() +
-    " rows (most recent). The grain may be too fine, the range too long, or a group has too many values. "
+    " rows" + limitNoteScope() + ". The grain may be too fine, the range too long, or a group has too many values. "
   ));
   const next = limit * 2;
   if (Number.isFinite(next) && next > limit) {
