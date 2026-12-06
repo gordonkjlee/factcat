@@ -320,6 +320,7 @@
     #run-row button { margin-top: 0; }
     #run-estimate, #table-count { font-size: 0.8rem; color: var(--fc-slate); }
 {% include "_estimate_chip.css" %}
+{% include "_volume_pane.css" %}
     /* Managed tables: cost, reason, next-run cost — in plain words.
        A child of the (wrapping) toolbar, NOT of #run-row: inside the run row
        its text width inflated the row's intrinsic size and wrapped the whole
@@ -1086,6 +1087,7 @@
       </div>
     </section>
     <div id="row-divider" class="row-divider" role="separator" aria-orientation="horizontal" aria-label="Resize the chart"{% if not config.pane_chart_open or not config.pane_table_open %} hidden{% endif %}></div>
+{% include "_volume_pane.html" %}
     <section class="pane pane-table{% if not config.pane_table_open %} closed{% endif %}">
       <div class="pane-head">
         <button type="button" class="pane-toggle" data-pane="table" aria-expanded="{{ 'true' if config.pane_table_open else 'false' }}" aria-controls="table-pane-body" title="{{ 'Collapse table' if config.pane_table_open else 'Expand table' }}">
@@ -3658,8 +3660,8 @@ function formatWeekdayLabel(i) {
   const names = FILTER_UI.weekdays || [];
   return names[i] || String(i);
 }
-function bucketLabel(raw) {
-  const grain = (typeof resultGrain === "function" && resultGrain()) || currentGrain();
+function bucketLabel(raw, grainArg) {
+  const grain = grainArg || (typeof resultGrain === "function" && resultGrain()) || currentGrain();
   const s = String(raw ?? "");
   if (grain === "hour_of_day") {
     const n = parseInt(s, 10);
@@ -3821,6 +3823,7 @@ function payload() {
   d.chart_title_locked = titleLockedEl.value === "true";
   d.chart_title = titleLockedEl.value === "true" ? titleEl.value : defaultTitle();
   d.override_cap = document.getElementById("override_cap").checked;
+  d.volume_open = volumePaneOpen();
   d.query_row_limit_run = String(effectiveRowLimit());
   d.include_other = document.getElementById("include_other").checked;
   d.breakdown_by_series = breakdownBySeries();
@@ -3869,6 +3872,7 @@ function estimateKey(body) {
     body.breakdown_column, body.breakdown_expr, body.breakdown_json_key,
     JSON.stringify(body.breakdowns || []),
     body.top_n, body.include_other,
+    body.volume_open ? "volume" : "",
   ].join("\0");
 }
 let lastEstimateKey = "";
@@ -3879,6 +3883,9 @@ let capBlock = null;
 // The last dry run's bytes, keyed by the same fingerprint. Bytes are
 // cap-independent, so this outlives any change to the cap.
 let lastEstimate = null;
+// The estimate key at which the event volume job alone is over the cap: the
+// override is offered, but the chart's Run is not barred by it.
+var volumeCapBlock = null;
 let runInFlight = false;
 function capBlocked() {
   if (!CAPABILITIES.has("scan_cap") || !capBlock) return false;
@@ -3894,6 +3901,7 @@ function syncCostGate() {
     !CAPABILITIES.has("scan_cap")
     || (!blocked
         && !estimatePending
+        && volumeCapBlock !== estimateKey(payload())
         && !document.getElementById("override_cap").checked);
   document.getElementById("run").disabled =
     !MAPPING_READY || runInFlight || blocked;
@@ -3934,8 +3942,10 @@ async function runEstimate() {
       return;
     }
     lastEstimateKey = key;
-    lastEstimate = {key: key, bytes: data.bytes};
-    paintEstimate(data.bytes, data.cap, !!data.over_cap);
+    const volumeBytes = data.volume_bytes != null ? data.volume_bytes : 0;
+    lastEstimate = {key: key, bytes: data.bytes, chartBytes: data.bytes - volumeBytes, volumeBytes: volumeBytes};
+    paintEstimate(data.bytes, data.cap, !!data.over_cap, volumeEstimateNote(data.volume_bytes));
+    volumeCapBlock = data.volume_over_cap ? key : null;
     // One short line before the run, in the same right-aligned slot the
     // post-run line uses; the labels feed the running copy as well.
     setRunNote([grainSnapNote, data.managed_note || ""].filter(Boolean).join(" "), !!grainSnapNote, {estimate: key});
@@ -4037,9 +4047,11 @@ function reverdictFromLastEstimate() {
   const key = estimateKey(payload());
   if (lastEstimate.key !== key) return false;
   const cap = document.getElementById("override_cap").checked ? null : setupCapBytes();
-  const overCap = cap != null && lastEstimate.bytes > cap;
-  paintEstimate(lastEstimate.bytes, cap, overCap);
-  capBlock = overCap ? {key: key, bytes: lastEstimate.bytes, cap: cap} : null;
+  // Each job is judged against the cap on its own.
+  const chartBytes = lastEstimate.chartBytes != null ? lastEstimate.chartBytes : lastEstimate.bytes;
+  const overCap = cap != null && chartBytes > cap;
+  paintEstimate(lastEstimate.bytes, cap, overCap, volumeEstimateNote(lastEstimate.volumeBytes || null));
+  capBlock = overCap ? {key: key, bytes: chartBytes, cap: cap} : null;
   return true;
 }
 document.getElementById("override_cap").addEventListener("change", () => {
@@ -4105,6 +4117,7 @@ function syncStaleNotes() {
     el.hidden = !stale;
     el.textContent = stale ? copy : "";
   });
+  syncVolumeStale();
 }
 function snapshotLastRun(body) {
   lastRun = {
@@ -4506,6 +4519,7 @@ function chartFurniture() {
     paper: cssToken("--fc-paper", "#F4EFE6"),
     snow: cssToken("--fc-snow", "#FFFCF7"),
     line: cssToken("--fc-line", "#E6DCCF"),
+    ochre: cssToken("--fc-ochre", "#C4841D"),
   };
 }
 const SERIES_COLORS = [
@@ -4589,6 +4603,7 @@ function effectiveChartType(n) {
   return n <= 2 ? "bar" : "line";
 }
 {% include "_mascot.js" %}
+{% include "_volume_pane.js" %}
 // Managed tables: what the next run would prepare (from the
 // estimate) and the line under the run row. Business register only:
 // cost, reason, next-run cost; never the mechanism.
@@ -4794,6 +4809,7 @@ function drawChart() {
         },
         y: {
           beginAtZero: true,
+          afterFit: (s) => { s.width = Math.max(s.width, CHART_Y_AXIS_PX); },
           ticks: {
             color: furn.ink,
             callback: (v) => formatValue(v),
@@ -4816,7 +4832,10 @@ function drawChart() {
           bodyColor: furn.ink,
           borderColor: furn.line,
           borderWidth: 1,
+          footerColor: cssToken("--fc-ochre-deep", "#9A6814"),
+          footerFont: { weight: "normal" },
           callbacks: {
+            footer: (items) => (items.length ? volumeChartLines(items[0].label) : []),
             label: (ctx) => (multi ? ctx.dataset.label + ": " : "") + formatValue(ctx.parsed.y)
               + (ctx.dataset.fcIncomplete && ctx.dataset.fcIncomplete[ctx.dataIndex]
                 ? " — partial, " + through
@@ -4825,7 +4844,7 @@ function drawChart() {
         },
       },
     },
-    plugins: [{
+    plugins: [volumeChartBand(furn), {
       id: "fcLabels",
       afterDatasetsDraw(c) {
         if (!showLabels) return;
@@ -4844,6 +4863,8 @@ function drawChart() {
       },
     }],
   });
+  // The panel takes its x positions from the chart it sits under.
+  drawVolume();
 }
 document.addEventListener("click", (e) => {
   document.querySelectorAll("details.format-pop[open]").forEach((pop) => {
@@ -4954,6 +4975,8 @@ form.addEventListener("submit", async (e) => {
   syncCostGate();
   startRunButtonDots();
   if (!hadChart) setChartEmpty("running");
+  // Its own job at the same moment; the chart never waits for it.
+  if (volumePaneOpen()) runVolume(body);
   try {
     const res = await fetch("/api/run", {
       method: "POST",
@@ -4995,6 +5018,7 @@ form.addEventListener("submit", async (e) => {
       }
       document.getElementById("chart").hidden = true;
       setChartEmpty("fail");
+      volumeChartFailed();
       // Never let a collapsed chart pane swallow the only explanation.
       setError(chartPaneClosed() ? msg : "");
       setExportEnabled("copy-chart", "chart-export", false);
@@ -5170,7 +5194,7 @@ function setPaneOpen(name, open, persist) {
   const pane = paneFor(name);
   pane.classList.toggle("closed", !open);
   const btn = pane.querySelector(".pane-toggle");
-  const label = name === "sql" ? "SQL" : name;
+  const label = { sql: "SQL", volume: "event volume" }[name] || name;
   btn.setAttribute("aria-expanded", open ? "true" : "false");
   btn.title = (open ? "Collapse " : "Expand ") + label;
   syncRowDivider();
@@ -5178,6 +5202,12 @@ function setPaneOpen(name, open, persist) {
     requestAnimationFrame(() => {
       if (chart) chart.resize();
     });
+  }
+  if (name === "volume") {
+    syncVolumeHead();
+    // Open or closed changes what Run costs; the next Run, not this click, counts.
+    scheduleEstimate();
+    if (open) requestAnimationFrame(drawVolume);
   }
   if (persist) saveLayout({ ["pane_" + name + "_open"]: open });
 }

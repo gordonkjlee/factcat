@@ -1,0 +1,37 @@
+    <section class="pane pane-volume{% if not config.pane_volume_open %} closed{% endif %}">
+      <div class="pane-head">
+        <button type="button" class="pane-toggle" data-pane="volume" aria-expanded="{{ 'true' if config.pane_volume_open else 'false' }}" aria-controls="volume-pane-body" title="{{ 'Collapse event volume' if config.pane_volume_open else 'Expand event volume' }}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <h2>Event volume</h2>
+        {#- syncVolumeHead() in _volume_pane.js owns this text after load; keep the two in step. #}
+        <span id="volume-summary" class="volume-summary">{% if not config.pane_volume_open %}Not counted while closed{% endif %}</span>
+        <span class="pane-actions">
+          <button type="button" id="copy-volume" class="icon-btn" disabled title="Copy event volume" aria-label="Copy event volume">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>
+          <details class="format-pop disabled" id="volume-export">
+            <summary class="icon-btn" title="Download event volume" aria-label="Download event volume">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M4 19h16"/></svg>
+            </summary>
+            <div class="export-body">
+              <button type="button" data-volume-export="csv">CSV</button>
+              <button type="button" data-volume-export="tsv">TSV — pastes into Sheets and Excel</button>
+              <button type="button" data-volume-export="md">Markdown table</button>
+              <button type="button" data-volume-export="json">JSON</button>
+            </div>
+          </details>
+        </span>
+      </div>
+      <div class="pane-body volume-body" id="volume-pane-body">
+        <p id="volume-stale" class="stale-note" hidden></p>
+        <p id="volume-empty" class="empty">Runs with the chart.</p>
+        <p id="volume-loading" class="volume-loading" hidden><span class="loading" role="img" aria-label="Counting rows per event"></span><span>Counting rows per event…</span></p>
+        <div class="volume-status" role="status"><p id="volume-fail" class="callout" hidden></p></div>
+        <p id="volume-caption" class="volume-caption" hidden></p>
+        <div id="volume-canvas" class="volume-canvas" hidden><canvas id="volume-chart"></canvas></div>
+        <button type="button" id="volume-more" class="linkish" hidden></button>
+        <p id="volume-note" class="volume-note" hidden></p>
+        <p id="volume-limit" class="incomplete-note" hidden></p>
+      </div>
+    </section>

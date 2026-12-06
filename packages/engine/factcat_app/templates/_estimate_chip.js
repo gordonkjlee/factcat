@@ -26,7 +26,8 @@ function setupCapBytes() {
 function estimateGauge(cap) {
   return cap != null ? cap : setupCapBytes();   // no ceiling still has a scale
 }
-function paintEstimate(bytes, cap, overCap) {
+// ``note`` names a share of the figure (a second job the run also starts).
+function paintEstimate(bytes, cap, overCap, note) {
   const wrap = document.getElementById("run-estimate-wrap");
   const el = document.getElementById("run-estimate");
   const bar = document.getElementById("run-estimate-bar");
@@ -48,5 +49,6 @@ function paintEstimate(bytes, cap, overCap) {
     : (uncapped
         ? ("Estimated bytes scanned (free dry run). Cap off while Override cap is "
            + "ticked" + (gauge ? "; the bar is against your " + bytesLabel(gauge) + " Setup cap." : "."))
-        : "Estimated bytes scanned (free dry run). Cap " + bytesLabel(cap) + ".");
+        : "Estimated bytes scanned (free dry run). Cap " + bytesLabel(cap) + ".")
+    + (note ? " " + note : "");
 }
