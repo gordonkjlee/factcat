@@ -103,11 +103,14 @@ def test_identifier_steps_hand_their_flag_to_the_select():
 def test_node_missing_fails_in_ci_and_skips_elsewhere(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name: None)
     monkeypatch.setenv("CI", "true")
-    with pytest.raises(pytest.fail.Exception):
+    # Caught broadly: a skip raised here would otherwise report this test as skipped.
+    with pytest.raises(BaseException) as in_ci:
         _node_path()
+    assert isinstance(in_ci.value, pytest.fail.Exception)
     monkeypatch.delenv("CI")
-    with pytest.raises(pytest.skip.Exception):
+    with pytest.raises(BaseException) as local:
         _node_path()
+    assert isinstance(local.value, pytest.skip.Exception)
 
 
 def _list(*items):
