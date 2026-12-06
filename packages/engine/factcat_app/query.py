@@ -2417,6 +2417,18 @@ def _arm_label(form: dict[str, Any], unit: dict[str, Any]) -> str:
     return label
 
 
+def series_labels(form: dict[str, Any]) -> list[str]:
+    """The ``series`` value of each overlay arm, in card order; [] for one series.
+
+    The run returns it so the chart can order lines by card, not by which
+    row the warehouse happened to send first.
+    """
+    units = _series_units(form)
+    if len(units) < 2:
+        return []
+    return [_arm_label(form, unit) for unit in units]
+
+
 SHARED_TOP = "fc_shared_top"
 
 
@@ -2471,8 +2483,7 @@ def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
         )
         arms: list[str] = []
         any_active = any(spec.measure == "active" for spec in specs)
-        for i, (unit, spec) in enumerate(zip(units, specs)):
-            label = _arm_label(form, unit)
+        for i, (spec, label) in enumerate(zip(specs, series_labels(form))):
             inner = events_sql(
                 spec,
                 dialect=dialect,
