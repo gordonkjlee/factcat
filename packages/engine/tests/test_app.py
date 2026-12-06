@@ -492,8 +492,9 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert "applySeps" in res.text
     assert "chartFurniture" in res.text
     assert "const furn = chartFurniture()" in res.text
-    assert 'cssToken("--fc-ochre"' not in res.text
     palette = res.text.split("const SERIES_COLORS = [")[1].split("];")[0]
+    # Series identity is fixed; theme tokens are chrome (grid, bands, flags) only.
+    assert "cssToken" not in palette
     assert palette.count("#") >= 20
     assert palette.strip().startswith('"#C4841D"')
     assert '"#0072B2"' in res.text
