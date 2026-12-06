@@ -2503,6 +2503,7 @@ def test_blocking_endpoints_use_threadpool():
         main_mod.api_managed,
         main_mod.api_managed_action,
         main_mod.api_run,
+        main_mod.api_volume,
         main_mod.api_funnel_sql,
         main_mod.api_funnel_estimate,
         main_mod.api_funnel_run,

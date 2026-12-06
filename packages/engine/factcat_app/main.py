@@ -95,6 +95,14 @@ from .query import (
     retention_sql_from_form,
     series_labels,
     stored_event_name_cache,
+    volume_cards,
+    volume_note,
+    volume_rows,
+    volume_spec_from_form,
+    volume_sql_from_form,
+    volume_unusual,
+    _bool,
+    _week_start,
 )
 
 APP_DIR = Path(__file__).resolve().parent
@@ -814,6 +822,19 @@ async def api_estimate(request: Request) -> JSONResponse:
             except AdapterError:
                 # The chart is still estimable; the build just goes unpriced.
                 build_bytes = None
+        volume_bytes = None
+        volume_over = False
+        if _bool(form, "volume_open"):
+            # A second job, judged against the cap on its own like the chart.
+            try:
+                vsql = volume_sql_from_form(form)
+                probe = await run_in_threadpool(warehouse.run, vsql, dry_run=True)
+                volume_bytes = int(probe.bytes_processed or 0)
+            except BytesCapError as exc:
+                volume_over = True
+                volume_bytes = exc.bytes_processed
+            except (ValueError, AdapterError):
+                volume_bytes = None
     except BytesCapError as exc:
         payload = _estimate_payload(
             exc.bytes_processed,
@@ -838,6 +859,11 @@ async def api_estimate(request: Request) -> JSONResponse:
     payload = _estimate_payload(
         total, conn.get("maximum_bytes_billed"), over_cap=False
     )
+    if volume_bytes is not None and total is not None:
+        payload["bytes"] = total + volume_bytes
+        payload["volume_bytes"] = volume_bytes
+    if volume_over:
+        payload["volume_over_cap"] = True
     if plan.builds():
         payload["managed_build"] = [cp.column.label for cp in plan.builds()]
     # One short line before the run: the chip carries the bytes, this carries
@@ -1016,6 +1042,51 @@ async def api_run(request: Request) -> JSONResponse:
     if managed_note:
         body["managed_note"] = managed_note
     return JSONResponse(body)
+
+
+@app.post("/api/volume")
+async def api_volume(request: Request) -> JSONResponse:
+    """The event volume panel's job. Writes nothing: /api/run saves the form."""
+    form = await request.json()
+    sql = None
+    try:
+        form = await run_in_threadpool(ensure_epoch, form)
+        asked_at = _now_in_zone(form)
+        conn = connection_from_form(form)
+        _spec, names, grain = volume_spec_from_form(form)
+        sql = volume_sql_from_form(form)
+        warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
+        result = await run_in_threadpool(warehouse.run, sql)
+    except BytesCapError as exc:
+        return _cap_fail(exc, sql, form)
+    except (ValueError, AdapterError, LookupError, ImportError) as exc:
+        return _fail(exc, sql)
+    raw = []
+    for r in result.rows:
+        item = {str(k): v for k, v in r.items()}
+        item["bucket"] = str(r.get("bucket", ""))
+        raw.append(item)
+    limit = query_row_limit(form)
+    truncated = len(raw) >= limit
+    rows = volume_rows(raw, form, names, asked_at, truncated=truncated)
+    return JSONResponse(
+        {
+            "ok": True,
+            "sql": sql,
+            "grain": grain,
+            "week_start": _week_start(form),
+            "names": [
+                {"event": name, "card": card}
+                for name, card in zip(names, volume_cards(form, names))
+            ]
+            or [{"event": None, "card": 0}],
+            "rows": rows,
+            "note": volume_note(rows, grain, asked_at.date()),
+            "unusual": volume_unusual(rows),
+            "truncated": truncated,
+            "limit": limit,
+        }
+    )
 
 
 @app.post("/api/funnel/save")

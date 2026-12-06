@@ -768,11 +768,18 @@ def annotate_incomplete(
     *,
     today: date | None = None,
     now: datetime | None = None,
+    grain: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Mark the current grain when the window includes it. Trailing only."""
-    grain = str(form.get("grain") or "day").strip().lower()
-    if grain not in _GRAINS:
-        grain = "day"
+    """Mark the current grain when the window includes it. Trailing only.
+
+    ``grain`` buckets the rows at another grain than the form's over the
+    form's own range (the event volume panel's day or hour under a cyclic chart).
+    """
+    form_grain = str(form.get("grain") or "day").strip().lower()
+    if form_grain not in _GRAINS:
+        form_grain = "day"
+    if grain is None:
+        grain = form_grain
     if grain in _CYCLIC_GRAINS:
         return [dict(row, incomplete=False) for row in rows]
     if now is None:
@@ -781,7 +788,7 @@ def annotate_incomplete(
         today = now.date()
     mode, unit, _n = _normalize_range(form)
     hide_current = mode == "previous" or (
-        mode == "last" and not _include_current(form, grain, unit)
+        mode == "last" and not _include_current(form, form_grain, unit)
     )
     out: list[dict[str, Any]] = []
     if grain == "hour":
@@ -2214,6 +2221,37 @@ def _active_present(form: dict[str, Any]) -> bool:
     return any(_unit_is_active(form, u) for u in units)
 
 
+def _bucket_expr(form: dict[str, Any], grain: str) -> str:
+    """The x-axis expression over ``fc_event_ts`` at ``grain``.
+
+    The chart and the event volume panel both bucket through this, so a bar
+    always sits under its point.
+    """
+    tz = _sql_string(_reporting_timezone(form))
+    kind = _event_time_kind(form)
+    # `as_instant` has already applied the column's own zone or epoch one CTE
+    # earlier, so for those two kinds the bucket must not apply it again:
+    # BigQuery rejects `TIMESTAMP(TIMESTAMP, STRING)` outright, and a DATETIME
+    # with a named zone could not chart at all. The replacement is "utc", NOT
+    # "instant", and that is a dialect fact: on BigQuery `as_instant` yields a
+    # real TIMESTAMP, but on Snowflake it yields TIMESTAMP_NTZ holding UTC
+    # wall clock. "utc" describes both - a no-op cast on BigQuery, and
+    # Snowflake's explicit CONVERT_TIMEZONE('UTC', tz, x) - whereas "instant"
+    # would send Snowflake down the single-target form that reads NTZ as
+    # SESSION-local: silently wrong numbers rather than an error.
+    # Every other kind keeps its name. "reporting" denotes wall clock the cast
+    # preserves, and "instant" is a column that was already an instant, whose
+    # single-target CONVERT_TIMEZONE is deliberate and separately tested.
+    bucket_kind = _instant_kind(kind)
+    if grain == "hour":
+        return f"factcat_hour_trunc(fc_event_ts, {tz}, '{bucket_kind}')"
+    if grain == "hour_of_day":
+        return f"factcat_hour_of_day(fc_event_ts, {tz}, '{bucket_kind}')"
+    if grain == "day_of_week":
+        return f"factcat_dow(fc_event_ts, {tz}, '{bucket_kind}')"
+    return f"CAST({_ps('fc_event_ts', grain, form, 0, bucket_kind)} AS DATE)"
+
+
 def spec_from_form(
     form: dict[str, Any],
     *,
@@ -2292,34 +2330,9 @@ def spec_from_form(
     if breakdown_at not in BREAKDOWN_AT:
         raise ValueError("breakdown_at must be rows, first, last, or carried")
 
-    tz = _sql_string(_reporting_timezone(form))
-    kind = _event_time_kind(form)
-    # `as_instant` has already applied the column's own zone or epoch one CTE
-    # earlier, so for those two kinds the bucket must not apply it again:
-    # BigQuery rejects `TIMESTAMP(TIMESTAMP, STRING)` outright, and a DATETIME
-    # with a named zone could not chart at all. The replacement is "utc", NOT
-    # "instant", and that is a dialect fact: on BigQuery `as_instant` yields a
-    # real TIMESTAMP, but on Snowflake it yields TIMESTAMP_NTZ holding UTC
-    # wall clock. "utc" describes both - a no-op cast on BigQuery, and
-    # Snowflake's explicit CONVERT_TIMEZONE('UTC', tz, x) - whereas "instant"
-    # would send Snowflake down the single-target form that reads NTZ as
-    # SESSION-local: silently wrong numbers rather than an error.
-    # Every other kind keeps its name. "reporting" denotes wall clock the cast
-    # preserves, and "instant" is a column that was already an instant, whose
-    # single-target CONVERT_TIMEZONE is deliberate and separately tested.
-    bucket_kind = _instant_kind(kind)
-    if measure == "active":
-        # Days are the unit of an active count; Week and Month reduce to a
-        # point per period afterwards (collapse_active_rows).
-        bucket = f"CAST({_ps('fc_event_ts', 'day', form, 0, bucket_kind)} AS DATE)"
-    elif grain == "hour":
-        bucket = f"factcat_hour_trunc(fc_event_ts, {tz}, '{bucket_kind}')"
-    elif grain == "hour_of_day":
-        bucket = f"factcat_hour_of_day(fc_event_ts, {tz}, '{bucket_kind}')"
-    elif grain == "day_of_week":
-        bucket = f"factcat_dow(fc_event_ts, {tz}, '{bucket_kind}')"
-    else:
-        bucket = f"CAST({_ps('fc_event_ts', grain, form, 0, bucket_kind)} AS DATE)"
+    # Days are the unit of an active count; Week and Month reduce to a
+    # point per period afterwards (collapse_active_rows).
+    bucket = _bucket_expr(form, "day" if measure == "active" else grain)
     return EventsSpec(
         table=table,
         entity=entity,
@@ -2509,9 +2522,14 @@ def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
         )
     else:
         sql = events_sql(spec_from_form(form, managed=managed), dialect=dialect)
+    grain = str(form.get("grain") or "day").strip().lower()
+    return _row_fused(sql, form, grain)
+
+
+def _row_fused(sql: str, form: dict[str, Any], grain: str) -> str:
+    """``sql`` under the result-row crash fuse, keeping the most recent rows."""
     n = query_row_limit(form)
     inner = _indent_sql(sql.rstrip(), 4)
-    grain = str(form.get("grain") or "day").strip().lower()
     order = (
         "bucket"
         if grain == "hour" or grain in _CYCLIC_GRAINS
@@ -2534,6 +2552,253 @@ def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
         f") AS _fc_recent\n"
         f"ORDER BY {order}"
     )
+
+
+# --- Event volume panel -------------------------------------------------------
+#
+# Rows per charted event name per period, unfiltered, over the chart's range,
+# so a missing or partial load is visible beside the numbers it distorts.
+
+VOLUME_EVENT = "fc_event"
+VOLUME_MIN_PERIODS = 4
+# A cycle folds time onto itself and would hide a gap, so the panel unrolls it.
+_VOLUME_GRAIN = {"day_of_week": "day", "hour_of_day": "hour"}
+_WEEKDAY_ABBR = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_WEEKDAY_NAME = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def volume_grain(form: dict[str, Any]) -> str:
+    grain = _grain(form)
+    return _VOLUME_GRAIN.get(grain, grain)
+
+
+def volume_names(form: dict[str, Any]) -> list[str]:
+    """Every event name on the cards, "Any of" members split, first card first.
+
+    Empty when no event-name column is mapped: the panel then counts all rows.
+    """
+    if not str(form.get("event_column") or "").strip():
+        return []
+    names = _charted_event_names(form)
+    if not names:
+        raise ValueError("event name is required")
+    return names
+
+
+def volume_cards(form: dict[str, Any], names: list[str]) -> list[int]:
+    """For each name, the index of the first card that names it (its colour)."""
+    units = _series_units(form)
+    out: list[int] = []
+    for name in names:
+        idx = next((i for i, u in enumerate(units) if name in _unit_event_names(u)), 0)
+        out.append(idx)
+    return out
+
+
+def volume_spec_from_form(
+    form: dict[str, Any],
+) -> tuple[EventsSpec, list[str], str]:
+    """The panel's query as an ``EventsSpec``: ``COUNT(*)`` per name per period.
+
+    Card filters, the group-by, the measure and an Active users lookback are
+    deliberately absent: the question is whether rows arrived in the range shown.
+    """
+    table = _ident_table(str(form.get("table") or ""), "table")
+    entity = (form.get("entity") or "").strip()
+    if not entity:
+        raise ValueError("entity is required (no default column)")
+    entity = _ident_column(entity, "entity")
+    event_time_col = _ident_column(str(form.get("event_time") or ""), "event_time")
+    grain = volume_grain(form)
+    names = volume_names(form)
+    clauses = _time_clauses(form, event_time_col)
+    breakdowns: tuple[str, ...] = ()
+    labels: tuple[str, ...] = ()
+    if names:
+        event_column = _ident_column(str(form.get("event_column")).strip(), "event_column")
+        clauses.append(_event_names_clause(event_column, names))
+        breakdowns = (event_column,)
+        labels = (VOLUME_EVENT,)
+    spec = EventsSpec(
+        table=table,
+        entity=entity,
+        event_time=_event_time_lhs(event_time_col, form),
+        measure="total",
+        bucket=_bucket_expr(form, grain),
+        where=" AND ".join(clauses),
+        exact=True,
+        breakdowns=breakdowns,
+        breakdown_labels=labels,
+        top_n=max(1, len(names)),
+        include_other=False,
+    )
+    return spec, names, grain
+
+
+def volume_sql_from_form(form: dict[str, Any]) -> str:
+    """Panel SQL under the same row fuse as the chart."""
+    spec, names, grain = volume_spec_from_form(form)
+    dialect = form_kind(form)
+    top = None
+    if names:
+        # The names themselves are the pick, so no ranking pass scans the table.
+        top = transpile(
+            " UNION ALL ".join(f"SELECT {_sql_string(n)} AS fc_bd_0" for n in names),
+            dialect,
+        )
+    return _row_fused(events_sql(spec, dialect=dialect, top_labels_sql=top), form, grain)
+
+
+def _volume_key_text(key: date | datetime) -> str:
+    if isinstance(key, datetime):
+        return key.strftime("%Y-%m-%d %H:%M:%S")
+    return key.isoformat()
+
+
+def _median(values: list[int]) -> float:
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return float(ordered[mid])
+    return (ordered[mid - 1] + ordered[mid]) / 2
+
+
+def volume_rows(
+    rows: list[dict[str, Any]],
+    form: dict[str, Any],
+    names: list[str],
+    now: datetime,
+    *,
+    truncated: bool = False,
+) -> list[dict[str, Any]]:
+    """Every period of the range for every name, with flags.
+
+    A period with no rows is 0, the current period is partial and never
+    flagged, and a complete period is ``empty``, ``low`` (half or less) or
+    ``high`` (one and a half times or more) against that name's typical
+    period: the median of its other complete non-zero periods, at Day grain
+    of the same weekday when two or more of those exist.
+    """
+    grain = volume_grain(form)
+    grid = _period_grid(form, grain, now)
+    labels: list[str | None] = list(names) if names else [None]
+    counts: dict[tuple[Any, str | None], int] = {}
+    for row in rows:
+        key = _period_key(row.get("bucket"), grain)
+        if key is None:
+            continue
+        name = row.get(VOLUME_EVENT) if names else None
+        if names and name not in names:
+            continue
+        counts[(key, name)] = counts.get((key, name), 0) + int(row.get("value") or 0)
+    in_grid = set(grid)
+    order = list(grid)
+    if truncated and counts:
+        # Under the fuse the earliest periods were cut: fill nothing before what came back.
+        earliest = min(key for key, _name in counts)
+        order = sorted({k for k in grid if k > earliest} | {k for k, _n in counts})
+    out: list[dict[str, Any]] = []
+    for key in order:
+        for name in labels:
+            if (key, name) not in counts and key not in in_grid:
+                continue
+            out.append(
+                {
+                    "bucket": _volume_key_text(key),
+                    "event": name,
+                    "rows": counts.get((key, name), 0),
+                }
+            )
+    out = annotate_incomplete(out, form, now=now, grain=grain)
+    for row in out:
+        row.update(flag=None, typical=None, same_weekday=False)
+    for name in labels:
+        own = [r for r in out if r["event"] == name and not r["incomplete"]]
+        if len(own) < VOLUME_MIN_PERIODS:
+            continue
+        for row in own:
+            others = [r for r in own if r is not row and r["rows"] > 0]
+            if grain == "day":
+                weekday = date.fromisoformat(row["bucket"][:10]).weekday()
+                same = [
+                    r for r in others
+                    if date.fromisoformat(r["bucket"][:10]).weekday() == weekday
+                ]
+                if len(same) >= 2:
+                    others = same
+                    row["same_weekday"] = True
+            if not others:
+                continue
+            typical = _median([r["rows"] for r in others])
+            row["typical"] = typical
+            if row["rows"] == 0:
+                row["flag"] = "empty"
+            elif 2 * row["rows"] <= typical:
+                row["flag"] = "low"
+            elif 2 * row["rows"] >= 3 * typical:
+                row["flag"] = "high"
+    return out
+
+
+def volume_unusual(rows: list[dict[str, Any]]) -> int:
+    """How many periods carry at least one flag."""
+    return len({r["bucket"] for r in rows if r.get("flag")})
+
+
+def _approx(value: float) -> str:
+    if value >= 10 or float(value).is_integer():
+        return f"{round(value):,}"
+    return f"{value:.1f}"
+
+
+def _volume_when(bucket: str, grain: str, today: date) -> str:
+    d = date.fromisoformat(bucket[:10])
+    day = _caption_day(d, today)
+    if grain == "week":
+        return f"in the week of {day}"
+    if grain == "month":
+        month = _MONTH_ABBR[d.month - 1]
+        return f"in {month}" if d.year == today.year else f"in {month} {d.year}"
+    when = f"on {_WEEKDAY_ABBR[d.weekday()]} {day}"
+    if grain == "hour":
+        when += f" at {bucket[11:16]}"
+    return when
+
+
+def volume_note(
+    rows: list[dict[str, Any]], grain: str, today: date, *, shown: int = 3
+) -> list[dict[str, str]] | None:
+    """The one sentence under the panel, as segments; None when nothing is flagged.
+
+    ``{"text": …}`` is plain and ``{"event": …}`` is an event name.
+    """
+    flagged = [r for r in rows if r.get("flag")]
+    if not flagged:
+        return None
+    out: list[dict[str, str]] = [{"text": "Unusual: "}]
+    for i, row in enumerate(flagged[:shown]):
+        if i:
+            out.append({"text": ". "})
+        out.append({"event": row["event"] if row["event"] is not None else "All rows"})
+        typical = float(row["typical"])
+        usual = "usually"
+        if row.get("same_weekday"):
+            d = date.fromisoformat(row["bucket"][:10])
+            usual = f"a {_WEEKDAY_NAME[d.weekday()]} is usually"
+        when = _volume_when(row["bucket"], grain, today)
+        if row["flag"] == "empty":
+            text = f" {when}, no rows; {usual} ~{_approx(typical)}"
+        else:
+            pct = round((row["rows"] - typical) / typical * 100)
+            sign = "+" if pct > 0 else "\u2212"
+            text = (
+                f" {when}, {row['rows']:,} row{'' if row['rows'] == 1 else 's'};"
+                f" {usual} ~{_approx(typical)} ({sign}{abs(pct)} %)"
+            )
+        out.append({"text": text})
+    more = len(flagged) - shown
+    out.append({"text": f", and {more} more." if more > 0 else "."})
+    return out
 
 
 FUNNEL_STEP_CAP = 10

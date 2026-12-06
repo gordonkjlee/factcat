@@ -107,6 +107,7 @@ DEFAULTS: dict[str, Any] = {
     "pane_chart_open": True,
     "pane_table_open": True,
     "pane_sql_open": False,
+    "pane_volume_open": True,
     "layout_config_px": 0,
     "layout_config_collapsed": False,
     "layout_chart_px": 0,
