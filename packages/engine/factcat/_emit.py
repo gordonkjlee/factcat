@@ -24,8 +24,6 @@ def elapsed_days(start: str, end: str, dialect: str) -> str:
     """Whole elapsed 24-hour days from ``start`` to ``end``, floored, in DuckDB
     dialect. The result may still hold ``ELAPSED_OPERAND`` calls to splice
     after transpiling. A ``'day'`` difference would count calendar boundaries."""
-    # Milliseconds, the finest unit every SUPPORTED dialect's date_diff takes
-    # (Trino and Presto refuse microseconds).
     return floor_div(elapsed_millis(start, end, dialect), MILLIS_PER_DAY)
 
 

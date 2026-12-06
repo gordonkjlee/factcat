@@ -830,14 +830,16 @@ def elapsed_operand(expr: str, dialect: str) -> str:
 
 def elapsed_millis(start: str, end: str, dialect: str) -> str:
     """Milliseconds from ``start`` to ``end``, in DuckDB dialect for the
-    transpiler. Holds ``ELAPSED_OPERAND`` calls to splice afterwards."""
+    transpiler. Off Postgres it holds ``ELAPSED_OPERAND`` calls to splice."""
     if dialect == "postgres":
         # An epoch keeps a TIMESTAMPTZ's instant and reads a DATE as midnight
-        # UTC, whatever the session zone. The cast rounds as sqlglot's did.
+        # UTC, whatever the session zone. The cast rounds to a whole millisecond.
         return (
             f"CAST((EXTRACT(EPOCH FROM {end}) - EXTRACT(EPOCH FROM {start})) "
             "* 1000 AS BIGINT)"
         )
+    # Milliseconds, the finest unit every SUPPORTED dialect's date_diff takes
+    # (Trino and Presto refuse microseconds).
     return (
         f"date_diff('millisecond', {ELAPSED_OPERAND}({start}), "
         f"{ELAPSED_OPERAND}({end}))"
