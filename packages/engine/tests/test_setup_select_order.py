@@ -74,7 +74,7 @@ def test_the_page_keeps_the_servers_order_for_quoted_names(monkeypatch, tmp_path
 
 @needs_node
 def test_other_selects_still_sort_by_raw_value():
-    assert _rank(["b", '"a"', "A2"], False) == ['"a"', "A2", "b"]
+    assert _rank(["b", '"z"', "A2"], False) == ['"z"', "A2", "b"]
 
 
 def test_identifier_steps_hand_their_flag_to_the_select():
