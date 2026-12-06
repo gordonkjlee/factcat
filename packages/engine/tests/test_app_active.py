@@ -7,7 +7,15 @@ Mutations that turn this file red:
 - drop the ``lookback_days`` widening in ``_time_clauses``: the first days
   of the range undercount (``test_first_day_counts_the_days_before_the_range``);
 - keep every daily row at Week grain (skip ``collapse_active_rows``): the
-  week test sees seven points per week.
+  week test sees seven points per week;
+- say "the current week shows today's value" whatever the range: the
+  caption tests with the current period left out see the clause;
+- take a period's last day as its as-of day even past the range's end: the
+  cut-short week of ``test_a_range_ending_inside_a_week...`` reads 0;
+- drop a period's days when none is its as-of day: the midweek-only tests
+  lose the line;
+- write the grain refusal out again in the page or a raise: the
+  one-sentence test.
 """
 
 from __future__ import annotations
@@ -21,12 +29,16 @@ import pytest
 
 from factcat_app.config import DEFAULTS
 from factcat_app.query import (
+    ACTIVE_GRAIN_REASON,
     WAREHOUSE_KINDS,
+    active_caption,
     active_name,
     annotate_incomplete,
     collapse_active_rows,
     events_sql_from_form,
+    fill_periods,
     spec_from_form,
+    window_days,
 )
 
 # The app reports in UTC here (no reporting time zone set), so the fixture's
@@ -240,9 +252,12 @@ def test_collapse_leaves_other_measures_and_day_grain_alone():
 
 
 def test_collapse_keeps_as_of_day_and_today():
-    form = {"measure": "active", "grain": "week", "week_start": "monday", "series": []}
+    form = {
+        "measure": "active", "grain": "week", "week_start": "monday", "series": [],
+        "range_mode": "this", "range_unit": "month",
+    }
     rows = [{"bucket": f"2026-11-{d:02d}", "value": d} for d in range(2, 12)]
-    out = collapse_active_rows(rows, form, today=date(2026, 11, 11))
+    out = collapse_active_rows(rows, form, now=datetime(2026, 11, 11, 12, tzinfo=timezone.utc))
     # Mon 2 Nov week ends Sun 8 Nov; Mon 9 Nov week is current, as of Wed 11.
     assert out == [
         {"bucket": "2026-11-02", "value": 8},
@@ -385,6 +400,7 @@ def test_caption_lists_every_window_and_the_as_of_rule():
     form = _form(
         kind="bigquery",
         grain="month",
+        include_current=True,
         series=[
             {"measure": "active", "window_days": 30},
             {"measure": "active", "window_days": 1},
@@ -458,3 +474,190 @@ def test_estimate_prices_the_lookback(monkeypatch, tmp_path):
     TestClient(app).post("/api/estimate", json={**body, "window_days": 1})
     priced = [c for c in warehouse.run.call_args_list if c.kwargs.get("dry_run")]
     assert priced and "INTERVAL (-" not in priced[-1].args[0]
+
+
+# ---- the caption's current-period clause ------------------------------------
+
+
+@pytest.mark.parametrize("grain", ["week", "month"])
+def test_caption_speaks_of_the_current_period_only_when_the_range_has_it(grain):
+    last_day = f"A {grain} shows the value on its last day"
+    current = f"{last_day}; the current {grain} shows today's value."
+    ranged = dict(kind="bigquery", grain=grain, range_unit=grain, range_n=4)
+    assert active_caption(_form(**ranged, include_current=True)).endswith(current)
+    assert active_caption(_form(**ranged, range_mode="this")).endswith(current)
+    for off in (
+        _form(**ranged, include_current=False),
+        _form(**ranged),  # the toggle's default at Week and Month is off
+        _form(**ranged, range_mode="previous"),
+    ):
+        text = active_caption(off)
+        assert text.endswith(last_day + "."), text
+        assert "today" not in text
+
+
+def test_run_endpoint_caption_follows_the_include_toggle(monkeypatch, tmp_path):
+    body, _ = _api_run(monkeypatch, tmp_path, [], include_current=False)
+    assert body["active_note"].endswith("A week shows the value on its last day.")
+    body, _ = _api_run(monkeypatch, tmp_path, [], include_current=True)
+    assert body["active_note"].endswith("the current week shows today's value.")
+
+
+# ---- a range that ends before today -----------------------------------------
+
+
+def _period_end(day: date, grain: str) -> date:
+    if grain == "week":
+        return day - timedelta(days=day.weekday()) + timedelta(days=6)
+    return (day.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+
+
+@pytest.mark.parametrize("grain,window", [("week", 7), ("month", 30)])
+def test_a_custom_range_is_snapped_to_whole_periods(con, grain, window):
+    """Why the page cannot end a Week or Month chart inside a period: the
+    server widens a custom range to the periods it touches, so the last
+    point is still that period's own last day."""
+    # A day that is never its period's last one, in a period that is over.
+    end = _period_end(TODAY - timedelta(days=45), grain) - timedelta(days=2)
+    form = _form(
+        window_days=window, grain=grain, range_mode="custom", custom_kind="absolute",
+        start_date=(end - timedelta(days=3)).isoformat(), end_date=end.isoformat(),
+    )
+    snapped = _period_end(end, grain)
+    assert window_days(form)[1] == snapped
+    points = fill_periods(collapse_active_rows(_run(con, form), form), form)
+    assert len(points) == 1
+    assert points[0]["value"] == _truth(snapped, window)
+
+
+def test_a_range_ending_inside_a_week_shows_that_week_as_of_its_last_day(con):
+    """No picker offers it, but the form takes a range coarser than the
+    grain: last month by week ends inside a week unless the month ended on
+    a Sunday. That week is the value on the month's last day, not 0."""
+    form = _form(window_days=7, grain="week", range_mode="previous", range_unit="month")
+    month_end = TODAY.replace(day=1) - timedelta(days=1)
+    assert window_days(form)[1] == month_end
+    # The same days through a custom range: the test database has no
+    # month arithmetic for the relative one.
+    days = _form(
+        window_days=7, range_mode="custom", custom_kind="absolute",
+        start_date=month_end.replace(day=1).isoformat(), end_date=month_end.isoformat(),
+    )
+    rows = fill_periods(collapse_active_rows(_run(con, days), form), form)
+    got = {date.fromisoformat(_iso(r["bucket"])): r["value"] for r in rows}
+    week = month_end - timedelta(days=month_end.weekday())
+    assert max(got) == week
+    for start, value in got.items():
+        assert value == _truth(min(start + timedelta(days=6), month_end), 7), start
+
+
+def test_collapse_takes_the_ranges_last_day_for_a_week_it_cuts_short():
+    # Mon 2 Nov to Sun 8 Nov is whole; November ends on Mon 30.
+    form = {"measure": "active", "grain": "week", "range_mode": "previous", "range_unit": "month"}
+    rows = [{"bucket": f"2026-11-{d:02d}", "value": d} for d in (7, 8, 29, 30)]
+    out = collapse_active_rows(rows, form, now=datetime(2026, 12, 16, 12, tzinfo=timezone.utc))
+    assert out == [
+        {"bucket": "2026-11-02", "value": 8},
+        {"bucket": "2026-11-23", "value": 29},
+        {"bucket": "2026-11-30", "value": 30},
+    ]
+
+
+# ---- a period whose as-of day has no rows -----------------------------------
+
+
+@pytest.fixture()
+def midweek(monkeypatch):
+    """One entity, active on one day that is never a period's last: the
+    Wednesday three weeks back, or the day before it when that Wednesday
+    ends its month."""
+    monkeypatch.setattr("factcat_app.query.WAREHOUSE_KINDS", (*WAREHOUSE_KINDS, "duckdb"))
+    day = TODAY - timedelta(days=TODAY.weekday() + 19)
+    if day == _period_end(day, "month"):
+        day -= timedelta(days=1)
+    connection = duckdb.connect()
+    connection.execute(
+        "CREATE TABLE main.events (user_id VARCHAR, event_name VARCHAR, occurred_at TIMESTAMP)"
+    )
+    connection.execute("INSERT INTO main.events VALUES ('u', 'view', ?)", [f"{day} 12:00:00"])
+    return connection, day
+
+
+@pytest.mark.parametrize("grain,n", [("week", 6), ("month", 3)])
+@pytest.mark.parametrize("window", [1, 7, 30])
+def test_a_period_whose_last_day_has_no_rows_is_zero_not_missing(midweek, grain, n, window):
+    con, day = midweek
+    first = TODAY - timedelta(days=TODAY.weekday() + 35)
+    if grain == "month":
+        first = (TODAY.replace(day=1) - timedelta(days=40)).replace(day=1)
+    form = _form(
+        window_days=window, grain=grain, range_mode="custom", custom_kind="absolute",
+        start_date=first.isoformat(), end_date=TODAY.isoformat(),
+    )
+    rows = annotate_incomplete(fill_periods(collapse_active_rows(_run(con, form), form), form), form)
+    got = {date.fromisoformat(_iso(r["bucket"])): r["value"] for r in rows}
+    # Every period of the range is on the chart, counted or 0.
+    assert len(got) == n
+    for start, value in got.items():
+        as_of = min(_period_end(start, grain), TODAY)
+        active = day <= as_of < day + timedelta(days=window)
+        assert value == (1 if active else 0), (start, as_of)
+    # The entity's own period is there even when its last day counted nobody.
+    assert any(start <= day <= _period_end(start, grain) for start in got)
+
+
+def test_run_endpoint_keeps_a_week_whose_last_day_has_no_rows(monkeypatch, tmp_path):
+    monday = TODAY - timedelta(days=TODAY.weekday() + 14)
+    rows = [{"bucket": str(monday + timedelta(days=2)), "value": 5}]
+    body, _ = _api_run(monkeypatch, tmp_path, rows, window_days=1)
+    weeks = [monday + timedelta(days=7 * k) for k in (-1, 0, 1, 2)]
+    assert body["rows"] == [
+        {"bucket": w.isoformat(), "value": 0, "incomplete": w == weeks[-1]} for w in weeks
+    ]
+
+
+def test_collapse_zeroes_each_line_apart_and_drops_days_after_the_as_of_day():
+    form = {
+        "measure": "active", "grain": "week", "range_mode": "previous", "range_unit": "month",
+    }
+    rows = [
+        {"bucket": "2026-11-04", "series": "a", "fc_roll": 1, "value": 3},
+        {"bucket": "2026-11-05", "series": "a", "fc_roll": 1, "value": 2},
+        {"bucket": "2026-11-05", "series": "b", "fc_roll": 0, "value": 9},
+        {"bucket": "2026-11-08", "series": "c", "fc_roll": 1, "value": 4},
+        # Past the range's last day (Mon 30 Nov): never a point, never a 0.
+        {"bucket": "2026-12-01", "series": "a", "fc_roll": 1, "value": 7},
+    ]
+    out = collapse_active_rows(rows, form, now=datetime(2026, 12, 16, 12, tzinfo=timezone.utc))
+    assert out == [
+        {"bucket": "2026-11-02", "series": "a", "value": 0},
+        {"bucket": "2026-11-05", "series": "b", "value": 9},
+        {"bucket": "2026-11-02", "series": "c", "value": 4},
+    ]
+
+
+# ---- one sentence for the grain refusal -------------------------------------
+
+
+def test_the_page_and_the_server_refuse_a_grain_in_the_same_words(monkeypatch, tmp_path):
+    import json
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+
+    import factcat_app
+    from factcat_app.main import app
+
+    for grain in ("hour", "hour_of_day", "day_of_week"):
+        with pytest.raises(ValueError) as refused:
+            spec_from_form(_form(grain=grain, kind="bigquery"))
+        assert str(refused.value) == ACTIVE_GRAIN_REASON
+    body, _ = _api_run(monkeypatch, tmp_path, [], grain="hour", range_unit="hour")
+    assert body["error"] == ACTIVE_GRAIN_REASON
+    html = TestClient(app).get("/events").text
+    assert f"const ACTIVE_GRAIN_REASON = {json.dumps(ACTIVE_GRAIN_REASON)};" in html
+    # Written once: every raise and the page read the constant.
+    app_dir = Path(factcat_app.__file__).parent
+    assert (app_dir / "query.py").read_text(encoding="utf-8").count(ACTIVE_GRAIN_REASON) == 1
+    for template in (app_dir / "templates").glob("*.html"):
+        assert "Choose Day, Week or Month" not in template.read_text(encoding="utf-8")

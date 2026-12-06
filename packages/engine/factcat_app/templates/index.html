@@ -3690,7 +3690,7 @@ function relabelMeasures() {
 // a series uses it. The caption itself comes from the server (active_note).
 function syncActive(series) {
   const ACTIVE_BLOCKED_GRAINS = ["hour", "day_of_week", "hour_of_day"];
-  const ACTIVE_GRAIN_REASON = "Active users are counted over days. Choose Day, Week or Month.";
+  const ACTIVE_GRAIN_REASON = {{ active_grain_reason|tojson }};
   const active = series.some((u) => u.measure === "active");
   for (const o of grainEl.options) {
     if (!ACTIVE_BLOCKED_GRAINS.includes(o.value)) continue;
