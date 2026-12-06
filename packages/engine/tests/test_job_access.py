@@ -325,6 +325,31 @@ def test_snowflake_denial_blocks_a_save_whose_role_and_warehouse_were_disabled(m
     assert json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8")).get("database") != "DB"
 
 
+def test_a_quoted_warehouse_pick_is_saved_probed_and_run_under_one_spelling(monkeypatch, tmp_path):
+    """A case-sensitive warehouse is offered quoted; dropping the quotes anywhere
+    between the picker, the probe, the file and the run names another warehouse."""
+    from factcat_app.catalog import sf_auth
+    from factcat_app.query import connection_from_form
+
+    client = _client(monkeypatch, tmp_path)
+    pick = '"my_wh"'
+    body = {"kind": "snowflake", "account": "xy", "user": "U", "role": "R", "warehouse": pick}
+    probed: list[str] = []
+
+    def verdict(form):
+        probed.append(sf_auth(form)["warehouse"])
+        return {"status": "ok", "role": "R", "warehouse": "my_wh"}
+
+    monkeypatch.setattr(main_mod, "job_access_from_form", verdict)
+    client.post("/api/job_access", json=body)
+    assert client.post("/api/save", json=body).json()["ok"] is True
+    stored = json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8"))
+    assert stored["warehouse"] == pick
+    assert probed == [pick]
+    assert connection_from_form(stored)["warehouse"] == pick
+    assert job_access_key(stored) != job_access_key({**stored, "warehouse": "my_wh"})
+
+
 def test_key_separates_billing_projects_and_credentials():
     assert job_access_key(_bq()) != job_access_key(_bq(project="q"))
     assert job_access_key(_bq()) != job_access_key(_bq(credentials="k.json"))

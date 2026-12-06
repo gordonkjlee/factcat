@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import re
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -103,6 +104,15 @@ def _require_ident(value: str, label: str) -> str:
 
 def _quote_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
+
+
+_BARE_IDENT = re.compile(r"[A-Z_][A-Z0-9_$]*")
+
+
+def _offer_ident(name: str) -> str:
+    """A stored name as an identifier that resolves back to it: Snowflake
+    upper-cases a bare one, so anything else is offered quoted."""
+    return name if _BARE_IDENT.fullmatch(name) else _quote_ident(name)
 
 
 def _sql_like(name: str) -> str:
@@ -460,7 +470,7 @@ def list_warehouses(
             text = str(name)
             names.append(text)
             if _flag_yes(_row_get(row, "is_default")):
-                default = text
+                default = _offer_ident(text)
     except (AdapterError, ImportError, ValueError):
         raise
     except Exception as exc:
@@ -470,7 +480,7 @@ def list_warehouses(
             cur.close()
         if ctx is not None:
             ctx.close()
-    names = sorted(names, key=str.lower)
+    names = [_offer_ident(n) for n in sorted(names, key=str.lower)]
     return {"warehouses": names, "default": default}
 
 

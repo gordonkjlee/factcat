@@ -173,6 +173,55 @@ def test_list_warehouses_does_not_need_compute_warehouse(snowflake_stack):
     assert payload["default"] == "COMPUTE_WH"
 
 
+def test_list_warehouses_quotes_a_name_that_would_not_survive_upper_casing(snowflake_stack):
+    """A bare pick resolves upper-cased, so only an upper-case name may be offered bare.
+
+    Mutation: offer every name bare again and this goes red.
+    """
+    snowflake_stack.cur.description = [("name",), ("is_default",)]
+    snowflake_stack.cur.fetchall.return_value = [
+        ("COMPUTE_WH", "N"),
+        ("my_wh", "Y"),
+        ("Mixed Case", "N"),
+        ('odd"name', "N"),
+        ("9LIVES", "N"),
+    ]
+    payload = list_warehouses(
+        account="xy12345", user="ANALYST", private_key_path=snowflake_stack.key
+    )
+    assert payload["warehouses"] == [
+        '"9LIVES"',
+        "COMPUTE_WH",
+        '"Mixed Case"',
+        '"my_wh"',
+        '"odd""name"',
+    ]
+    assert payload["default"] == '"my_wh"'
+
+
+@pytest.mark.parametrize("stored", ["COMPUTE_WH", "my_wh", "Mixed Case", 'odd"name'])
+def test_a_listed_warehouse_is_the_one_the_probe_finds(snowflake_stack, stored):
+    """The offered spelling goes to the driver as listed and reads back as the stored name.
+
+    Mutation: offer every name bare again and the lower-case ones are refused.
+    """
+    snowflake_stack.cur.description = [("name",), ("is_default",)]
+    snowflake_stack.cur.fetchall.return_value = [(stored, "N")]
+    offered = list_warehouses(
+        account="xy12345", user="ANALYST", private_key_path=snowflake_stack.key
+    )["warehouses"][0]
+    snowflake_stack.cur.description = [("FC_ROLE",), ("FC_WH",)]
+    snowflake_stack.cur.fetchall.return_value = [("ANALYST", stored)]
+    got = can_run_statement(
+        account="xy12345",
+        user="ANALYST",
+        warehouse=offered,
+        private_key_path=snowflake_stack.key,
+    )
+    assert snowflake_stack.connector.connect.call_args.kwargs["warehouse"] == offered
+    assert got["warehouse"] == stored
+
+
 def test_list_roles_uses_grants_to_user(snowflake_stack):
     snowflake_stack.cur.description = [("role",)]
     snowflake_stack.cur.fetchall.return_value = [("PUBLIC",), ("ANALYST",)]
