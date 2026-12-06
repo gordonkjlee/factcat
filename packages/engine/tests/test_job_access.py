@@ -249,7 +249,8 @@ def _google(status, message, reason):
     gexc = pytest.importorskip("google.api_core.exceptions")
 
     kind = {403: gexc.Forbidden, 404: gexc.NotFound, 400: gexc.BadRequest}[status]
-    return kind(message, errors=[{"message": message, "domain": "global", "reason": reason}])
+    errors = [{"message": message, "domain": "global", "reason": reason}] if reason else []
+    return kind(message, errors=errors)
 
 
 def test_job_denial_is_read_from_the_clients_own_error():
@@ -268,8 +269,9 @@ def test_job_denial_is_read_from_the_clients_own_error():
         (404, "Not found: Project p (needed for bigquery.jobs.create)", "notFound"),
         (400, "Invalid value near bigquery.jobs.create", "invalidQuery"),
         (403, "Quota exceeded for bigquery.jobs.create calls", "rateLimitExceeded"),
+        (404, "Not found: Project p (needed for bigquery.jobs.create)", None),
     ],
-    ids=["not-found", "bad-request", "403-other-reason"],
+    ids=["not-found", "bad-request", "403-other-reason", "status-with-no-reason"],
 )
 def test_a_typed_error_that_is_not_an_access_denial_is_not_a_job_denial(shape):
     """Mutation: drop the status or the reason check and one of these goes red."""
