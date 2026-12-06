@@ -112,6 +112,22 @@ def test_bigquery_denial_blocks_autosave(new_page, base_url):
     callout = s.page.locator("#job-access-hint-bq")
     assert callout.is_visible()
     assert "Cannot run queries in proj-a" in callout.inner_text()
+    # Mutation: paint the denial as one text node again and these go red.
+    assert callout.locator("strong").all_inner_texts() == ["Cannot run queries in proj-a."]
+    assert callout.locator("code").all_inner_texts() == ["bigquery.jobs.create"]
+    assert "Job User (bigquery.jobs.create) there." in callout.inner_text()
+    assert s.errors == []
+
+
+def test_a_name_in_the_denial_is_painted_as_text_not_markup(new_page, base_url):
+    """Mutation: build the callout with innerHTML and this goes red."""
+    odd = "<b>proj</b>"
+    s = _open(new_page, base_url, BQ, lambda body: {"ok": True, "status": "denied", "project": odd})
+    s.edit_row_limit("5000")
+    s.settle(probes=1)
+    callout = s.page.locator("#job-access-hint-bq")
+    assert callout.locator("b").count() == 0
+    assert callout.locator("strong").inner_text() == f"Cannot run queries in {odd}."
     assert s.errors == []
 
 
@@ -158,6 +174,11 @@ def test_snowflake_denial_on_role_and_warehouse_blocks_autosave(new_page, base_u
     callout = s.page.locator("#job-access-hint-sf")
     assert callout.is_visible()
     assert "ANALYST has no USAGE on WH" in callout.inner_text()
+    # The same chrome as BigQuery's: the refusal in bold, the privilege as code.
+    assert callout.locator("strong").all_inner_texts() == [
+        "ANALYST has no USAGE on WH, so it cannot run queries there."
+    ]
+    assert callout.locator("code").all_inner_texts() == ["USAGE", "USAGE"]
     assert s.errors == []
 
 
@@ -174,4 +195,5 @@ def test_a_check_that_could_not_run_says_so_and_saves(new_page, base_url, answer
     callout = s.page.locator("#job-access-hint-bq")
     assert callout.is_visible()
     assert "Could not check whether this login can run queries" in callout.inner_text()
+    assert callout.locator("strong, code").count() == 0
     assert s.errors == []

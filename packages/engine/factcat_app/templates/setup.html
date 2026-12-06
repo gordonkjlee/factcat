@@ -935,6 +935,11 @@ function fcSql(name) {
   el.textContent = name;
   return el;
 }
+function fcStrong(...parts) {
+  const el = document.createElement("strong");
+  el.append(...parts);
+  return el;
+}
 function grainParen(grain) {
   const g = String(grain || "").toUpperCase();
   if (g === "DAY") return "partitioned by date";
@@ -1497,30 +1502,36 @@ function paintJobAccess(data) {
   });
   const el = jobAccessEl();
   if (!el || !data) return;
-  let text = "";
+  // Names come from the form and the warehouse: nodes, never markup.
+  let parts;
   if (data.status === "denied" && data.warehouse !== undefined) {
-    text = (data.role || "The default role") + " has no USAGE on " + data.warehouse
-      + ", so it cannot run queries there. Pick a role with USAGE on it, or another warehouse."
-      + " Nothing is saved until then.";
+    parts = [
+      fcStrong((data.role || "The default role") + " has no ", fcSql("USAGE"), " on " + data.warehouse
+        + ", so it cannot run queries there."),
+      " Pick a role with ", fcSql("USAGE"), " on it, or another warehouse. Nothing is saved until then.",
+    ];
   } else if (data.status === "denied") {
     const billing = data.project || projectEl.value.trim();
     const held = dataProjectEl.value.trim();
     const split = held && held !== billing ? held : "";
-    text = "Cannot run queries in " + billing + ". This Google login has no BigQuery Job User (bigquery.jobs.create) there."
+    parts = [
+      fcStrong("Cannot run queries in " + billing + "."),
+      " This Google login has no BigQuery Job User (", fcSql("bigquery.jobs.create"), ") there."
       + (split
         ? " Jobs bill to " + billing + " and the table lives in " + split
           + ": put a project that can run jobs in billing, and keep " + split
           + " under \u201cProject that holds the table\u201d."
         : " Put a project that can run jobs in billing, and put the project that holds the table under \u201cProject that holds the table\u201d.")
-      + " Nothing is saved until then.";
+      + " Nothing is saved until then.",
+    ];
   } else if (data.status === "error") {
-    text = "Could not check whether this login can run queries: "
+    parts = ["Could not check whether this login can run queries: "
       + (data.error || "the check failed").replace(/[.\s]+$/, "")
-      + ". Saving continues; the first chart will say if it cannot.";
+      + ". Saving continues; the first chart will say if it cannot."];
   } else {
     return;
   }
-  el.textContent = text;
+  el.append(...parts);
   el.hidden = false;
 }
 async function requestJobAccess() {
