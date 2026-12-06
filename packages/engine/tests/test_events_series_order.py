@@ -265,3 +265,21 @@ def test_a_card_head_wraps_before_it_squeezes_the_event_name():
     assert "flex-wrap: wrap" in head.group(1)
     floor = re.search(r"min-width:\s*([\d.]+)rem", name.group(1))
     assert floor and float(floor.group(1)) >= 6
+
+
+@needs_node
+def test_an_overlay_title_names_each_event_once():
+    """Three Active cards on page_view title as one page_view, not three."""
+    source = TEMPLATE.read_text(encoding="utf-8")
+    script = "\n".join(
+        [
+            'const rangeChoiceEl = { selectedOptions: [{ textContent: "Last 7 days" }] };',
+            'function measureTitle() { return "Active users"; }',
+            'function chartBreakdownSlots() { return []; }',
+            'function collectSeries() { return [{ event: "page_view" }, { event: "page_view" },'
+            ' { kind: "any_of", members: [{ event: "signup" }, { event: "page_view" }] }, { event: "page_view" }]; }',
+            _js_function(source, "defaultTitle"),
+            "console.log(JSON.stringify(defaultTitle()));",
+        ]
+    )
+    assert _node(script) == "Active users · page_view · signup or page_view · Last 7 days"

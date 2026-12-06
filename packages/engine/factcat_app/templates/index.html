@@ -3794,7 +3794,7 @@ function defaultTitle() {
   const ev = collectSeries().map((u) => {
     if (u.kind === "any_of") return (u.members || []).map((m) => m.event).filter(Boolean).join(" or ");
     return u.event;
-  }).filter(Boolean).join(" · ");
+  }).filter((e, i, all) => e && all.indexOf(e) === i).join(" · ");
   const names = (typeof chartBreakdownSlots === "function" ? chartBreakdownSlots() : []).map((s) => {
     if (s.breakdown_expr) return "expression";
     if (s.breakdown_json_key) return s.breakdown_column + "." + s.breakdown_json_key;
