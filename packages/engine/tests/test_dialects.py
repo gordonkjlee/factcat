@@ -486,6 +486,35 @@ def test_snowflake_elapsed_days_keep_the_operands_and_count_milliseconds():
     assert "DATEDIFF(MILLISECOND,C.COHORT_TS,B.FC_EVENT_TS)" in sql
 
 
+def test_postgres_elapsed_days_subtract_epochs_with_no_naive_cast():
+    """A naive TIMESTAMP cast reads a TIMESTAMPTZ in the session zone, so a
+    daylight-saving change moves a row by an hour.
+    Mutation: drop the Postgres branch of ``elapsed_millis`` -> red."""
+    for spec in (RETENTION, RETENTION_ENTRY):
+        sql = " ".join(retention_sql(spec, dialect="postgres").split())
+        assert (
+            "CAST(( EXTRACT(EPOCH FROM b.fc_event_ts) - EXTRACT(EPOCH FROM c.cohort_ts) )"
+            " * 1000 AS BIGINT)"
+        ) in sql
+        assert "AS TIMESTAMP)" not in sql.upper()
+        assert "factcat_elapsed_operand" not in sql.lower()
+
+
+def test_redshift_elapsed_days_keep_the_operands():
+    """Redshift has a native DATEDIFF, so sqlglot adds no cast there and it
+    stays on the transpiled path."""
+    sql = "".join(retention_sql(RETENTION, dialect="redshift").split()).upper()
+    assert "DATEDIFF(MILLISECOND,C.COHORT_TS,B.FC_EVENT_TS)" in sql
+    assert "ASTIMESTAMP)" not in sql
+
+
+def test_postgres_funnel_window_adds_hours_to_the_bare_column():
+    """The funnel's window is an interval comparison, not the elapsed clock,
+    and must reach Postgres with neither side cast."""
+    sql = funnel_sql(dataclasses.replace(FUNNEL, within_days=7), dialect="postgres")
+    assert "b.fc_event_ts <= p.fc_first_at + INTERVAL '168 HOUR'" in " ".join(sql.split())
+
+
 @pytest.mark.parametrize("dialect", SUPPORTED)
 def test_funnel_emits_without_warnings(dialect, sqlglot_warnings):
     funnel_sql(FUNNEL, dialect=dialect)
@@ -813,6 +842,93 @@ def test_create_or_replace_relation_spelling():
         comment='{"v":1}',
     )
     assert "COMMENT =" in sf_noted
+
+
+# Worked by hand from Sunday 2026-05-17 13:45, which sits in Q2.
+SHIFTED_STARTS = [
+    ("month", -1, "2026-04-01"),
+    ("month", 2, "2026-07-01"),
+    ("month", -5, "2025-12-01"),
+    ("quarter", -1, "2026-01-01"),
+    ("quarter", 1, "2026-07-01"),
+    ("quarter", -2, "2025-10-01"),
+    ("year", -1, "2025-01-01"),
+    ("year", 1, "2027-01-01"),
+]
+
+
+@pytest.mark.parametrize(("unit", "n", "expected"), SHIFTED_STARTS)
+def test_duckdb_runs_a_shifted_month_quarter_and_year_start(unit, n, expected):
+    """Executed, because a compile-only walk cannot see a parser error.
+    Mutation: write the sign inside the interval (``INTERVAL -1 month``) -> red."""
+    import datetime
+
+    import duckdb
+
+    sql = period_start_shifted("ts", unit, "monday", n, "duckdb")
+    got = duckdb.connect().execute(
+        f"SELECT {sql} FROM (SELECT TIMESTAMP '2026-05-17 13:45:00' AS ts)"
+    ).fetchone()[0]
+    assert type(got) is datetime.date
+    assert got == datetime.date.fromisoformat(expected)
+
+
+@pytest.mark.parametrize("dialect", SUPPORTED)
+def test_a_shifted_period_start_never_signs_the_interval(dialect, sqlglot_warnings):
+    """Every dialect that shifts by an interval takes the sign as the operator,
+    and none is handed a QUARTER interval (Trino and Spark have none).
+    Mutations: flip the operator; leave a quarter as QUARTER -> red."""
+    for unit in ("day", "week", "month", "quarter", "year"):
+        for n in (-2, 3):
+            sql = period_start_shifted("ts", unit, "monday", n, dialect)
+            assert not re.search(r"INTERVAL\s*\(?\s*'?-", sql, re.IGNORECASE), sql
+            if not sql.startswith("CAST(CAST("):
+                continue
+            operator = re.search(r"\) ([+-]) \(?(?:\d+ \* )?INTERVAL '", sql)
+            assert operator and operator.group(1) == ("-" if n < 0 else "+"), sql
+            assert "QUARTER" not in sql.upper().split("INTERVAL")[1], sql
+    assert sqlglot_warnings.messages == []
+
+
+# Worked by hand from Sunday 2026-05-17 13:45: its Monday week opens 05-11.
+FALLBACK_STARTS = [
+    ("day", -2, "2026-05-15"),
+    ("day", 3, "2026-05-20"),
+    ("week", -2, "2026-04-27"),
+    ("week", 3, "2026-06-01"),
+    ("month", -2, "2026-03-01"),
+    ("month", 3, "2026-08-01"),
+    ("quarter", -2, "2025-10-01"),
+    ("quarter", 3, "2027-01-01"),
+    ("year", -2, "2024-01-01"),
+    ("year", 3, "2029-01-01"),
+]
+
+
+@pytest.mark.parametrize(
+    "dialect", [d for d in SUPPORTED if d not in ("bigquery", "snowflake")]
+)
+def test_every_interval_shift_lands_on_the_hand_counted_day(dialect):
+    """Each dialect's own text, run on DuckDB, which parses all of them: the
+    direction and size of a shift are checked by value, not by spelling."""
+    import datetime
+
+    import duckdb
+
+    con = duckdb.connect()
+    for unit, n, expected in FALLBACK_STARTS:
+        sql = period_start_shifted("ts", unit, "monday", n, dialect)
+        got = con.execute(
+            f"SELECT {sql} FROM (SELECT TIMESTAMP '2026-05-17 13:45:00' AS ts)"
+        ).fetchone()[0]
+        assert got == datetime.date.fromisoformat(expected), (unit, n, sql)
+
+
+@pytest.mark.parametrize("n", [0, -1])
+def test_period_start_refuses_an_unsupported_dialect(n):
+    """Shifted or not, the refusal is ours. Mutation: drop the guard -> red."""
+    with pytest.raises(ValueError, match="unsupported dialect 'oracle'"):
+        period_start_shifted("ts", "month", "monday", n, "oracle")
 
 
 def test_bigquery_civil_datetime_casts_to_date():

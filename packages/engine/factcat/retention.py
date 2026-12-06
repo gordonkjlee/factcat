@@ -47,7 +47,7 @@ def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
     # rather than re-entering at a later qualifying row.
     reported = f"WHERE ({spec.cohort_where})" if spec.cohort_where else ""
 
-    offset = elapsed_days("c.cohort_ts", "b.fc_event_ts")
+    offset = elapsed_days("c.cohort_ts", "b.fc_event_ts", dialect)
     period_index = floor_div(offset, spec.period_days)
     within = f"{offset} - ({period_index}) * {spec.period_days}"
 
