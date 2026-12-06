@@ -652,7 +652,8 @@ updates when the scan would change. The 10 GB cap is Factcat's
 `maximum_bytes_billed` on the job, not a GCP project default. Exact unique
 counts do not change bytes scanned (same columns), so they do not
 re-estimate. **Result row limit** is a Setup crash fuse (default 1,000,000) in
-SQL: most recent aggregated rows, `ORDER BY bucket DESC LIMIT n`. A time
+SQL: most recent aggregated rows, `ORDER BY bucket DESC LIMIT n` (a day-of-week
+or hour-of-day chart has no most recent, so it keeps an arbitrary `n`). A time
 series never hits it; a slice by a high-cardinality property might. If it
 does, a warning offers **Load more**, which doubles the cap for that run
 rather than removing LIMIT. There is no hard max. Sort is among loaded
