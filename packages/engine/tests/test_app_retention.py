@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -834,6 +834,12 @@ def test_sql_endpoint_returns_the_copy_with_no_retained_card():
     assert res.json()["error"] == "Say what counts as retained."
 
 
+def _day(d: date, today: date) -> str:
+    """A caption day as the app writes it: the year only when it is not today's."""
+    text = f"{d.day} {d.strftime('%b')}"
+    return text if d.year == today.year else f"{text} {d.year}"
+
+
 def _rows_now():
     now = datetime.now(timezone.utc)
     first = now - timedelta(days=30)
@@ -862,7 +868,9 @@ def test_run_returns_states_average_and_caption(monkeypatch):
     assert body["entities"] == 10
     assert body["grouping"] == "week" and body["period_days"] == 7
     assert body["entities_label"] == "Accounts"
-    assert _plain(body["caption"]).startswith("Accounts that first did signup_completed between 1 Nov and 30 Nov")
+    today = datetime.now(timezone.utc).date()
+    when = f"between {_day(date(2026, 11, 1), today)} and {_day(date(2026, 11, 30), today)}"
+    assert _plain(body["caption"]).startswith(f"Accounts that first did signup_completed {when}")
     assert body["truncated"] is False
     assert captured["kind"] == "bigquery"
     assert captured["maximum_bytes_billed"] == 10 * 1024**3
@@ -870,8 +878,8 @@ def test_run_returns_states_average_and_caption(monkeypatch):
 
 
 def test_run_captions_the_day_it_asked_about_when_the_job_crosses_midnight(monkeypatch):
-    """Mutation that must fail: let the caption read the clock again after
-    the job instead of taking the reading the range was bounded with."""
+    """Mutations that must fail: let the caption, or the cell states, read
+    the clock again after the job instead of taking the run's reading."""
     asked = datetime.combine(
         datetime.now(timezone.utc).date(), datetime.max.time(), tzinfo=timezone.utc
     )
@@ -884,9 +892,15 @@ def test_run_captions_the_day_it_asked_about_when_the_job_crosses_midnight(monke
 
     monkeypatch.setattr("factcat_app.query.datetime", Clock)
 
+    # Entered so its first period ends between the two readings.
+    entered = asked - timedelta(days=7) + timedelta(minutes=2)
+    cell = {"cohort": entered.date().isoformat(), "period_index": 0, "cohort_size": 4,
+            "retained_entities": 4, "retention_pct": 100.0,
+            "cohort_first_at": entered.isoformat(), "cohort_last_at": entered.isoformat()}
+
     def run(sql, **kw):
         clock["now"] = asked + timedelta(minutes=5)
-        return QueryResult(rows=[])
+        return QueryResult(rows=[cell])
 
     warehouse = MagicMock()
     warehouse.run.side_effect = run
@@ -896,15 +910,36 @@ def test_run_captions_the_day_it_asked_about_when_the_job_crosses_midnight(monke
     body = TestClient(app).post("/api/retention/run", json=form).json()
     assert body["ok"] is True, body
 
-    def day(d):
-        text = f"{d.day} {d.strftime('%b')}"
-        return text if d.year == asked.year else f"{text} {d.year}"
-
     first = date.fromisoformat(body["range_first"])
     assert first == asked.date() - timedelta(days=7)
-    want = f"between {day(first)} and {day(asked.date())},"
-    assert want in _plain(body["caption"])
-    assert want.rstrip(",") in _plain(body["empty"])
+    want = f"between {_day(first, asked.date())} and {_day(asked.date(), asked.date())}"
+    assert f"{want}," in _plain(body["caption"])
+    assert want in _plain(body["empty"])
+    assert [r["state"] for r in body["rows"]] == ["in_progress"]
+
+
+def test_run_takes_its_range_and_caption_from_one_clock_reading(monkeypatch):
+    """Mutation that must fail: let the range take a reading of its own
+    instead of the one the caption gets."""
+    start = datetime.combine(datetime.now(timezone.utc).date(), time(12), tzinfo=timezone.utc)
+    reads = {"n": 0}
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            reads["n"] += 1
+            return (start + timedelta(days=reads["n"])).astimezone(tz)
+
+    monkeypatch.setattr("factcat_app.query.datetime", Clock)
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(rows=[])
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: warehouse)
+    open_range = {"range_mode": "last", "range_n": 7, "range_unit": "day", "include_current": True}
+    body = TestClient(app).post("/api/retention/run", json=_form(retention_range=open_range)).json()
+    assert body["ok"] is True, body
+    first = date.fromisoformat(body["range_first"])
+    last = first + timedelta(days=7)
+    assert f"between {_day(first, last)} and {_day(last, last)}," in _plain(body["caption"])
 
 
 def test_run_on_another_table_connects_where_its_data_is(monkeypatch):

@@ -1237,7 +1237,8 @@ async def api_retention_run(request: Request) -> JSONResponse:
     except (ValueError, AdapterError, LookupError, ImportError) as exc:
         return _fail(exc, sql)
     limit = query_row_limit(form)
-    shaped = retention_rows(list(result.rows), form)
+    # The reading from before the job: a cell the query only partly saw is not complete.
+    shaped = retention_rows(list(result.rows), form, asked_at)
     return JSONResponse(
         {
             "ok": True,
