@@ -115,6 +115,12 @@ def _offer_ident(name: str) -> str:
     return name if _BARE_IDENT.fullmatch(name) else _quote_ident(name)
 
 
+def is_offered_name(name: str) -> bool:
+    """Whether ``name`` is spelled as a picker list offers it; a bare
+    lower-case name, which resolves to another object, is not."""
+    return name == _offer_ident(_ident_key(name))
+
+
 def _name_order(name: str) -> tuple[str, str]:
     """Names that differ only in case are two objects; the name breaks the tie."""
     return (name.lower(), name)
@@ -791,12 +797,15 @@ def table_stats(
 def _schema_privileges_from_grants(
     rows: list[dict[str, Any]] | tuple, *, role: str
 ) -> set[str]:
-    """Privileges granted to ``role`` or PUBLIC — not every grantee on the schema."""
-    want = (role or "").strip().upper()
+    """Privileges granted to ``role`` or PUBLIC — not every grantee on the schema.
+
+    ``role`` is the stored name: roles that differ only in case are two roles.
+    """
+    want = (role or "").strip()
     allowed = {want, "PUBLIC"} if want else {"PUBLIC"}
     privileges: set[str] = set()
     for row in rows or []:
-        grantee = str(_row_get(row, "grantee_name", "grantee") or "").upper()
+        grantee = str(_row_get(row, "grantee_name", "grantee") or "")
         if grantee and grantee not in allowed:
             continue
         priv = str(_row_get(row, "privilege", "privilege_type") or "").upper()
@@ -910,7 +919,7 @@ def schema_write_privileges(
             if got:
                 session_role = str(
                     _row_get(got[0], "fc_role", "CURRENT_ROLE()") or ""
-                ).upper()
+                )
         cur.execute(
             f"SHOW GRANTS ON SCHEMA {_quote_ident(database)}.{_quote_ident(schema)}"
         )

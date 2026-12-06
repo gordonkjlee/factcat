@@ -186,12 +186,16 @@ def test_list_warehouses_quotes_a_name_that_would_not_survive_upper_casing(snowf
         ("Mixed Case", "N"),
         ('odd"name', "N"),
         ("9LIVES", "N"),
+        ("aBC", "N"),
+        ("A$B", "N"),
     ]
     payload = list_warehouses(
         account="xy12345", user="ANALYST", private_key_path=snowflake_stack.key
     )
     assert payload["warehouses"] == [
         '"9LIVES"',
+        "A$B",
+        '"aBC"',
         "COMPUTE_WH",
         '"Mixed Case"',
         '"my_wh"',
@@ -227,10 +231,12 @@ def test_list_roles_quotes_a_name_that_would_not_survive_upper_casing(snowflake_
     """Mutation: offer every role bare again and this goes red."""
     snowflake_stack.cur.description = [("role",)]
     snowflake_stack.cur.fetchall.return_value = [
-        ("ANALYST",), ("analyst",), ("Data Team",), ('odd"role',), ("PUBLIC",)
+        ("ANALYST",), ("analyst",), ("Data Team",), ('odd"role',), ("PUBLIC",), ("aBC",), ("A$B",)
     ]
     names = list_roles(account="xy12345", user="U", private_key_path=snowflake_stack.key)
-    assert names == ["ANALYST", '"analyst"', '"Data Team"', '"odd""role"', "PUBLIC"]
+    assert names == [
+        "A$B", '"aBC"', "ANALYST", '"analyst"', '"Data Team"', '"odd""role"', "PUBLIC"
+    ]
 
 
 @pytest.mark.parametrize("stored", ["ANALYST", "analyst", "Data Team", 'odd"role'])
@@ -256,6 +262,22 @@ def test_a_listed_role_is_the_one_the_probe_and_the_grant_check_use(snowflake_st
     assert grants["create_table"] is True
     snowflake_stack.cur.fetchall.return_value = [("CREATE TABLE", "SOMEONE_ELSE")]
     assert schema_write_privileges(database="DB", schema="S", **auth)["create_table"] is False
+
+
+def test_grants_of_a_role_that_differs_only_in_case_are_not_this_roles(snowflake_stack):
+    """``ANALYST`` and ``"analyst"`` are two roles. Mutation: fold the case of the
+    grantee again and each role collects the other's grant."""
+    snowflake_stack.cur.description = [("privilege",), ("grantee_name",)]
+    snowflake_stack.cur.fetchall.return_value = [
+        ("CREATE TABLE", "ANALYST"),
+        ("create materialized view", "analyst"),
+    ]
+    auth = dict(account="xy12345", user="U", private_key_path=snowflake_stack.key)
+    quoted = schema_write_privileges(database="DB", schema="S", role='"analyst"', **auth)
+    assert quoted == {"create_table": False, "create_materialized_view": True}
+    for bare in ("ANALYST", "analyst"):
+        got = schema_write_privileges(database="DB", schema="S", role=bare, **auth)
+        assert got == {"create_table": True, "create_materialized_view": False}
 
 
 def test_list_roles_uses_grants_to_user(snowflake_stack):
