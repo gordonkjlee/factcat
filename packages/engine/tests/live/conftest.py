@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from factcat.warehouses import AdapterError
 from factcat.warehouses.bigquery import BigQueryAdapter
 from factcat_app.catalog import type_sets
 from factcat_app.config import warehouse_kind
@@ -46,6 +48,37 @@ MAPPING_KEYS = (
     "write_project",
     "write_dataset",
 )
+
+
+# A full run sends about seventy job requests in a burst, and the front end
+# in front of BigQuery sometimes refuses one before BigQuery sees it.
+FRONT_END_WAITS = (2.0, 6.0)
+
+
+def refused_before_bigquery(exc: BaseException) -> bool:
+    """A 403 with no BigQuery error body: the request never reached the
+    service. A permission BigQuery itself denies carries ``errors`` and is
+    a real failure, never retried."""
+    cause = exc.__cause__
+    return (
+        isinstance(exc, AdapterError)
+        and getattr(cause, "code", None) == 403
+        and not getattr(cause, "errors", None)
+    )
+
+
+class PatientBigQuery(BigQueryAdapter):
+    """The product's adapter; only a front-end refusal is asked again."""
+
+    def run(self, sql: str, *, dry_run: bool = False) -> Any:
+        for wait in FRONT_END_WAITS:
+            try:
+                return super().run(sql, dry_run=dry_run)
+            except AdapterError as exc:
+                if not refused_before_bigquery(exc):
+                    raise
+                time.sleep(wait)
+        return super().run(sql, dry_run=dry_run)
 
 
 @dataclass(frozen=True, repr=False)
@@ -113,7 +146,7 @@ def live() -> Live:
     if not project:
         pytest.fail(f"{CONFIG_ENV} has no project")
     credentials = str(mapping.get("credentials") or "").strip() or None
-    adapter = BigQueryAdapter(
+    adapter = PatientBigQuery(
         project=project,
         location=str(mapping["location"]).strip(),
         credentials=credentials,
