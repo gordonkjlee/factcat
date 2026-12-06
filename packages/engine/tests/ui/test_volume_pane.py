@@ -211,7 +211,7 @@ def test_a_row_is_two_point_four_rem(new_page, base_url):
       return {rem, heights};
     }""")
     for h in got["heights"]:
-        assert abs(h - 2.4 * got["rem"]) <= 0.5, got
+        assert abs(h - 2.4 * got["rem"]) <= 0.25, got
 
 
 @pytest.mark.parametrize(("chart", "volume", "table", "shown"), [

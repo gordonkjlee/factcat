@@ -3,8 +3,8 @@
 // before this block during boot.
 var VOLUME_ROWS_SHOWN = 8;
 var VOLUME_ROW_REM = 2.4;
-// The x axis's drawn height, measured after the first draw; the guess is only for it.
-var volumeAxisDrawnPx = 28;
+// The x axis's drawn height, measured on the first draw and kept for the next.
+var volumeAxisDrawnPx = 0;
 // The chart and the panel share this y-axis width, so their plot areas share
 // a left edge and each bar sits under its point.
 var CHART_Y_AXIS_PX = 56;
