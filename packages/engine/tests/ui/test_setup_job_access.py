@@ -19,6 +19,8 @@ pytest.importorskip("playwright.sync_api")
 # Longer than the probe debounce plus the save debounce, so a save the gate
 # let through has been sent by the time we look.
 SETTLE_MS = 1500
+# A verdict that returns this leaves the probe unanswered until the test releases it.
+HOLD = object()
 
 
 def _write_mapping(mapping: dict) -> None:
@@ -31,6 +33,7 @@ class SetupPage:
         self.page = page
         self.verdict = verdict
         self.probes: list[dict] = []
+        self.held: list = []
         self.saves: list[dict] = []
         self.errors: list[str] = []
         page.on("pageerror", lambda e: self.errors.append(str(e)))
@@ -44,6 +47,9 @@ class SetupPage:
         body = json.loads(route.request.post_data or "{}")
         self.probes.append(body)
         answer = self.verdict(body)
+        if answer is HOLD:
+            self.held.append(route)
+            return
         if answer is None:
             route.abort()
         else:
@@ -262,4 +268,50 @@ def test_a_name_with_markup_and_a_quote_is_text_in_the_option_and_the_callout(ne
     assert callout.locator("b").count() == 0
     assert callout.locator("strong").inner_text() == f"ANALYST has no USAGE on {odd}, so it cannot run queries there."
     assert s.saves == []
+    assert s.errors == []
+
+
+# --- an answer that arrives after the form has moved on ---------------------------
+
+
+def _release(s, answer):
+    s.held.pop(0).fulfill(status=200, content_type="application/json", body=json.dumps(answer))
+
+
+def test_a_late_denial_for_the_saved_name_is_not_painted_beside_the_carried_pick(new_page, base_url):
+    """The load-time probe asks about the saved bare name; the list arrives and the pick is
+    carried before it answers. Mutation: stop asking again after a carry and this goes red."""
+    def verdict(body):
+        if body.get("warehouse") == "my_wh":
+            return HOLD
+        return _ok(body)
+
+    s = _open(new_page, base_url, {**SF, "warehouse": "my_wh"}, verdict,
+              {"warehouses": ["COMPUTE_WH", '"Mixed Case"', '"my_wh"']})
+    s.page.wait_for_function("document.getElementById('warehouse').value === '\\\"my_wh\\\"'")
+    assert [p["warehouse"] for p in s.probes] == ["my_wh"] and len(s.held) == 1
+    _release(s, {"ok": True, "status": "denied", "role": "ANALYST", "warehouse": "my_wh"})
+    s.settle(probes=2)
+    assert s.probes[-1]["warehouse"] == '"my_wh"', "the carried pick is asked about without an edit"
+    callout = s.page.locator("#job-access-hint-sf")
+    assert callout.is_hidden(), callout.inner_text()
+    assert s.errors == []
+
+
+def test_a_late_answer_for_a_key_the_form_has_left_is_never_painted(new_page, base_url):
+    """Mutation: paint whatever answer arrives, without checking its key, and this goes red."""
+    def verdict(body):
+        if body.get("project") == "proj-a":
+            return HOLD
+        return {"ok": True, "status": "ok", "project": body.get("project")}
+
+    s = _open(new_page, base_url, BQ, verdict)
+    s.settle(probes=1)
+    # Changed with no event, so nothing has asked about proj-b when proj-a's answer lands.
+    s.page.evaluate("document.getElementById('project').value = 'proj-b'")
+    _release(s, {"ok": True, "status": "denied", "project": "proj-a"})
+    s.settle(probes=2)
+    assert s.probes[-1]["project"] == "proj-b"
+    callout = s.page.locator("#job-access-hint-bq")
+    assert callout.is_hidden(), callout.inner_text()
     assert s.errors == []

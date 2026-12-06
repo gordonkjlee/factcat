@@ -581,12 +581,18 @@ def preferences(request: Request) -> HTMLResponse:
     )
 
 
+_CACHE_ONLY = frozenset({"catalog_lists"})
+
+
 @app.post("/api/save")
 async def api_save(request: Request) -> JSONResponse:
     form = await request.json()
-    refusal = await run_in_threadpool(_job_refusal, form)
-    if refusal:
-        return JSONResponse({"ok": False, "error": refusal})
+    # The picker-list cache is not the mapping: a denied login must not keep a
+    # refetched list out of the file, and no await here keeps list posts in order.
+    if not (isinstance(form, dict) and set(form) <= _CACHE_ONLY):
+        refusal = await run_in_threadpool(_job_refusal, form)
+        if refusal:
+            return JSONResponse({"ok": False, "error": refusal})
     save(form)
     return JSONResponse({"ok": True})
 

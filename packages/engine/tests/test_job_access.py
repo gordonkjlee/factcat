@@ -396,6 +396,25 @@ def test_asking_about_a_key_again_keeps_it_from_being_evicted(monkeypatch, tmp_p
     assert client.post("/api/save", json=kept).json()["ok"] is False
 
 
+def test_a_refetched_picker_list_is_written_while_the_mapping_is_denied(monkeypatch, tmp_path):
+    """The list cache is not the mapping. Mutation: put a cache-only post through the
+    job gate again and the refetched list never reaches the file."""
+    client = _client(monkeypatch, tmp_path)
+    body = {"kind": "snowflake", "account": "xy", "user": "U", "role": "R", "warehouse": "my_wh"}
+    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "ok"})
+    assert client.post("/api/save", json=body).json()["ok"] is True
+    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "denied", "role": "R", "warehouse": "my_wh"})
+    client.post("/api/job_access", json=body)
+    lists = {"warehouse": {"scope": "xy/U", "items": ["COMPUTE_WH", '"my_wh"']}}
+    assert client.post("/api/save", json={"catalog_lists": lists}).json()["ok"] is True
+    stored = json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8"))
+    assert stored["catalog_lists"] == lists and stored["warehouse"] == "my_wh"
+    # Anything beyond the cache is still a mapping save, and still refused.
+    for more in ({"database": "DB"}, {"catalog_lists": {}, "database": "DB"}):
+        assert client.post("/api/save", json=more).json()["ok"] is False
+    assert json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8")).get("database") != "DB"
+
+
 def test_snowflake_denial_blocks_save_with_role_and_warehouse_named(monkeypatch, tmp_path):
     client = _client(monkeypatch, tmp_path)
     body = {"kind": "snowflake", "account": "xy", "user": "U", "role": "R", "warehouse": "WH"}

@@ -543,6 +543,7 @@ function fillSelect(sel, items, selected, identifiers) {
     }
     sel.appendChild(opt);
   }
+  const asked = cur;
   if (identifiers && cur) {
     cur = carriedPick([...sel.options].map((o) => o.value), cur);
     // A saved name the list no longer has stays on show, so no later save blanks it.
@@ -555,6 +556,8 @@ function fillSelect(sel, items, selected, identifiers) {
   }
   if (cur && [...sel.options].some((o) => o.value === cur)) sel.value = cur;
   suppressChange = false;
+  // A carried pick fires no change event, and any verdict in hand is about the old name.
+  if (cur !== asked && JOB_ACCESS_FIELDS.has(sel.id)) scheduleJobAccess();
   syncCatalogEnabled();
 }
 function seedSelect(sel, value, sync) {
@@ -1576,6 +1579,11 @@ async function requestJobAccess() {
     data = {ok: false, error: (err && err.message) || "the check did not answer"};
   }
   if (gen !== jobAccessGen) return;
+  // An answer about a key the form has since left says nothing of this one.
+  if (key !== jobAccessKey()) {
+    scheduleJobAccess();
+    return;
+  }
   const state = !data.ok ? "error"
     : (data.status === "ok" || data.status === "denied" || data.status === "error") ? data.status : "idle";
   setJobAccess({key, state});
