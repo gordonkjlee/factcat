@@ -14,8 +14,10 @@ Mutations that turn this file red:
   cut-short week of ``test_a_range_ending_inside_a_week...`` reads 0;
 - drop a period's days when none is its as-of day: the midweek-only tests
   lose the line;
-- write the grain refusal out again in the page or a raise: the
-  one-sentence test.
+- write the grain refusal or the snap note out again in the page or a
+  raise, or with "users" for the label: the same-words tests;
+- let ``collapse_active_rows`` or ``active_caption`` read the clock itself
+  in ``/api/run``: the crosses-midnight test.
 """
 
 from __future__ import annotations
@@ -30,7 +32,9 @@ import pytest
 from factcat_app.config import DEFAULTS
 from factcat_app.query import (
     ACTIVE_GRAIN_REASON,
+    ACTIVE_GRAIN_SNAP_NOTE,
     WAREHOUSE_KINDS,
+    active_grain_reason,
     active_caption,
     active_name,
     annotate_incomplete,
@@ -530,25 +534,44 @@ def test_a_custom_range_is_snapped_to_whole_periods(con, grain, window):
     assert points[0]["value"] == _truth(snapped, window)
 
 
-def test_a_range_ending_inside_a_week_shows_that_week_as_of_its_last_day(con):
+def test_a_range_ending_inside_a_week_shows_that_week_as_of_its_last_day(monkeypatch):
     """No picker offers it, but the form takes a range coarser than the
     grain: last month by week ends inside a week unless the month ended on
     a Sunday. That week is the value on the month's last day, not 0."""
+    # A fixed clock: November 2026 ends on a Monday, whenever this runs.
+    now = datetime(2026, 12, 16, 12, tzinfo=timezone.utc)
+    month_start, month_end = date(2026, 11, 1), date(2026, 11, 30)
+    rng = random.Random(3)
+    seen = [
+        (f"u{i}", month_end - timedelta(days=rng.randint(0, 45)))
+        for i in range(12) for _ in range(3)
+    ] + [("u0", month_end - timedelta(days=1))]
+
+    def truth(day: date) -> int:
+        return len({e for e, d in seen if day - timedelta(days=6) <= d <= day})
+
+    monkeypatch.setattr("factcat_app.query.WAREHOUSE_KINDS", (*WAREHOUSE_KINDS, "duckdb"))
+    con = duckdb.connect()
+    con.execute(
+        "CREATE TABLE main.events (user_id VARCHAR, event_name VARCHAR, occurred_at TIMESTAMP)"
+    )
+    con.executemany(
+        "INSERT INTO main.events VALUES (?, 'view', ?)", [(e, f"{d} 12:00:00") for e, d in seen]
+    )
     form = _form(window_days=7, grain="week", range_mode="previous", range_unit="month")
-    month_end = TODAY.replace(day=1) - timedelta(days=1)
-    assert window_days(form)[1] == month_end
+    assert window_days(form, now) == (month_start, month_end)
     # The same days through a custom range: the test database has no
     # month arithmetic for the relative one.
     days = _form(
         window_days=7, range_mode="custom", custom_kind="absolute",
-        start_date=month_end.replace(day=1).isoformat(), end_date=month_end.isoformat(),
+        start_date=month_start.isoformat(), end_date=month_end.isoformat(),
     )
-    rows = fill_periods(collapse_active_rows(_run(con, days), form), form)
+    rows = fill_periods(collapse_active_rows(_run(con, days), form, now=now), form, now=now)
     got = {date.fromisoformat(_iso(r["bucket"])): r["value"] for r in rows}
-    week = month_end - timedelta(days=month_end.weekday())
-    assert max(got) == week
+    assert max(got) == month_end  # the Monday its week starts on
+    assert got[month_end] == truth(month_end) > 0
     for start, value in got.items():
-        assert value == _truth(min(start + timedelta(days=6), month_end), 7), start
+        assert value == truth(min(start + timedelta(days=6), month_end)), start
 
 
 def test_collapse_takes_the_ranges_last_day_for_a_week_it_cuts_short():
@@ -639,8 +662,12 @@ def test_collapse_zeroes_each_line_apart_and_drops_days_after_the_as_of_day():
 # ---- one sentence for the grain refusal -------------------------------------
 
 
+LABEL = "Kids' & Co"  # what a page escapes, and the server must not
+
+
 def test_the_page_and_the_server_refuse_a_grain_in_the_same_words(monkeypatch, tmp_path):
     import json
+    import re
     from pathlib import Path
 
     from fastapi.testclient import TestClient
@@ -648,16 +675,76 @@ def test_the_page_and_the_server_refuse_a_grain_in_the_same_words(monkeypatch, t
     import factcat_app
     from factcat_app.main import app
 
+    said = "Active kids' & co are counted over days. Choose Day, Week or Month."
+    assert active_grain_reason({"entity_label_plural": LABEL}) == said
+    assert active_grain_reason({}) == said.replace("kids' & co", "users")
     for grain in ("hour", "hour_of_day", "day_of_week"):
         with pytest.raises(ValueError) as refused:
-            spec_from_form(_form(grain=grain, kind="bigquery"))
-        assert str(refused.value) == ACTIVE_GRAIN_REASON
-    body, _ = _api_run(monkeypatch, tmp_path, [], grain="hour", range_unit="hour")
-    assert body["error"] == ACTIVE_GRAIN_REASON
+            spec_from_form(_form(grain=grain, kind="bigquery", entity_label_plural=LABEL))
+        assert str(refused.value) == said
+    body, _ = _api_run(
+        monkeypatch, tmp_path, [], grain="hour", range_unit="hour", entity_label_plural=LABEL
+    )
+    assert body["error"] == said
+    # The page is handed both sentences with the label and grain left open,
+    # and the caption names the entity the same way.
+    for copy in (ACTIVE_GRAIN_REASON, ACTIVE_GRAIN_SNAP_NOTE):
+        assert "{plural}" in copy and "users" not in copy
+    assert "{grain}" in ACTIVE_GRAIN_SNAP_NOTE
+    assert active_caption(_form(entity_label_plural=LABEL)).startswith("Weekly active kids' & co (")
+    (tmp_path / "cfg.json").write_text(
+        json.dumps({
+            "project": "p", "location": "EU", "table": "a.events", "dataset": "a",
+            "table_name": "events", "entity": "id", "event_time": "t",
+            "entity_label": "Kid", "entity_label_plural": LABEL,
+        }),
+        encoding="utf-8",
+    )
     html = TestClient(app).get("/events").text
-    assert f"const ACTIVE_GRAIN_REASON = {json.dumps(ACTIVE_GRAIN_REASON)};" in html
-    # Written once: every raise and the page read the constant.
+    # Read as the browser reads it: the page's JSON escapes are not the server's.
+    literal = re.search(r"const copy = (\{.*?\});\n", html).group(1)
+    assert json.loads(literal) == {
+        "grain_reason": ACTIVE_GRAIN_REASON, "grain_snap": ACTIVE_GRAIN_SNAP_NOTE,
+    }
+    # Written once: every raise and the page read the server's copy.
     app_dir = Path(factcat_app.__file__).parent
-    assert (app_dir / "query.py").read_text(encoding="utf-8").count(ACTIVE_GRAIN_REASON) == 1
+    source = (app_dir / "query.py").read_text(encoding="utf-8")
+    assert source.count("are counted over days") == 2
+    assert source.count("Choose Day, Week or Month") == 1
     for template in (app_dir / "templates").glob("*.html"):
-        assert "Choose Day, Week or Month" not in template.read_text(encoding="utf-8")
+        assert "counted over days" not in template.read_text(encoding="utf-8")
+
+
+def test_a_run_that_crosses_midnight_keeps_the_day_it_asked_about(monkeypatch, tmp_path):
+    """/api/run reads the clock once, before the job. A run asked at 23:59
+    that returns at 00:01 reduces to the points, and says of the current
+    week, what held when it was asked."""
+    import factcat_app.query as query
+
+    def ask(asked: datetime, rows, **form):
+        clock = iter([asked])
+        later = asked + timedelta(minutes=2)
+        monkeypatch.setattr("factcat_app.main._now_in_zone", lambda form: next(clock, later))
+        monkeypatch.setattr(query, "_now_in_zone", lambda form: later)
+        return _api_run(monkeypatch, tmp_path, rows, **form)[0]
+
+    def days(first: date, n: int) -> list[dict]:
+        return [{"bucket": str(first + timedelta(days=k)), "value": k + 1} for k in range(n)]
+
+    # Asked on a Tuesday: the current week is as of Tuesday. A day later it
+    # would be as of a Wednesday the job never returned, and read 0.
+    tuesday = datetime(2026, 3, 10, 23, 59, tzinfo=timezone.utc)
+    body = ask(tuesday, days(date(2026, 3, 2), 9), range_n=2)
+    assert [(r["bucket"], r["value"], r["incomplete"]) for r in body["rows"]] == [
+        ("2026-03-02", 7, False),
+        ("2026-03-09", 9, True),
+    ]
+    # Asked on the Sunday a custom range ends: that week is still current.
+    # A day later the range no longer reaches today.
+    sunday = datetime(2026, 3, 15, 23, 59, tzinfo=timezone.utc)
+    body = ask(
+        sunday, days(date(2026, 3, 9), 7), range_mode="custom", custom_kind="absolute",
+        start_date="2026-03-09", end_date="2026-03-15",
+    )
+    assert body["active_note"].endswith("the current week shows today's value.")
+    assert [(r["bucket"], r["value"]) for r in body["rows"]] == [("2026-03-09", 7)]

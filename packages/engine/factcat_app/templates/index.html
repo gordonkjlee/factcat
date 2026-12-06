@@ -3688,20 +3688,23 @@ function relabelMeasures() {
 }
 // Active users count days: Hour and the cyclic grains are switched off while
 // a series uses it. The caption itself comes from the server (active_note).
+function activeCopy(key, words) {
+  const copy = {{ active_copy|tojson }};
+  return copy[key].replace(/\{(\w+)\}/g, (m, k) => (k in words ? words[k] : m));
+}
 function syncActive(series) {
   const ACTIVE_BLOCKED_GRAINS = ["hour", "day_of_week", "hour_of_day"];
-  const ACTIVE_GRAIN_REASON = {{ active_grain_reason|tojson }};
   const active = series.some((u) => u.measure === "active");
   for (const o of grainEl.options) {
     if (!ACTIVE_BLOCKED_GRAINS.includes(o.value)) continue;
     o.disabled = active;
-    o.title = active ? ACTIVE_GRAIN_REASON : "";
+    o.title = active ? activeCopy("grain_reason", {plural: pluralWord()}) : "";
   }
   if (active && ACTIVE_BLOCKED_GRAINS.includes(grainEl.value)) {
     const was = grainEl.selectedOptions[0] ? grainEl.selectedOptions[0].textContent : grainEl.value;
     grainEl.value = "day";
     grainEl.dispatchEvent(new Event("change"));
-    grainSnapNote = "Time grain moved from " + was + " to Day: active users are counted over days.";
+    grainSnapNote = activeCopy("grain_snap", {grain: was, plural: pluralWord()});
     setRunNote(grainSnapNote, true);
   }
 }

@@ -727,7 +727,7 @@ def _time_clauses(
     start, end = _window_recipes(form)
     if lookback_days:
         if start[0] != "date":
-            raise ValueError(ACTIVE_GRAIN_REASON)
+            raise ValueError(active_grain_reason(form))
         start = ("date", f"factcat_date_shift({start[1]}, {-lookback_days})")
     clauses = [f"{lhs} >= {_window_rhs(start, form)}"]
     if end is not None:
@@ -2174,8 +2174,22 @@ def _measure_from_form(
 ACTIVE_NAMES = {1: "Daily active", 7: "Weekly active", 30: "Monthly active"}
 ACTIVE_TAGS = {1: "DAU", 7: "WAU", 30: "MAU"}
 ACTIVE_GRAINS = ("day", "week", "month")
-# The one refusal of any other grain; the Events page shows the same words.
-ACTIVE_GRAIN_REASON = "Active users are counted over days. Choose Day, Week or Month."
+# Written once: the Events page fills the same placeholders with the label
+# and grain on screen.
+ACTIVE_GRAIN_REASON = "Active {plural} are counted over days. Choose Day, Week or Month."
+ACTIVE_GRAIN_SNAP_NOTE = (
+    "Time grain moved from {grain} to Day: active {plural} are counted over days."
+)
+
+
+def _active_plural(form: dict[str, Any]) -> str:
+    """The entity's plural label as Active users copy spells it."""
+    return str(form.get("entity_label_plural") or "").strip().lower() or "users"
+
+
+def active_grain_reason(form: dict[str, Any]) -> str:
+    """Why an Active users series refuses a grain finer or other than days."""
+    return ACTIVE_GRAIN_REASON.replace("{plural}", _active_plural(form))
 
 
 def _active_window_days(
@@ -2214,7 +2228,7 @@ def active_caption(form: dict[str, Any], now: datetime | None = None) -> str | N
     wins = _active_windows(form)
     if not wins:
         return None
-    plural = str(form.get("entity_label_plural") or "").strip().lower() or "users"
+    plural = _active_plural(form)
 
     def name(w: int) -> str:
         if w in ACTIVE_NAMES:
@@ -2316,11 +2330,11 @@ def spec_from_form(
     report_from = report_until = None
     if measure == "active":
         if grain not in ACTIVE_GRAINS:
-            raise ValueError(ACTIVE_GRAIN_REASON)
+            raise ValueError(active_grain_reason(form))
         window_days = _active_window_days(form, unit)
         start, end = _window_recipes(form)
         if start[0] != "date" or (end is not None and end[0] != "date"):
-            raise ValueError(ACTIVE_GRAIN_REASON)
+            raise ValueError(active_grain_reason(form))
         report_from = start[1]
         # Never report days after today: a window that runs to now, or a
         # custom range ending in the future, would otherwise show the days
