@@ -3,7 +3,8 @@
 Mutations that must fail here: drop ``series_order`` from the run body; sort
 ``seriesNames`` by first arrival instead of rank; colour lines by position
 instead of card; drop ``series`` from the page's ``saved`` seed (cards then
-reload as one any-of group).
+reload as one any-of group); take the chart's axis from the first appearance of
+a period in card order (``chartLabels`` without its sort).
 """
 
 from __future__ import annotations
@@ -150,6 +151,91 @@ def test_legend_and_table_follow_card_order(grain):
     else:
         want = [[s, b] for b in ("b1", "b2") for s in lines]
     assert got["table"] == want
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("order", "arrived"),
+    [
+        # An overlay cut by the row limit: the first card has no Sunday row.
+        (["Daily", "Weekly"], [("Weekly", "6"), ("Daily", "0"), ("Weekly", "0"), ("Daily", "3")]),
+        # One card with groups.
+        ([], [("US", "6"), ("DE", "6"), ("US", "0"), ("DE", "3")]),
+    ],
+)
+def test_a_cyclic_axis_keeps_the_runs_period_order(order, arrived):
+    source = TEMPLATE.read_text(encoding="utf-8")
+    script = "\n".join(
+        [
+            f"let seriesOrder = {json.dumps(order)};",
+            'function resultGrain() { return "day_of_week"; }',
+            _js_function(source, "isCyclicGrain"),
+            _js_function(source, "seriesRank"),
+            _js_function(source, "orderRowsByCard"),
+            _js_function(source, "chartLabels"),
+            f"const raw = {json.dumps(arrived)};",
+            "const rows = orderRowsByCard(raw.map(([s, b]) =>"
+            " ({ series: s, bucket: 'd' + b, bucketRaw: b, rank: seriesRank(s) })));",
+            "console.log(JSON.stringify(chartLabels(rows)));",
+        ]
+    )
+    assert _node(script) == ["d6", "d0", "d3"]
+    assert "const labels = chartLabels(shown);" in _js_function(source, "drawChart")
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("grain", "order", "arrived"),
+    [
+        # A time grain, overlay: the second card has a period the first lacks.
+        ("day", ["Daily", "Weekly"], [("Weekly", "b1"), ("Daily", "b2"), ("Weekly", "b2"), ("Weekly", "b3"), ("Daily", "b3")]),
+        # A time grain, one card with groups, a group missing a period.
+        ("week", [], [("US", "b1"), ("DE", "b1"), ("US", "b2"), ("DE", "b3"), ("US", "b3")]),
+        # A whole cycle, every line filled in cycle order, as an uncut run returns it.
+        ("day_of_week", ["Daily", "Weekly"], [(s, b) for b in ("6", "0", "1") for s in ("Weekly", "Daily")]),
+    ],
+)
+def test_an_uncut_chart_keeps_the_axis_it_had(grain, order, arrived):
+    """The axis is each period's first appearance in the ordered rows, as before."""
+    source = TEMPLATE.read_text(encoding="utf-8")
+    script = "\n".join(
+        [
+            f"let seriesOrder = {json.dumps(order)};",
+            f"function resultGrain() {{ return {json.dumps(grain)}; }}",
+            _js_function(source, "isCyclicGrain"),
+            _js_function(source, "seriesRank"),
+            _js_function(source, "orderRowsByCard"),
+            _js_function(source, "chartLabels"),
+            f"const raw = {json.dumps(arrived)};",
+            "const rows = orderRowsByCard(raw.map(([s, b]) =>"
+            " ({ series: s, bucket: 'd' + b, bucketRaw: b, rank: seriesRank(s) })));",
+            "const first = [];",
+            "for (const r of rows) if (!first.includes(r.bucket)) first.push(r.bucket);",
+            "console.log(JSON.stringify({ labels: chartLabels(rows), first }));",
+        ]
+    )
+    got = _node(script)
+    assert got["labels"] == got["first"]
+    assert got["labels"] == ["d" + b for b in dict.fromkeys(b for _s, b in arrived)]
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("grain", "want"),
+    [("day", " (most recent)"), ("hour", " (most recent)"), ("day_of_week", ""), ("hour_of_day", "")],
+)
+def test_the_limit_note_claims_most_recent_only_where_the_cut_is(grain, want):
+    source = TEMPLATE.read_text(encoding="utf-8")
+    script = "\n".join(
+        [
+            f"function resultGrain() {{ return {json.dumps(grain)}; }}",
+            _js_function(source, "isCyclicGrain"),
+            _js_function(source, "limitNoteScope"),
+            "console.log(JSON.stringify(limitNoteScope()));",
+        ]
+    )
+    assert _node(script) == want
+    assert "limitNoteScope()" in _js_function(source, "showLimitNote")
 
 
 @needs_node
