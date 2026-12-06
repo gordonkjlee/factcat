@@ -11,6 +11,9 @@ Mutations that turn this file red:
 - fill every measure with None: the count tests;
 - drop the fuse branch (fill from the range start when truncated):
   ``test_under_the_fuse_nothing_before_the_earliest_period_is_filled``;
+- return truncated cyclic rows as they arrived (drop the slot sort), or sort
+  them by the bucket's number: the ``test_truncated_*`` order tests;
+- fill a truncated cyclic chart: ``test_a_truncated_cyclic_chart_is_ordered_not_filled``;
 - drop the ``min(last, now.date())`` clamp: ``test_a_future_range_end_stops_at_today``;
 - match an overlay row to its card by the whole series only (no prefix):
   ``test_overlay_series_joined_with_groups_find_their_card``;
@@ -303,6 +306,70 @@ def test_under_the_fuse_nothing_before_the_earliest_period_is_filled():
     ]
     assert fill_periods([{"bucket": "1", "value": 1}], {"grain": "hour_of_day"}, truncated=True) == [
         {"bucket": "1", "value": 1}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("week_start", "want"),
+    [("monday", ["0", "2", "3", "5", "6"]), ("sunday", ["6", "0", "2", "3", "5"])],
+)
+def test_truncated_weekdays_come_back_in_week_order(week_start, want):
+    form = {"grain": "day_of_week", "week_start": week_start}
+    rows = [{"bucket": b, "value": int(b) + 1} for b in ("3", "6", "0", "5", "2")]
+    got = fill_periods(rows, form, truncated=True)
+    assert [r["bucket"] for r in got] == want
+    assert [r["value"] for r in got] == [int(b) + 1 for b in want]
+
+
+def test_truncated_weekdays_are_placed_by_slot_not_by_their_text():
+    # A warehouse may spell a slot "6.0": it is still Sunday, first in a Sunday week.
+    form = {"grain": "day_of_week", "week_start": "sunday"}
+    rows = [{"bucket": b, "value": 1} for b in ("3", "6.0", "0")]
+    got = fill_periods(rows, form, truncated=True)
+    assert [r["bucket"] for r in got] == ["6.0", "0", "3"]
+
+
+def test_truncated_hours_of_day_come_back_in_clock_order():
+    # As text "10" sorts before "2" and "9": the order is the slot's, not the string's.
+    rows = [{"bucket": b, "value": int(b)} for b in ("23", "10", "9", "0", "2")]
+    got = fill_periods(rows, {"grain": "hour_of_day"}, truncated=True)
+    assert [r["bucket"] for r in got] == ["0", "2", "9", "10", "23"]
+    assert [r["value"] for r in got] == [0, 2, 9, 10, 23]
+
+
+def test_a_truncated_cyclic_chart_is_ordered_not_filled():
+    form = {"grain": "day_of_week", "week_start": "sunday", "breakdown_column": "country"}
+    rows = [
+        {"bucket": "4", "country": "US", "value": 1},
+        {"bucket": "6", "country": "UK", "value": 2},
+        {"bucket": "0", "country": "US", "value": 3},
+        {"bucket": "4", "country": "UK", "value": 4},
+        {"bucket": "6", "country": "DE", "value": 5},
+        {"bucket": "0", "country": "UK", "value": 6},
+    ]
+    before = [dict(r) for r in rows]
+    got = fill_periods(rows, form, truncated=True)
+    # Sunday leads, and lines sharing a day keep the order they arrived in.
+    assert [(r["bucket"], r["country"]) for r in got] == [
+        ("6", "UK"), ("6", "DE"), ("0", "US"), ("0", "UK"), ("4", "US"), ("4", "UK"),
+    ]
+    # The same rows, each once: no slot filled, no line invented, none dropped.
+    assert sorted(got, key=repr) == sorted(before, key=repr)
+    assert rows == before
+
+
+def test_a_truncated_cyclic_bucket_that_is_no_slot_sorts_last():
+    rows = [{"bucket": "9", "value": 1}, {"bucket": "5", "value": 2}, {"bucket": "6", "value": 3}]
+    got = fill_periods(rows, {"grain": "day_of_week", "week_start": "sunday"}, truncated=True)
+    assert [r["bucket"] for r in got] == ["6", "5", "9"]
+
+
+def test_an_untruncated_cyclic_chart_is_still_filled_in_week_order():
+    form = {"grain": "day_of_week", "week_start": "sunday", "measure": "total"}
+    rows = [{"bucket": "3", "value": 4}, {"bucket": "6", "value": 1}]
+    got = fill_periods(rows, form)
+    assert [(r["bucket"], r["value"]) for r in got] == [
+        ("6", 1), ("0", 0), ("1", 0), ("2", 0), ("3", 4), ("4", 0), ("5", 0),
     ]
 
 
