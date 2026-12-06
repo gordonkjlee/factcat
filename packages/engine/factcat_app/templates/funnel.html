@@ -832,7 +832,7 @@ function dayLabel(iso) {
 // The range's days come from the server, which bounds the query with them.
 function captionFor(body, data) {
   const from = data.range_first;
-  const to = data.range_last || todayIso();
+  const to = data.range_last;
   const when = from === to ? "on " + dayLabel(from) : "between " + dayLabel(from) + " and " + dayLabel(to);
   const head = ENTITIES + " that did step 1 " + when + "; ";
   if (body.funnel_no_limit) {

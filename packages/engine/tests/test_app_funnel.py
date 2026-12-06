@@ -7,7 +7,10 @@ warehouse adapters are mocked, as everywhere in this suite.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+import re
+import shutil
+import subprocess
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -615,13 +618,13 @@ _CLOCK = datetime(2026, 11, 18, 10, 30, tzinfo=timezone.utc)  # a Wednesday
     ("funnel_range", "first", "last"),
     [
         ({"range_mode": "last", "range_n": 30, "range_unit": "day", "include_current": True},
-         "2026-10-19", None),
+         "2026-10-19", "2026-11-18"),
         ({"range_mode": "last", "range_n": 7, "range_unit": "day", "include_current": False},
          "2026-11-11", "2026-11-17"),
         # A funnel has no buckets: a hand-edited week or month Last-N is
         # bounded as the day default, so the caption must say those days.
-        ({"range_mode": "last", "range_n": 2, "range_unit": "week"}, "2026-10-19", None),
-        ({"range_mode": "this", "range_unit": "month"}, "2026-11-01", None),
+        ({"range_mode": "last", "range_n": 2, "range_unit": "week"}, "2026-10-19", "2026-11-18"),
+        ({"range_mode": "this", "range_unit": "month"}, "2026-11-01", "2026-11-18"),
         ({"range_mode": "previous", "range_unit": "week"}, "2026-11-09", "2026-11-15"),
         ({"range_mode": "custom", "custom_kind": "relative", "rel_start_n": 10,
           "rel_end_n": 3}, "2026-11-08", "2026-11-15"),
@@ -651,7 +654,7 @@ def test_sql_endpoint_returns_the_range_days(monkeypatch):
     monkeypatch.setattr("factcat_app.query._now_in_zone", lambda form: _CLOCK)
     body = TestClient(app).post("/api/funnel/sql", json=_form(funnel_range=_WEEK)).json()
     assert body["range_first"] == "2026-11-16"
-    assert body["range_last"] is None
+    assert body["range_last"] == "2026-11-18"
 
 
 def test_run_returns_the_range_days(monkeypatch):
@@ -672,3 +675,90 @@ def test_caption_takes_its_days_from_the_server():
     text = (Path(APP_DIR) / "templates" / "funnel.html").read_text(encoding="utf-8")
     assert "rangeDays" not in text
     assert "data.range_first" in text and "data.range_last" in text
+
+
+def _freeze(monkeypatch, instant):
+    """The app's clock stopped at ``instant``, whatever zone it is asked in."""
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz)
+
+    monkeypatch.setattr("factcat_app.query.datetime", Frozen)
+
+
+_UTC_TODAY = datetime.now(timezone.utc).date()
+_OPEN = {"range_mode": "last", "range_n": 7, "range_unit": "day", "include_current": True}
+
+
+@pytest.mark.parametrize(
+    ("zone", "utc_time", "shift"),
+    [
+        ("UTC", time(12, 0), 0),
+        ("Pacific/Auckland", time(23, 30), 1),
+        ("America/Los_Angeles", time(3, 0), -1),
+    ],
+)
+def test_an_open_range_ends_on_the_reporting_zones_today(monkeypatch, zone, utc_time, shift):
+    """Mutations that must fail: send None for an open range; take the last
+    day from UTC instead of the reporting zone."""
+    _freeze(monkeypatch, datetime.combine(_UTC_TODAY, utc_time, tzinfo=timezone.utc))
+    want = (_UTC_TODAY + timedelta(days=shift)).isoformat()
+    form = _form(funnel_range=_OPEN, reporting_timezone=zone)
+    assert funnel_range_days(form)["range_last"] == want
+
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(rows=[])
+    monkeypatch.setattr("factcat_app.main.connect", lambda *a, **kw: warehouse)
+    client = TestClient(app)
+    assert client.post("/api/funnel/run", json=form).json()["range_last"] == want
+    assert client.post("/api/funnel/sql", json=form).json()["range_last"] == want
+
+
+def test_a_closed_range_keeps_its_own_last_day(monkeypatch):
+    _freeze(monkeypatch, datetime.combine(_UTC_TODAY, time(23, 30), tzinfo=timezone.utc))
+    closed = {**_OPEN, "include_current": False}
+    form = _form(funnel_range=closed, reporting_timezone="Pacific/Auckland")
+    assert funnel_range_days(form)["range_last"] == _UTC_TODAY.isoformat()
+
+
+def _caption_under_node(data: dict, check: bool = True) -> str:
+    """The page's own captionFor, with the browser's today set to a day no
+    range here contains."""
+    from factcat_app.main import APP_DIR
+
+    source = (Path(APP_DIR) / "templates" / "funnel.html").read_text(encoding="utf-8")
+    functions = "\n".join(
+        re.search(rf"^function {name}\(.*?^}}$", source, re.S | re.M).group(0)
+        for name in ("shiftIso", "dayLabel", "captionFor")
+    )
+    script = (
+        'const ENTITIES = "Accounts";\n'
+        'function todayIso() { return "1999-01-01"; }\n'
+        f"{functions}\n"
+        f"process.stdout.write(captionFor({{funnel_window_days: 7}}, {json.dumps(data)}));"
+    )
+    out = subprocess.run(
+        [shutil.which("node"), "-e", script],
+        capture_output=True, text=True, encoding="utf-8", check=check,
+    )
+    return out.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node runs the page's own functions")
+def test_page_captions_the_last_day_the_server_sent():
+    """Mutation that must fail: fall back to the browser's today when
+    ``range_last`` is missing."""
+    sent = _caption_under_node({"range_first": "2026-11-12", "range_last": "2026-11-18"})
+    assert "between 12 Nov 2026 and 18 Nov 2026" in sent
+    missing = {"range_first": "2026-11-12", "range_last": None}
+    assert "1 Jan" not in _caption_under_node(missing, check=False)
+
+
+def test_page_has_no_clock_fallback_for_the_last_day():
+    from factcat_app.main import APP_DIR
+
+    text = (Path(APP_DIR) / "templates" / "funnel.html").read_text(encoding="utf-8")
+    assert "const to = data.range_last;" in text
+    assert "data.range_last ||" not in text

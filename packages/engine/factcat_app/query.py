@@ -2863,11 +2863,15 @@ def funnel_range_days(
     form: dict[str, Any], now: datetime | None = None
 ) -> dict[str, str | None]:
     """The Funnel range's first and last day as ISO dates for the caption;
-    ``range_last`` is None when the range runs to now."""
-    first, last = window_days(_funnel_range_form(form), now)
+    a range that runs to now ends on ``now``'s day in the reporting zone."""
+    scope = _funnel_range_form(form)
+    # One clock read for both ends, in the zone the query's bounds use.
+    if now is None:
+        now = _now_in_zone(scope)
+    first, last = window_days(scope, now)
     return {
         "range_first": first.isoformat(),
-        "range_last": None if last is None else last.isoformat(),
+        "range_last": (now.date() if last is None else last).isoformat(),
     }
 
 
