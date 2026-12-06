@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import re
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -103,6 +104,26 @@ def _require_ident(value: str, label: str) -> str:
 
 def _quote_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
+
+
+_BARE_IDENT = re.compile(r"[A-Z_][A-Z0-9_$]*")
+
+
+def _offer_ident(name: str) -> str:
+    """A stored name as an identifier that resolves back to it: Snowflake
+    upper-cases a bare one, so anything else is offered quoted."""
+    return name if _BARE_IDENT.fullmatch(name) else _quote_ident(name)
+
+
+def is_offered_name(name: str) -> bool:
+    """Whether ``name`` is spelled as a picker list offers it; a bare
+    lower-case name, which resolves to another object, is not."""
+    return name == _offer_ident(_ident_key(name))
+
+
+def _name_order(name: str) -> tuple[str, str]:
+    """Names that differ only in case are two objects; the name breaks the tie."""
+    return (name.lower(), name)
 
 
 def _sql_like(name: str) -> str:
@@ -425,7 +446,7 @@ def list_roles(
             cur.close()
         if ctx is not None:
             ctx.close()
-    return sorted(names, key=str.lower)
+    return [_offer_ident(n) for n in sorted(names, key=_name_order)]
 
 
 def list_warehouses(
@@ -460,7 +481,7 @@ def list_warehouses(
             text = str(name)
             names.append(text)
             if _flag_yes(_row_get(row, "is_default")):
-                default = text
+                default = _offer_ident(text)
     except (AdapterError, ImportError, ValueError):
         raise
     except Exception as exc:
@@ -470,7 +491,7 @@ def list_warehouses(
             cur.close()
         if ctx is not None:
             ctx.close()
-    names = sorted(names, key=str.lower)
+    names = [_offer_ident(n) for n in sorted(names, key=_name_order)]
     return {"warehouses": names, "default": default}
 
 
@@ -776,12 +797,15 @@ def table_stats(
 def _schema_privileges_from_grants(
     rows: list[dict[str, Any]] | tuple, *, role: str
 ) -> set[str]:
-    """Privileges granted to ``role`` or PUBLIC — not every grantee on the schema."""
-    want = (role or "").strip().upper()
+    """Privileges granted to ``role`` or PUBLIC — not every grantee on the schema.
+
+    ``role`` is the stored name: roles that differ only in case are two roles.
+    """
+    want = (role or "").strip()
     allowed = {want, "PUBLIC"} if want else {"PUBLIC"}
     privileges: set[str] = set()
     for row in rows or []:
-        grantee = str(_row_get(row, "grantee_name", "grantee") or "").upper()
+        grantee = str(_row_get(row, "grantee_name", "grantee") or "")
         if grantee and grantee not in allowed:
             continue
         priv = str(_row_get(row, "privilege", "privilege_type") or "").upper()
@@ -840,7 +864,7 @@ def can_run_statement(
     first = got[0] if got else {}
     current_role = str(_row_get(first, "fc_role", "CURRENT_ROLE()") or role or "")
     current_wh = str(_row_get(first, "fc_wh", "CURRENT_WAREHOUSE()") or "").strip()
-    if current_wh != _warehouse_key(warehouse):
+    if current_wh != _ident_key(warehouse):
         raise WarehouseNotUsable(
             f"Role {current_role or 'the default role'} has no USAGE on warehouse "
             f"{warehouse}: the session opened with "
@@ -849,7 +873,7 @@ def can_run_statement(
     return {"role": current_role, "warehouse": current_wh}
 
 
-def _warehouse_key(name: str) -> str:
+def _ident_key(name: str) -> str:
     """The name Snowflake resolves a pick to: quoted kept exact, unquoted upper-cased."""
     text = (name or "").strip()
     if len(text) >= 2 and text[0] == text[-1] == '"':
@@ -888,14 +912,14 @@ def schema_write_privileges(
             authenticator=authenticator,
         )
         cur = ctx.cursor()
-        session_role = (role or "").strip().upper()
+        session_role = _ident_key(role or "")
         if not session_role:
             cur.execute("SELECT CURRENT_ROLE() AS fc_role")
             got = list(_fetch_maps(cur) or [])
             if got:
                 session_role = str(
                     _row_get(got[0], "fc_role", "CURRENT_ROLE()") or ""
-                ).upper()
+                )
         cur.execute(
             f"SHOW GRANTS ON SCHEMA {_quote_ident(database)}.{_quote_ident(schema)}"
         )

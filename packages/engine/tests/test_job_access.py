@@ -236,6 +236,76 @@ def test_a_table_read_denial_from_a_job_is_not_a_job_denial():
     assert not is_job_denial(AdapterError(TABLE_READ_403))
 
 
+def _wrapped(cause, message=None):
+    """An AdapterError as the adapter raises it: the client's error is the cause."""
+    try:
+        raise AdapterError(str(cause) if message is None else message) from cause
+    except AdapterError as exc:
+        return exc
+
+
+def _google(status, message, reason):
+    """The client's real exception class, so the shape under test is the driver's."""
+    gexc = pytest.importorskip("google.api_core.exceptions")
+
+    kind = {403: gexc.Forbidden, 404: gexc.NotFound, 400: gexc.BadRequest}[status]
+    errors = [{"message": message, "domain": "global", "reason": reason}] if reason else []
+    return kind(message, errors=errors)
+
+
+def test_job_denial_is_read_from_the_clients_own_error():
+    """The adapter may reword its message; the 403 and its reason are still attached.
+
+    Mutation: return to matching the wrapped message only and this goes red.
+    """
+    denied = _google(403, DENIED, "accessDenied")
+    assert is_job_denial(_wrapped(denied))
+    assert is_job_denial(_wrapped(denied, "BigQuery refused the job"))
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        (404, "Not found: Project p (needed for bigquery.jobs.create)", "notFound"),
+        (400, "Invalid value near bigquery.jobs.create", "invalidQuery"),
+        (403, "Quota exceeded for bigquery.jobs.create calls", "rateLimitExceeded"),
+        (404, "Not found: Project p (needed for bigquery.jobs.create)", None),
+    ],
+    ids=["not-found", "bad-request", "403-other-reason", "status-with-no-reason"],
+)
+def test_a_typed_error_that_is_not_an_access_denial_is_not_a_job_denial(shape):
+    """Mutation: drop the status or the reason check and one of these goes red."""
+    assert not is_job_denial(_wrapped(_google(*shape)))
+
+
+def test_a_typed_table_read_denial_is_not_a_job_denial():
+    """Same status and reason as a refused job; only the permission name differs."""
+    assert not is_job_denial(_wrapped(_google(403, TABLE_READ_403, "accessDenied")))
+
+
+def test_job_denial_falls_back_to_the_message_without_a_typed_cause():
+    """Mutation: require a typed cause and this goes red."""
+    assert is_job_denial(AdapterError(DENIED))
+    assert is_job_denial(_wrapped(RuntimeError("boom"), DENIED))
+    assert not is_job_denial(_wrapped(RuntimeError("boom"), TABLE_READ_403))
+
+    class Other(Exception):
+        def code(self):  # a status method, as some drivers have, is not an HTTP status
+            return "PERMISSION_DENIED"
+
+    assert is_job_denial(_wrapped(Other("boom"), DENIED))
+
+
+def test_dry_run_fallback_reads_a_real_shaped_denial_through_the_adapter(google_stack, monkeypatch):
+    """The unmocked wrap path: the client raises, the adapter wraps, Setup says denied."""
+    google_stack.client.query.side_effect = _google(403, DENIED, "accessDenied")
+    google_stack.client._http = None  # the IAM route is unavailable, so the dry run answers
+    out = job_access_from_form(_bq())
+    assert out["status"] == "denied"
+    google_stack.client.query.side_effect = _google(403, TABLE_READ_403, "accessDenied")
+    assert job_access_from_form(_bq())["status"] == "error"
+
+
 def test_a_new_kind_is_skipped_not_probed_as_bigquery(monkeypatch):
     """A kind added to ADAPTERS later gets no verdict until it has its own probe."""
     monkeypatch.setattr("factcat_app.layout.form_kind", lambda form: "duckdb")
@@ -293,6 +363,58 @@ def test_a_check_that_errors_does_not_block_saving(monkeypatch, tmp_path):
     assert client.post("/api/save", json={"kind": "bigquery", "project": "p"}).json()["ok"]
 
 
+def test_the_verdict_table_is_bounded_and_keeps_the_newest(monkeypatch, tmp_path):
+    """Every project typed into Setup is a key. Mutation: stop evicting, or evict
+    the newest instead of the oldest, and this goes red."""
+    client = _client(monkeypatch, tmp_path)
+    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "denied", "project": form["project"]})
+    cap = main_mod._JOB_VERDICTS_MAX
+    for i in range(cap * 3):
+        client.post("/api/job_access", json={"kind": "bigquery", "project": f"p{i}"})
+        assert len(main_mod._JOB_VERDICTS) <= cap
+    assert len(main_mod._JOB_VERDICTS) == cap
+    newest = {"kind": "bigquery", "project": f"p{cap * 3 - 1}"}
+    assert main_mod._JOB_VERDICTS[job_access_key(newest)] == "denied"
+    assert job_access_key({"kind": "bigquery", "project": "p0"}) not in main_mod._JOB_VERDICTS
+    res = client.post("/api/save", json=newest).json()
+    assert res["ok"] is False and "cannot run queries" in res["error"]
+
+
+def test_asking_about_a_key_again_keeps_it_from_being_evicted(monkeypatch, tmp_path):
+    """Oldest means least recently asked, so the project in use outlives a run of typos.
+    Mutation: leave a re-asked key at its old place in the table and this goes red."""
+    client = _client(monkeypatch, tmp_path)
+    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "denied", "project": form["project"]})
+    cap = main_mod._JOB_VERDICTS_MAX
+    kept = {"kind": "bigquery", "project": "kept"}
+    client.post("/api/job_access", json=kept)
+    for i in range(cap - 1):
+        client.post("/api/job_access", json={"kind": "bigquery", "project": f"p{i}"})
+    client.post("/api/job_access", json=kept)
+    client.post("/api/job_access", json={"kind": "bigquery", "project": "one-more"})
+    assert main_mod._JOB_VERDICTS.get(job_access_key(kept)) == "denied"
+    assert client.post("/api/save", json=kept).json()["ok"] is False
+
+
+def test_a_refetched_picker_list_is_written_while_the_mapping_is_denied(monkeypatch, tmp_path):
+    """The list cache is not the mapping. Mutation: put a cache-only post through the
+    job gate again and the refetched list never reaches the file."""
+    client = _client(monkeypatch, tmp_path)
+    body = {"kind": "snowflake", "account": "xy", "user": "U", "role": "R", "warehouse": "my_wh"}
+    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "ok"})
+    assert client.post("/api/save", json=body).json()["ok"] is True
+    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "denied", "role": "R", "warehouse": "my_wh"})
+    client.post("/api/job_access", json=body)
+    lists = {"warehouse": {"scope": "xy/U", "items": ["COMPUTE_WH", '"my_wh"']}}
+    assert client.post("/api/save", json={"catalog_lists": lists}).json()["ok"] is True
+    stored = json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8"))
+    assert stored["catalog_lists"] == lists and stored["warehouse"] == "my_wh"
+    # Anything beyond the cache is still a mapping save, and still refused.
+    for more in ({"database": "DB"}, {"catalog_lists": {}, "database": "DB"}):
+        assert client.post("/api/save", json=more).json()["ok"] is False
+    assert json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8")).get("database") != "DB"
+
+
 def test_snowflake_denial_blocks_save_with_role_and_warehouse_named(monkeypatch, tmp_path):
     client = _client(monkeypatch, tmp_path)
     body = {"kind": "snowflake", "account": "xy", "user": "U", "role": "R", "warehouse": "WH"}
@@ -323,6 +445,55 @@ def test_snowflake_denial_blocks_a_save_whose_role_and_warehouse_were_disabled(m
     assert res["ok"] is False and "R has no USAGE on WH" in res["error"]
     assert asked == [("R", "WH"), ("R", "WH")]  # the save's re-check asks about the stored target
     assert json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8")).get("database") != "DB"
+
+
+def test_a_quoted_warehouse_pick_is_saved_probed_and_run_under_one_spelling(monkeypatch, tmp_path):
+    """A case-sensitive warehouse is offered quoted; dropping the quotes anywhere
+    between the picker, the probe, the file and the run names another warehouse."""
+    from factcat_app.catalog import sf_auth
+    from factcat_app.query import connection_from_form
+
+    client = _client(monkeypatch, tmp_path)
+    pick = '"my_wh"'
+    body = {"kind": "snowflake", "account": "xy", "user": "U", "role": "R", "warehouse": pick}
+    probed: list[str] = []
+
+    def verdict(form):
+        probed.append(sf_auth(form)["warehouse"])
+        return {"status": "ok", "role": "R", "warehouse": "my_wh"}
+
+    monkeypatch.setattr(main_mod, "job_access_from_form", verdict)
+    client.post("/api/job_access", json=body)
+    assert client.post("/api/save", json=body).json()["ok"] is True
+    stored = json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8"))
+    assert stored["warehouse"] == pick
+    assert probed == [pick]
+    assert connection_from_form(stored)["warehouse"] == pick
+    assert job_access_key(stored) != job_access_key({**stored, "warehouse": "my_wh"})
+
+
+def test_a_quoted_role_pick_is_saved_probed_and_run_under_one_spelling(monkeypatch, tmp_path):
+    """The role's counterpart of the warehouse case above."""
+    from factcat_app.catalog import sf_auth
+    from factcat_app.query import connection_from_form
+
+    client = _client(monkeypatch, tmp_path)
+    pick = '"analyst"'
+    body = {"kind": "snowflake", "account": "xy", "user": "U", "role": pick, "warehouse": "WH"}
+    probed: list[str] = []
+
+    def verdict(form):
+        probed.append(sf_auth(form)["role"])
+        return {"status": "ok", "role": "analyst", "warehouse": "WH"}
+
+    monkeypatch.setattr(main_mod, "job_access_from_form", verdict)
+    client.post("/api/job_access", json=body)
+    assert client.post("/api/save", json=body).json()["ok"] is True
+    stored = json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8"))
+    assert stored["role"] == pick
+    assert probed == [pick]
+    assert connection_from_form(stored)["role"] == pick
+    assert job_access_key(stored) != job_access_key({**stored, "role": "analyst"})
 
 
 def test_key_separates_billing_projects_and_credentials():

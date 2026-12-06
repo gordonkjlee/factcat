@@ -448,6 +448,22 @@ let jobAccessTimer = 0;
 let jobAccess = {key: "", state: "idle", sent: false};  // idle | pending | ok | denied | error
 let jobAccessShown = null;  // the verdict the callout paints, for repaints
 let suppressChange = false;
+// The saved name each identifier picker loaded with. Only that name is carried to
+// its listed spelling or kept while unlisted, and only until the person changes
+// the connection or the pick: after that an unlisted value blanks like any other.
+const loadedIdent = {};
+Object.values(CATALOG).flat().forEach((step) => {
+  if (step.identifiers && saved[step.id]) loadedIdent[step.id] = saved[step.id];
+});
+const CONNECTION_FIELDS = new Set(["kind", "account", "user", "snowflake_auth", "private_key_path"]);
+function forgetLoadedIdent(e) {
+  const id = e.target && e.target.id;
+  if (CONNECTION_FIELDS.has(id)) Object.keys(loadedIdent).forEach((key) => delete loadedIdent[key]);
+  else delete loadedIdent[id];
+}
+// Capture phase: a field's own listener may refill a list before the event bubbles.
+form.addEventListener("input", forgetLoadedIdent, true);
+form.addEventListener("change", forgetLoadedIdent, true);
 
 function setError(text) {
   document.getElementById("error").textContent = text || "";
@@ -502,21 +518,35 @@ function typedOptions(cols, allowed) {
       type: String(c.type || "").toUpperCase(),
     }));
 }
-function fillSelect(sel, items, selected) {
-  suppressChange = true;
-  const cur = selected || sel.value;
-  sel.innerHTML = "";
-  const blank = document.createElement("option");
-  blank.value = "";
-  sel.appendChild(blank);
-  const ranked = [...items].sort((a, b) => {
+// An identifier list keeps the order it was sent in: the server ranks by stored
+// name, which the quoted spelling here does not sort by.
+function orderOptions(items, asSent) {
+  if (asSent) return [...items];
+  return [...items].sort((a, b) => {
     const ka = String(typeof a === "string" ? a : a.value).toLowerCase();
     const kb = String(typeof b === "string" ? b : b.value).toLowerCase();
     if (ka < kb) return -1;
     if (ka > kb) return 1;
     return 0;
   });
-  for (const item of ranked) {
+}
+// A bare name saved before case-sensitive names were listed quoted: pick what it
+// ran as (upper-cased), else the quoted name it meant, else keep it as it is.
+function carriedPick(values, saved) {
+  if (!saved || saved[0] === '"' || values.includes(saved)) return saved;
+  const upper = saved.toUpperCase();
+  if (values.includes(upper)) return upper;
+  const quoted = '"' + saved.replace(/"/g, '""') + '"';
+  return values.includes(quoted) ? quoted : saved;
+}
+function fillSelect(sel, items, selected, identifiers) {
+  suppressChange = true;
+  let cur = selected || sel.value;
+  sel.innerHTML = "";
+  const blank = document.createElement("option");
+  blank.value = "";
+  sel.appendChild(blank);
+  for (const item of orderOptions(items, identifiers)) {
     const opt = document.createElement("option");
     if (typeof item === "string") {
       opt.value = item;
@@ -529,8 +559,24 @@ function fillSelect(sel, items, selected) {
     }
     sel.appendChild(opt);
   }
+  const asked = cur;
+  if (identifiers && cur && cur === loadedIdent[sel.id]) {
+    cur = carriedPick([...sel.options].map((o) => o.value), cur);
+    if ([...sel.options].some((o) => o.value === cur)) {
+      // Listed, as saved or carried: an ordinary pick from here on.
+      delete loadedIdent[sel.id];
+    } else {
+      // The saved name stays on show, so no unrelated save blanks it.
+      const kept = document.createElement("option");
+      kept.value = cur;
+      kept.textContent = cur;
+      sel.appendChild(kept);
+    }
+  }
   if (cur && [...sel.options].some((o) => o.value === cur)) sel.value = cur;
   suppressChange = false;
+  // A carried pick fires no change event, and any verdict in hand is about the old name.
+  if (cur !== asked && JOB_ACCESS_FIELDS.has(sel.id)) scheduleJobAccess();
   syncCatalogEnabled();
 }
 function seedSelect(sel, value, sync) {
@@ -637,7 +683,7 @@ function paintStep(step) {
       const el = document.getElementById(step.id);
       if (el) {
         const rows = step.id === "table_name" ? items.map(tableOption) : items;
-        fillSelect(el, rows, saved[step.id] || el.value);
+        fillSelect(el, rows, saved[step.id] || el.value, !!step.identifiers);
       }
     }
     fetched[step.id] = true;
@@ -856,7 +902,7 @@ async function loadStep(step) {
     if (step.id === "table_name") items = items.map(tableOption);
     storeCatalogList(step, items);
     const pick = el.value || (step.default_key && data[step.default_key]) || "";
-    fillSelect(el, items, pick);
+    fillSelect(el, items, pick, !!step.identifiers);
   } finally {
     if (gen !== gens[step.id]) return;
     loading[step.id] = false;
@@ -933,6 +979,11 @@ function tableOption(row) {
 function fcSql(name) {
   const el = document.createElement("code");
   el.textContent = name;
+  return el;
+}
+function fcStrong(...parts) {
+  const el = document.createElement("strong");
+  el.append(...parts);
   return el;
 }
 function grainParen(grain) {
@@ -1497,30 +1548,36 @@ function paintJobAccess(data) {
   });
   const el = jobAccessEl();
   if (!el || !data) return;
-  let text = "";
+  // Names come from the form and the warehouse: nodes, never markup.
+  let parts;
   if (data.status === "denied" && data.warehouse !== undefined) {
-    text = (data.role || "The default role") + " has no USAGE on " + data.warehouse
-      + ", so it cannot run queries there. Pick a role with USAGE on it, or another warehouse."
-      + " Nothing is saved until then.";
+    parts = [
+      fcStrong((data.role || "The default role") + " has no ", fcSql("USAGE"), " on " + data.warehouse
+        + ", so it cannot run queries there."),
+      " Pick a role with ", fcSql("USAGE"), " on it, or another warehouse. Nothing is saved until then.",
+    ];
   } else if (data.status === "denied") {
     const billing = data.project || projectEl.value.trim();
     const held = dataProjectEl.value.trim();
     const split = held && held !== billing ? held : "";
-    text = "Cannot run queries in " + billing + ". This Google login has no BigQuery Job User (bigquery.jobs.create) there."
+    parts = [
+      fcStrong("Cannot run queries in " + billing + "."),
+      " This Google login has no BigQuery Job User (", fcSql("bigquery.jobs.create"), ") there."
       + (split
         ? " Jobs bill to " + billing + " and the table lives in " + split
           + ": put a project that can run jobs in billing, and keep " + split
           + " under \u201cProject that holds the table\u201d."
         : " Put a project that can run jobs in billing, and put the project that holds the table under \u201cProject that holds the table\u201d.")
-      + " Nothing is saved until then.";
+      + " Nothing is saved until then.",
+    ];
   } else if (data.status === "error") {
-    text = "Could not check whether this login can run queries: "
+    parts = ["Could not check whether this login can run queries: "
       + (data.error || "the check failed").replace(/[.\s]+$/, "")
-      + ". Saving continues; the first chart will say if it cannot.";
+      + ". Saving continues; the first chart will say if it cannot."];
   } else {
     return;
   }
-  el.textContent = text;
+  el.append(...parts);
   el.hidden = false;
 }
 async function requestJobAccess() {
@@ -1541,6 +1598,11 @@ async function requestJobAccess() {
     data = {ok: false, error: (err && err.message) || "the check did not answer"};
   }
   if (gen !== jobAccessGen) return;
+  // An answer about a key the form has since left says nothing of this one.
+  if (key !== jobAccessKey()) {
+    scheduleJobAccess();
+    return;
+  }
   const state = !data.ok ? "error"
     : (data.status === "ok" || data.status === "denied" || data.status === "error") ? data.status : "idle";
   setJobAccess({key, state});

@@ -15,6 +15,7 @@ from factcat.warehouses.snowflake import (
     can_run_statement,
     list_roles,
     list_warehouses,
+    schema_write_privileges,
 )
 
 
@@ -171,6 +172,112 @@ def test_list_warehouses_does_not_need_compute_warehouse(snowflake_stack):
     snowflake_stack.cur.execute.assert_called_with("SHOW WAREHOUSES")
     assert payload["warehouses"] == ["COMPUTE_WH", "LOAD_WH"]
     assert payload["default"] == "COMPUTE_WH"
+
+
+def test_list_warehouses_quotes_a_name_that_would_not_survive_upper_casing(snowflake_stack):
+    """A bare pick resolves upper-cased, so only an upper-case name may be offered bare.
+
+    Mutation: offer every name bare again and this goes red.
+    """
+    snowflake_stack.cur.description = [("name",), ("is_default",)]
+    snowflake_stack.cur.fetchall.return_value = [
+        ("COMPUTE_WH", "N"),
+        ("my_wh", "Y"),
+        ("Mixed Case", "N"),
+        ('odd"name', "N"),
+        ("9LIVES", "N"),
+        ("aBC", "N"),
+        ("A$B", "N"),
+    ]
+    payload = list_warehouses(
+        account="xy12345", user="ANALYST", private_key_path=snowflake_stack.key
+    )
+    assert payload["warehouses"] == [
+        '"9LIVES"',
+        "A$B",
+        '"aBC"',
+        "COMPUTE_WH",
+        '"Mixed Case"',
+        '"my_wh"',
+        '"odd""name"',
+    ]
+    assert payload["default"] == '"my_wh"'
+
+
+@pytest.mark.parametrize("stored", ["COMPUTE_WH", "my_wh", "Mixed Case", 'odd"name'])
+def test_a_listed_warehouse_is_the_one_the_probe_finds(snowflake_stack, stored):
+    """The offered spelling goes to the driver as listed and reads back as the stored name.
+
+    Mutation: offer every name bare again and the lower-case ones are refused.
+    """
+    snowflake_stack.cur.description = [("name",), ("is_default",)]
+    snowflake_stack.cur.fetchall.return_value = [(stored, "N")]
+    offered = list_warehouses(
+        account="xy12345", user="ANALYST", private_key_path=snowflake_stack.key
+    )["warehouses"][0]
+    snowflake_stack.cur.description = [("FC_ROLE",), ("FC_WH",)]
+    snowflake_stack.cur.fetchall.return_value = [("ANALYST", stored)]
+    got = can_run_statement(
+        account="xy12345",
+        user="ANALYST",
+        warehouse=offered,
+        private_key_path=snowflake_stack.key,
+    )
+    assert snowflake_stack.connector.connect.call_args.kwargs["warehouse"] == offered
+    assert got["warehouse"] == stored
+
+
+def test_list_roles_quotes_a_name_that_would_not_survive_upper_casing(snowflake_stack):
+    """Mutation: offer every role bare again and this goes red."""
+    snowflake_stack.cur.description = [("role",)]
+    snowflake_stack.cur.fetchall.return_value = [
+        ("ANALYST",), ("analyst",), ("Data Team",), ('odd"role',), ("PUBLIC",), ("aBC",), ("A$B",)
+    ]
+    names = list_roles(account="xy12345", user="U", private_key_path=snowflake_stack.key)
+    assert names == [
+        "A$B", '"aBC"', "ANALYST", '"analyst"', '"Data Team"', '"odd""role"', "PUBLIC"
+    ]
+
+
+@pytest.mark.parametrize("stored", ["ANALYST", "analyst", "Data Team", 'odd"role'])
+def test_a_listed_role_is_the_one_the_probe_and_the_grant_check_use(snowflake_stack, stored):
+    """The offered spelling goes to the driver as listed; the grants are read for the stored name.
+
+    Mutation: match the grantee against the pick with its quotes on and the quoted roles go red.
+    """
+    snowflake_stack.cur.description = [("role",)]
+    snowflake_stack.cur.fetchall.return_value = [(stored,)]
+    offered = list_roles(account="xy12345", user="U", private_key_path=snowflake_stack.key)[0]
+    auth = dict(account="xy12345", user="U", role=offered, private_key_path=snowflake_stack.key)
+
+    snowflake_stack.cur.description = [("FC_ROLE",), ("FC_WH",)]
+    snowflake_stack.cur.fetchall.return_value = [(stored, "WH")]
+    got = can_run_statement(warehouse="WH", **auth)
+    assert snowflake_stack.connector.connect.call_args.kwargs["role"] == offered
+    assert got["role"] == stored
+
+    snowflake_stack.cur.description = [("privilege",), ("grantee_name",)]
+    snowflake_stack.cur.fetchall.return_value = [("CREATE TABLE", stored)]
+    grants = schema_write_privileges(database="DB", schema="S", **auth)
+    assert grants["create_table"] is True
+    snowflake_stack.cur.fetchall.return_value = [("CREATE TABLE", "SOMEONE_ELSE")]
+    assert schema_write_privileges(database="DB", schema="S", **auth)["create_table"] is False
+
+
+def test_grants_of_a_role_that_differs_only_in_case_are_not_this_roles(snowflake_stack):
+    """``ANALYST`` and ``"analyst"`` are two roles. Mutation: fold the case of the
+    grantee again and each role collects the other's grant."""
+    snowflake_stack.cur.description = [("privilege",), ("grantee_name",)]
+    snowflake_stack.cur.fetchall.return_value = [
+        ("CREATE TABLE", "ANALYST"),
+        ("create materialized view", "analyst"),
+    ]
+    auth = dict(account="xy12345", user="U", private_key_path=snowflake_stack.key)
+    quoted = schema_write_privileges(database="DB", schema="S", role='"analyst"', **auth)
+    assert quoted == {"create_table": False, "create_materialized_view": True}
+    for bare in ("ANALYST", "analyst"):
+        got = schema_write_privileges(database="DB", schema="S", role=bare, **auth)
+        assert got == {"create_table": True, "create_materialized_view": False}
 
 
 def test_list_roles_uses_grants_to_user(snowflake_stack):

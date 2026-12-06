@@ -35,6 +35,7 @@ _PRUNE_RATIO = 0.5
 _PRUNE_DELTA = 20 * 1024 * 1024  # 20 MiB
 _GB = 1024**3
 _SPOKE_VIEW_MIN = 3
+_ACCESS_DENIED = "accessDenied"
 
 
 def _combined_table(form: dict[str, Any]) -> str:
@@ -756,9 +757,23 @@ def _cluster_ok(
 
 def is_job_denial(exc: BaseException) -> bool:
     """True when ``exc`` is a refusal to create a job. A 403 on reading a table
-    also says "Access Denied" and, from a query job, "Job ID", so only the
-    ``bigquery.jobs.create`` permission name counts."""
-    return JOBS_CREATE in str(exc).lower()
+    carries the same status and reason, so the ``bigquery.jobs.create`` name
+    must be there too; the wrapped message alone is the fallback when the
+    client's own error is not attached."""
+    cause = exc.__cause__
+    code = getattr(cause, "code", None)
+    if not isinstance(code, int):
+        code = None  # other drivers' errors use the name for something else
+    errors = [e for e in (getattr(cause, "errors", None) or []) if isinstance(e, dict)]
+    if code is None and not errors:
+        return JOBS_CREATE in str(exc).lower()
+    if code is not None and code != 403:
+        return False
+    reasons = {str(e.get("reason") or "") for e in errors} - {""}
+    if reasons and _ACCESS_DENIED not in reasons:
+        return False
+    said = " ".join([str(exc), str(cause), *(str(e.get("message") or "") for e in errors)])
+    return JOBS_CREATE in said.lower()
 
 
 def job_access_key(form: dict[str, Any]) -> str:

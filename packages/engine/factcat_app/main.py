@@ -32,6 +32,7 @@ from factcat.warehouses import (
 from .catalog import (
     bootstrap_project,
     catalog_steps_by_kind,
+    fresh_catalog_lists,
     columns_from_form,
     datasets_from_form,
     roles_from_form,
@@ -244,6 +245,7 @@ def setup(request: Request) -> HTMLResponse:
     if kind == "bigquery" and not cfg.get("project"):
         cfg["project"] = bootstrap_project()
     types = type_sets(kind)
+    cfg["catalog_lists"] = fresh_catalog_lists(cfg.get("catalog_lists") or {})
     return templates.TemplateResponse(
         request,
         "setup.html",
@@ -401,6 +403,16 @@ async def api_layout(request: Request) -> JSONResponse:
 # refuse a mapping that would 403 on its first chart even when a client skips
 # the Setup gate.
 _JOB_VERDICTS: dict[str, str] = {}
+# The key is whatever was typed into Setup, so the table is bounded. A denial
+# that falls out no longer blocks a save here; the page still asks per key.
+_JOB_VERDICTS_MAX = 64
+
+
+def _remember_job_verdict(key: str, status: str) -> None:
+    _JOB_VERDICTS.pop(key, None)
+    _JOB_VERDICTS[key] = status
+    while len(_JOB_VERDICTS) > _JOB_VERDICTS_MAX:
+        _JOB_VERDICTS.pop(next(iter(_JOB_VERDICTS)), None)
 
 
 @app.post("/api/job_access")
@@ -412,7 +424,7 @@ async def api_job_access(request: Request) -> JSONResponse:
     except (ValueError, AdapterError, LookupError, ImportError) as exc:
         return _catalog_error(exc, form)
     if payload.get("status") in ("ok", "denied"):
-        _JOB_VERDICTS[job_access_key(mapping)] = payload["status"]
+        _remember_job_verdict(job_access_key(mapping), payload["status"])
     return JSONResponse({"ok": True, **payload})
 
 
@@ -433,7 +445,7 @@ def _job_refusal(form: dict[str, Any]) -> str:
     except (ValueError, AdapterError, LookupError, ImportError):
         return ""
     if payload.get("status") in ("ok", "denied"):
-        _JOB_VERDICTS[key] = payload["status"]
+        _remember_job_verdict(key, payload["status"])
     if payload.get("status") != "denied":
         return ""
     if payload.get("warehouse"):
@@ -575,12 +587,18 @@ def preferences(request: Request) -> HTMLResponse:
     )
 
 
+_CACHE_ONLY = frozenset({"catalog_lists"})
+
+
 @app.post("/api/save")
 async def api_save(request: Request) -> JSONResponse:
     form = await request.json()
-    refusal = await run_in_threadpool(_job_refusal, form)
-    if refusal:
-        return JSONResponse({"ok": False, "error": refusal})
+    # The picker-list cache is not the mapping: a denied login must not keep a
+    # refetched list out of the file, and no await here keeps list posts in order.
+    if not (isinstance(form, dict) and set(form) <= _CACHE_ONLY):
+        refusal = await run_in_threadpool(_job_refusal, form)
+        if refusal:
+            return JSONResponse({"ok": False, "error": refusal})
     save(form)
     return JSONResponse({"ok": True})
 
