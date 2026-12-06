@@ -66,8 +66,10 @@ class SetupPage:
 
     def _list(self, key, items):
         def answer(route):
+            body = json.loads(route.request.post_data or "{}")
+            listed = items(body) if callable(items) else items
             route.fulfill(status=200, content_type="application/json",
-                          body=json.dumps({"ok": True, key: items}))
+                          body=json.dumps({"ok": True, key: listed}))
 
         def handler(route):
             if key in self.hold_lists:
@@ -255,6 +257,10 @@ def test_a_saved_name_the_list_lacks_stays_and_is_not_overwritten(new_page, base
     s.edit_row_limit("5000")
     s.settle(probes=1)
     assert s.saves and s.saves[-1][field] == "gone_x"
+    # The same list again for the same connection changes nothing, so the name stays.
+    s.page.click(f'.catalog-refresh[data-catalog="{field}"]')
+    s.page.wait_for_timeout(500)
+    assert s.page.input_value(f"#{field}") == "gone_x"
     assert s.errors == []
 
 
@@ -352,4 +358,46 @@ def test_a_denial_already_shown_comes_down_when_the_pick_is_carried(new_page, ba
     assert s.page.input_value("#warehouse") == '"my_wh"'
     assert s.probes[-1]["warehouse"] == '"my_wh"'
     assert callout.is_hidden(), callout.inner_text()
+    assert s.errors == []
+
+
+# --- only the saved name is kept, and only while the connection is the one it was saved for ---
+
+
+def test_an_account_switch_does_not_keep_the_old_role_and_warehouse(new_page, base_url):
+    """Mutation: keep an unlisted value on every refill and the new account is probed,
+    and saved, with the old account's names."""
+    def by_account(old, new):
+        return lambda body: old if body.get("account") == SF["account"] else new
+
+    s = _open(new_page, base_url, SF, _ok, {
+        "roles": by_account(["ANALYST", "LOADER"], ["NEW_ROLE"]),
+        "warehouses": by_account(["WH", "WH2"], ["NEW_WH"]),
+    })
+    s.settle(probes=1)
+    assert (s.page.input_value("#role"), s.page.input_value("#warehouse")) == ("ANALYST", "WH")
+    s.page.fill("#account", "ab67890")
+    s.page.wait_for_function("document.querySelector('#warehouse option[value=NEW_WH]') !== null")
+    s.page.wait_for_function("document.querySelector('#role option[value=NEW_ROLE]') !== null")
+    s.page.wait_for_timeout(SETTLE_MS)
+    assert (s.page.input_value("#role"), s.page.input_value("#warehouse")) == ("", "")
+    assert _options(s, "role") == ["NEW_ROLE"] and _options(s, "warehouse") == ["NEW_WH"]
+    for body in s.probes + s.saves:
+        if body.get("account") == "ab67890":
+            assert not body.get("role") and not body.get("warehouse"), body
+    assert s.errors == []
+
+
+def test_a_picked_warehouse_that_leaves_the_list_blanks_on_refresh(new_page, base_url):
+    """Mutation: keep an unlisted value on every refill and the dropped warehouse stays
+    selected under the verdict it earned while it existed."""
+    listed = [["WH", "WH2"]]
+    s = _open(new_page, base_url, SF, _ok, {"warehouses": lambda body: listed[0]})
+    s.settle(probes=1)
+    assert s.page.input_value("#warehouse") == "WH"
+    listed[0] = ["WH2"]
+    s.page.click('.catalog-refresh[data-catalog="warehouse"]')
+    s.page.wait_for_function("document.querySelector('#warehouse option[value=WH]') === null")
+    assert s.page.input_value("#warehouse") == ""
+    assert _options(s, "warehouse") == ["WH2"]
     assert s.errors == []

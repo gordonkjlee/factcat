@@ -448,6 +448,22 @@ let jobAccessTimer = 0;
 let jobAccess = {key: "", state: "idle", sent: false};  // idle | pending | ok | denied | error
 let jobAccessShown = null;  // the verdict the callout paints, for repaints
 let suppressChange = false;
+// The saved name each identifier picker loaded with. Only that name is carried to
+// its listed spelling or kept while unlisted, and only until the person changes
+// the connection or the pick: after that an unlisted value blanks like any other.
+const loadedIdent = {};
+Object.values(CATALOG).flat().forEach((step) => {
+  if (step.identifiers && saved[step.id]) loadedIdent[step.id] = saved[step.id];
+});
+const CONNECTION_FIELDS = new Set(["kind", "account", "user", "snowflake_auth", "private_key_path"]);
+function forgetLoadedIdent(e) {
+  const id = e.target && e.target.id;
+  if (CONNECTION_FIELDS.has(id)) Object.keys(loadedIdent).forEach((key) => delete loadedIdent[key]);
+  else delete loadedIdent[id];
+}
+// Capture phase: a field's own listener may refill a list before the event bubbles.
+form.addEventListener("input", forgetLoadedIdent, true);
+form.addEventListener("change", forgetLoadedIdent, true);
 
 function setError(text) {
   document.getElementById("error").textContent = text || "";
@@ -544,10 +560,13 @@ function fillSelect(sel, items, selected, identifiers) {
     sel.appendChild(opt);
   }
   const asked = cur;
-  if (identifiers && cur) {
+  if (identifiers && cur && cur === loadedIdent[sel.id]) {
     cur = carriedPick([...sel.options].map((o) => o.value), cur);
-    // A saved name the list no longer has stays on show, so no later save blanks it.
-    if (![...sel.options].some((o) => o.value === cur)) {
+    if ([...sel.options].some((o) => o.value === cur)) {
+      // Listed, as saved or carried: an ordinary pick from here on.
+      delete loadedIdent[sel.id];
+    } else {
+      // The saved name stays on show, so no unrelated save blanks it.
       const kept = document.createElement("option");
       kept.value = cur;
       kept.textContent = cur;
