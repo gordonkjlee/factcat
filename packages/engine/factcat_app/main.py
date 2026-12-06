@@ -32,6 +32,7 @@ from factcat.warehouses import (
 from .catalog import (
     bootstrap_project,
     catalog_steps_by_kind,
+    fresh_catalog_lists,
     columns_from_form,
     datasets_from_form,
     roles_from_form,
@@ -238,6 +239,7 @@ def setup(request: Request) -> HTMLResponse:
     if kind == "bigquery" and not cfg.get("project"):
         cfg["project"] = bootstrap_project()
     types = type_sets(kind)
+    cfg["catalog_lists"] = fresh_catalog_lists(cfg.get("catalog_lists") or {})
     return templates.TemplateResponse(
         request,
         "setup.html",

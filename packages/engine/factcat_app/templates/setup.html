@@ -502,33 +502,35 @@ function typedOptions(cols, allowed) {
       type: String(c.type || "").toUpperCase(),
     }));
 }
-// A list of identifiers arrives ordered by stored name, so a quoted option
-// ranks as the name inside its quotes, not under the quote mark.
-function optionSortKey(item, identifiers) {
-  const raw = String(typeof item === "string" ? item : item.value);
-  const quoted = identifiers && raw.length >= 2 && raw[0] === '"' && raw[raw.length - 1] === '"';
-  return quoted ? raw.slice(1, -1).replace(/""/g, '"') : raw;
-}
-function rankOptions(items, identifiers) {
+// An identifier list keeps the order it was sent in: the server ranks by stored
+// name, which the quoted spelling here does not sort by.
+function orderOptions(items, asSent) {
+  if (asSent) return [...items];
   return [...items].sort((a, b) => {
-    const na = optionSortKey(a, identifiers);
-    const nb = optionSortKey(b, identifiers);
-    const ka = na.toLowerCase();
-    const kb = nb.toLowerCase();
+    const ka = String(typeof a === "string" ? a : a.value).toLowerCase();
+    const kb = String(typeof b === "string" ? b : b.value).toLowerCase();
     if (ka < kb) return -1;
     if (ka > kb) return 1;
-    if (!identifiers) return 0;
-    return na < nb ? -1 : na > nb ? 1 : 0;
+    return 0;
   });
+}
+// A bare name saved before case-sensitive names were listed quoted: pick what it
+// ran as (upper-cased), else the quoted name it meant, else keep it as it is.
+function carriedPick(values, saved) {
+  if (!saved || saved[0] === '"' || values.includes(saved)) return saved;
+  const upper = saved.toUpperCase();
+  if (values.includes(upper)) return upper;
+  const quoted = '"' + saved.replace(/"/g, '""') + '"';
+  return values.includes(quoted) ? quoted : saved;
 }
 function fillSelect(sel, items, selected, identifiers) {
   suppressChange = true;
-  const cur = selected || sel.value;
+  let cur = selected || sel.value;
   sel.innerHTML = "";
   const blank = document.createElement("option");
   blank.value = "";
   sel.appendChild(blank);
-  for (const item of rankOptions(items, identifiers)) {
+  for (const item of orderOptions(items, identifiers)) {
     const opt = document.createElement("option");
     if (typeof item === "string") {
       opt.value = item;
@@ -540,6 +542,16 @@ function fillSelect(sel, items, selected, identifiers) {
       if (item.kind) opt.dataset.kind = item.kind;
     }
     sel.appendChild(opt);
+  }
+  if (identifiers && cur) {
+    cur = carriedPick([...sel.options].map((o) => o.value), cur);
+    // A saved name the list no longer has stays on show, so no later save blanks it.
+    if (![...sel.options].some((o) => o.value === cur)) {
+      const kept = document.createElement("option");
+      kept.value = cur;
+      kept.textContent = cur;
+      sel.appendChild(kept);
+    }
   }
   if (cur && [...sel.options].some((o) => o.value === cur)) sel.value = cur;
   suppressChange = false;

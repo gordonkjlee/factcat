@@ -28,6 +28,7 @@ from factcat.warehouses.snowflake import (
     list_roles as sf_list_roles,
     list_schemas as sf_list_schemas,
     list_tables as sf_list_tables,
+    is_offered_name as sf_is_offered_name,
     list_warehouses as sf_list_warehouses,
     passphrase_from_env,
 )
@@ -169,6 +170,27 @@ def catalog_steps(kind: str) -> tuple[dict[str, Any], ...]:
     if steps is None:
         raise LookupError(f"no catalog steps for {kind!r}")
     return steps
+
+
+def fresh_catalog_lists(lists: dict[str, Any]) -> dict[str, Any]:
+    """Cached picker lists the page may paint without asking again. An
+    identifier list holding a name the picker would now spell differently is
+    left out, so the page fetches it."""
+    flagged = {
+        step["id"]
+        for steps in CATALOG_STEPS.values()
+        for step in steps
+        if step.get("identifiers")
+    }
+    out: dict[str, Any] = {}
+    for step_id, entry in (lists or {}).items():
+        items = entry.get("items") if isinstance(entry, dict) else None
+        if step_id in flagged and any(
+            not sf_is_offered_name(str(item)) for item in items or []
+        ):
+            continue
+        out[step_id] = entry
+    return out
 
 
 def table_steps(kind: str) -> dict[str, Any]:
@@ -362,6 +384,7 @@ __all__ = [
     "bootstrap_project",
     "catalog_steps",
     "catalog_steps_by_kind",
+    "fresh_catalog_lists",
     "table_steps",
     "column_fits",
     "columns_from_form",

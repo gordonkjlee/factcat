@@ -27,7 +27,7 @@ def _write_mapping(mapping: dict) -> None:
 
 
 class SetupPage:
-    def __init__(self, page, verdict):
+    def __init__(self, page, verdict, lists=None):
         self.page = page
         self.verdict = verdict
         self.probes: list[dict] = []
@@ -36,9 +36,9 @@ class SetupPage:
         page.on("pageerror", lambda e: self.errors.append(str(e)))
         page.route("**/api/job_access", self._job_access)
         page.route("**/api/save", self._save)
-        for endpoint, key, items in (("roles", "roles", ["ANALYST", "LOADER"]),
-                                     ("warehouses", "warehouses", ["WH", "WH2"])):
-            page.route(f"**/api/{endpoint}", self._list(key, items))
+        served = {"roles": ["ANALYST", "LOADER"], "warehouses": ["WH", "WH2"], **(lists or {})}
+        for key, items in served.items():
+            page.route(f"**/api/{key}", self._list(key, items))
 
     def _job_access(self, route):
         body = json.loads(route.request.post_data or "{}")
@@ -77,10 +77,10 @@ class SetupPage:
         self.page.wait_for_timeout(SETTLE_MS)
 
 
-def _open(new_page, base_url, mapping, verdict) -> SetupPage:
+def _open(new_page, base_url, mapping, verdict, lists=None) -> SetupPage:
     _write_mapping(mapping)
     page = new_page(viewport={"width": 1440, "height": 900})
-    setup = SetupPage(page, verdict)
+    setup = SetupPage(page, verdict, lists)
     page.goto(base_url + "/setup")
     page.wait_for_load_state("load")
     page.wait_for_timeout(300)
@@ -196,4 +196,70 @@ def test_a_check_that_could_not_run_says_so_and_saves(new_page, base_url, answer
     assert callout.is_visible()
     assert "Could not check whether this login can run queries" in callout.inner_text()
     assert callout.locator("strong, code").count() == 0
+    assert s.errors == []
+
+
+# --- a name saved bare before case-sensitive names were listed quoted ----------
+
+FIELDS = [("warehouse", "warehouses", "WH"), ("role", "roles", "ANALYST")]
+
+
+def _ok(body):
+    return {"ok": True, "status": "ok", "role": body.get("role"), "warehouse": body.get("warehouse")}
+
+
+def _options(s, field):
+    return s.page.locator(f"#{field} option").evaluate_all("els => els.map(e => e.value).filter(Boolean)")
+
+
+@pytest.mark.parametrize(("field", "endpoint", "other"), FIELDS, ids=["warehouse", "role"])
+@pytest.mark.parametrize(
+    ("listed", "ends_on"),
+    [(["OTHER", '"my_x"'], '"my_x"'), (["MY_X", '"my_x"', "OTHER"], "MY_X")],
+    ids=["quoted-twin", "upper-twin-wins"],
+)
+def test_a_saved_bare_name_ends_on_the_option_it_ran_as(new_page, base_url, field, endpoint, other, listed, ends_on):
+    """Mutation: drop either branch of carriedPick and its case goes red (the select blanks)."""
+    s = _open(new_page, base_url, {**SF, field: "my_x"}, _ok, {endpoint: listed})
+    s.page.wait_for_function(f"document.querySelectorAll('#{field} option').length > 2")
+    assert s.page.input_value(f"#{field}") == ends_on
+    assert _options(s, field) == listed, "an identifier list is painted in the order it was sent"
+    assert s.saves == [], "carrying a pick over is not a save"
+    s.edit_row_limit("5000")
+    s.settle(probes=1)
+    assert s.probes[-1][field] == ends_on, "the carried pick is probed like any other"
+    assert s.saves and s.saves[-1][field] == ends_on
+    assert s.errors == []
+
+
+@pytest.mark.parametrize(("field", "endpoint", "other"), FIELDS, ids=["warehouse", "role"])
+def test_a_saved_name_the_list_lacks_stays_and_is_not_overwritten(new_page, base_url, field, endpoint, other):
+    """Mutation: drop the kept option and an unrelated edit saves the field blank."""
+    s = _open(new_page, base_url, {**SF, field: "gone_x"}, _ok, {endpoint: ["OTHER", '"Else"']})
+    s.page.wait_for_function(f"document.querySelectorAll('#{field} option').length > 2")
+    assert s.page.input_value(f"#{field}") == "gone_x"
+    assert _options(s, field) == ["OTHER", '"Else"', "gone_x"]
+    s.edit_row_limit("5000")
+    s.settle(probes=1)
+    assert s.saves and s.saves[-1][field] == "gone_x"
+    assert s.errors == []
+
+
+def test_a_name_with_markup_and_a_quote_is_text_in_the_option_and_the_callout(new_page, base_url):
+    """Mutation: build the option or the callout from markup and this goes red."""
+    odd = '"a<b>&amp;""c"'
+
+    def denied(body):
+        return {"ok": True, "status": "denied", "role": body.get("role"), "warehouse": body.get("warehouse")}
+
+    s = _open(new_page, base_url, {**SF, "warehouse": odd}, denied, {"warehouses": ["WH", odd]})
+    s.page.wait_for_function("document.querySelectorAll('#warehouse option').length > 2")
+    assert s.page.input_value("#warehouse") == odd
+    assert s.page.locator("#warehouse option:checked").inner_text() == odd
+    s.edit_row_limit("5000")
+    s.settle(probes=1)
+    callout = s.page.locator("#job-access-hint-sf")
+    assert callout.locator("b").count() == 0
+    assert callout.locator("strong").inner_text() == f"ANALYST has no USAGE on {odd}, so it cannot run queries there."
+    assert s.saves == []
     assert s.errors == []
