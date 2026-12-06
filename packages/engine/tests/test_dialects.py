@@ -875,12 +875,60 @@ def test_duckdb_runs_a_shifted_month_quarter_and_year_start(unit, n, expected):
 
 @pytest.mark.parametrize("dialect", SUPPORTED)
 def test_a_shifted_period_start_never_signs_the_interval(dialect, sqlglot_warnings):
-    """Every dialect that shifts by an interval takes the sign as the operator."""
+    """Every dialect that shifts by an interval takes the sign as the operator,
+    and none is handed a QUARTER interval (Trino and Spark have none).
+    Mutations: flip the operator; leave a quarter as QUARTER -> red."""
     for unit in ("day", "week", "month", "quarter", "year"):
         for n in (-2, 3):
             sql = period_start_shifted("ts", unit, "monday", n, dialect)
             assert not re.search(r"INTERVAL\s*\(?\s*'?-", sql, re.IGNORECASE), sql
+            if not sql.startswith("CAST(CAST("):
+                continue
+            operator = re.search(r"\) ([+-]) \(?(?:\d+ \* )?INTERVAL '", sql)
+            assert operator and operator.group(1) == ("-" if n < 0 else "+"), sql
+            assert "QUARTER" not in sql.upper().split("INTERVAL")[1], sql
     assert sqlglot_warnings.messages == []
+
+
+# Worked by hand from Sunday 2026-05-17 13:45: its Monday week opens 05-11.
+FALLBACK_STARTS = [
+    ("day", -2, "2026-05-15"),
+    ("day", 3, "2026-05-20"),
+    ("week", -2, "2026-04-27"),
+    ("week", 3, "2026-06-01"),
+    ("month", -2, "2026-03-01"),
+    ("month", 3, "2026-08-01"),
+    ("quarter", -2, "2025-10-01"),
+    ("quarter", 3, "2027-01-01"),
+    ("year", -2, "2024-01-01"),
+    ("year", 3, "2029-01-01"),
+]
+
+
+@pytest.mark.parametrize(
+    "dialect", [d for d in SUPPORTED if d not in ("bigquery", "snowflake")]
+)
+def test_every_interval_shift_lands_on_the_hand_counted_day(dialect):
+    """Each dialect's own text, run on DuckDB, which parses all of them: the
+    direction and size of a shift are checked by value, not by spelling."""
+    import datetime
+
+    import duckdb
+
+    con = duckdb.connect()
+    for unit, n, expected in FALLBACK_STARTS:
+        sql = period_start_shifted("ts", unit, "monday", n, dialect)
+        got = con.execute(
+            f"SELECT {sql} FROM (SELECT TIMESTAMP '2026-05-17 13:45:00' AS ts)"
+        ).fetchone()[0]
+        assert got == datetime.date.fromisoformat(expected), (unit, n, sql)
+
+
+@pytest.mark.parametrize("n", [0, -1])
+def test_period_start_refuses_an_unsupported_dialect(n):
+    """Shifted or not, the refusal is ours. Mutation: drop the guard -> red."""
+    with pytest.raises(ValueError, match="unsupported dialect 'oracle'"):
+        period_start_shifted("ts", "month", "monday", n, "oracle")
 
 
 def test_bigquery_civil_datetime_casts_to_date():

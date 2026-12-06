@@ -415,6 +415,8 @@ def period_start_shifted(
         if unit == "week":
             return f"DATEADD('day', {n * 7}, {trunc})"
         return f"DATEADD('{unit}', {n}, {trunc})"
+    if dialect not in SUPPORTED:
+        raise ValueError(f"unsupported dialect {dialect!r}")
     # Fallback: ISO week (Monday) via date_trunc.
     if unit == "day":
         trunc = f"CAST({expr} AS DATE)"
@@ -428,8 +430,12 @@ def period_start_shifted(
 def _shift_by_interval(trunc: str, n: int, unit: str, dialect: str) -> str:
     # The sign is the operator (DuckDB cannot parse ``INTERVAL -1 month``) and
     # sqlglot spells the literal. Cast back: DATE plus an interval is a timestamp.
+    count = abs(n)
+    if unit == "quarter":
+        # Trino and Spark have no QUARTER interval, and sqlglot passes one through.
+        count, unit = count * 3, "month"
     literal = exp.Interval(
-        this=exp.Literal.string(str(abs(n))), unit=exp.var(unit.upper())
+        this=exp.Literal.string(str(count)), unit=exp.var(unit.upper())
     ).sql(dialect=dialect)
     return f"CAST({trunc} {'+' if n > 0 else '-'} {literal} AS DATE)"
 
