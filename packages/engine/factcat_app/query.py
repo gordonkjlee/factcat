@@ -2619,6 +2619,8 @@ def volume_spec_from_form(
         clauses.append(_event_names_clause(event_column, names))
         breakdowns = (event_column,)
         labels = (VOLUME_EVENT,)
+    # ``COUNT(*)`` never reads the entity. Live verdict (BigQuery dry run,
+    # 2026-12-06): it is pruned, and the panel bills only the time and event-name columns.
     spec = EventsSpec(
         table=table,
         entity=entity,
