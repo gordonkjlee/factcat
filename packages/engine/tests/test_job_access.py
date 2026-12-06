@@ -236,6 +236,68 @@ def test_a_table_read_denial_from_a_job_is_not_a_job_denial():
     assert not is_job_denial(AdapterError(TABLE_READ_403))
 
 
+def _wrapped(cause, message=None):
+    """An AdapterError as the adapter raises it: the client's error is the cause."""
+    try:
+        raise AdapterError(str(cause) if message is None else message) from cause
+    except AdapterError as exc:
+        return exc
+
+
+def _google(status, message, reason):
+    """The client's real exception class, so the shape under test is the driver's."""
+    gexc = pytest.importorskip("google.api_core.exceptions")
+
+    kind = {403: gexc.Forbidden, 404: gexc.NotFound, 400: gexc.BadRequest}[status]
+    return kind(message, errors=[{"message": message, "domain": "global", "reason": reason}])
+
+
+def test_job_denial_is_read_from_the_clients_own_error():
+    """The adapter may reword its message; the 403 and its reason are still attached.
+
+    Mutation: return to matching the wrapped message only and this goes red.
+    """
+    denied = _google(403, DENIED, "accessDenied")
+    assert is_job_denial(_wrapped(denied))
+    assert is_job_denial(_wrapped(denied, "BigQuery refused the job"))
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        (404, "Not found: Project p (needed for bigquery.jobs.create)", "notFound"),
+        (400, "Invalid value near bigquery.jobs.create", "invalidQuery"),
+        (403, "Quota exceeded for bigquery.jobs.create calls", "rateLimitExceeded"),
+    ],
+    ids=["not-found", "bad-request", "403-other-reason"],
+)
+def test_a_typed_error_that_is_not_an_access_denial_is_not_a_job_denial(shape):
+    """Mutation: drop the status or the reason check and one of these goes red."""
+    assert not is_job_denial(_wrapped(_google(*shape)))
+
+
+def test_a_typed_table_read_denial_is_not_a_job_denial():
+    """Same status and reason as a refused job; only the permission name differs."""
+    assert not is_job_denial(_wrapped(_google(403, TABLE_READ_403, "accessDenied")))
+
+
+def test_job_denial_falls_back_to_the_message_without_a_typed_cause():
+    """Mutation: require a typed cause and this goes red."""
+    assert is_job_denial(AdapterError(DENIED))
+    assert is_job_denial(_wrapped(RuntimeError("boom"), DENIED))
+    assert not is_job_denial(_wrapped(RuntimeError("boom"), TABLE_READ_403))
+
+
+def test_dry_run_fallback_reads_a_real_shaped_denial_through_the_adapter(google_stack, monkeypatch):
+    """The unmocked wrap path: the client raises, the adapter wraps, Setup says denied."""
+    google_stack.client.query.side_effect = _google(403, DENIED, "accessDenied")
+    google_stack.client._http = None  # the IAM route is unavailable, so the dry run answers
+    out = job_access_from_form(_bq())
+    assert out["status"] == "denied"
+    google_stack.client.query.side_effect = _google(403, TABLE_READ_403, "accessDenied")
+    assert job_access_from_form(_bq())["status"] == "error"
+
+
 def test_a_new_kind_is_skipped_not_probed_as_bigquery(monkeypatch):
     """A kind added to ADAPTERS later gets no verdict until it has its own probe."""
     monkeypatch.setattr("factcat_app.layout.form_kind", lambda form: "duckdb")
