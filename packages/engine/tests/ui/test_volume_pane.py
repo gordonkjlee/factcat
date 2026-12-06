@@ -76,6 +76,9 @@ class EventsPage:
         page.route("**/api/estimate", self._json({"ok": True, "bytes": None, "cap": None, "over_cap": False, "supported": False}))
         page.route("**/api/sql", self._json({"ok": True, "sql": "SELECT 1"}))
         page.route("**/api/save", self._json({"ok": True}))
+        # The catalog lists load on open; answer them here so the server asks no warehouse.
+        page.route("**/api/event_values", self._json({"ok": True, "values": ["signup_completed"]}))
+        page.route("**/api/columns", self._json({"ok": True, "columns": []}))
 
     @staticmethod
     def _json(body):
