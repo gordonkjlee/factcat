@@ -869,6 +869,44 @@ def test_run_returns_states_average_and_caption(monkeypatch):
     assert captured["location"] == "EU"
 
 
+def test_run_captions_the_day_it_asked_about_when_the_job_crosses_midnight(monkeypatch):
+    """Mutation that must fail: let the caption read the clock again after
+    the job instead of taking the reading the range was bounded with."""
+    asked = datetime.combine(
+        datetime.now(timezone.utc).date(), datetime.max.time(), tzinfo=timezone.utc
+    )
+    clock = {"now": asked}
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock["now"].astimezone(tz)
+
+    monkeypatch.setattr("factcat_app.query.datetime", Clock)
+
+    def run(sql, **kw):
+        clock["now"] = asked + timedelta(minutes=5)
+        return QueryResult(rows=[])
+
+    warehouse = MagicMock()
+    warehouse.run.side_effect = run
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: warehouse)
+    open_range = {"range_mode": "last", "range_n": 7, "range_unit": "day", "include_current": True}
+    form = _form(retention_range=open_range)
+    body = TestClient(app).post("/api/retention/run", json=form).json()
+    assert body["ok"] is True, body
+
+    def day(d):
+        text = f"{d.day} {d.strftime('%b')}"
+        return text if d.year == asked.year else f"{text} {d.year}"
+
+    first = date.fromisoformat(body["range_first"])
+    assert first == asked.date() - timedelta(days=7)
+    want = f"between {day(first)} and {day(asked.date())},"
+    assert want in _plain(body["caption"])
+    assert want.rstrip(",") in _plain(body["empty"])
+
+
 def test_run_on_another_table_connects_where_its_data_is(monkeypatch):
     warehouse = MagicMock()
     warehouse.run.return_value = QueryResult(rows=[])

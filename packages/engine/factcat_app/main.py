@@ -1226,7 +1226,9 @@ async def api_retention_run(request: Request) -> JSONResponse:
         form = await run_in_threadpool(retention_ensure_epoch, form)
         conn = connection_from_form(retention_source_form(form))
         sql = retention_sql_from_form(form)
-        days = retention_range_days(form)
+        # One reading before the job, so the caption names the days it asked about.
+        asked_at = _now_in_zone(form)
+        days = retention_range_days(form, asked_at)
         save({key: form[key] for key in RETENTION_KEYS if key in form})
         warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
         result = await run_in_threadpool(warehouse.run, sql)
@@ -1244,7 +1246,7 @@ async def api_retention_run(request: Request) -> JSONResponse:
             "grouping": retention_grouping(form),
             "period_days": retention_period_days(form),
             "entities_label": retention_entities(form),
-            **retention_caption(form, days, shaped["rows"]),
+            **retention_caption(form, days, shaped["rows"], asked_at.date()),
             "truncated": len(result.rows) >= limit,
             "limit": limit,
             **days,
