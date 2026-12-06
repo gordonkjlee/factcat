@@ -395,8 +395,8 @@ async def api_layout(request: Request) -> JSONResponse:
 # refuse a mapping that would 403 on its first chart even when a client skips
 # the Setup gate.
 _JOB_VERDICTS: dict[str, str] = {}
-# The key is whatever was typed into Setup, so the table is bounded; a verdict
-# that falls out is only asked again.
+# The key is whatever was typed into Setup, so the table is bounded. A denial
+# that falls out no longer blocks a save here; the page still asks per key.
 _JOB_VERDICTS_MAX = 64
 
 
@@ -404,7 +404,7 @@ def _remember_job_verdict(key: str, status: str) -> None:
     _JOB_VERDICTS.pop(key, None)
     _JOB_VERDICTS[key] = status
     while len(_JOB_VERDICTS) > _JOB_VERDICTS_MAX:
-        del _JOB_VERDICTS[next(iter(_JOB_VERDICTS))]
+        _JOB_VERDICTS.pop(next(iter(_JOB_VERDICTS)), None)
 
 
 @app.post("/api/job_access")
