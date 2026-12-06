@@ -422,7 +422,8 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert 'id="copy-chart" class="icon-btn" disabled' in res.text
     assert 'id="copy-table" class="icon-btn" disabled' in res.text
     assert 'id="copy-sql" class="icon-btn" disabled' in res.text
-    assert res.text.count('class="format-pop disabled"') == 3
+    assert 'id="copy-volume" class="icon-btn" disabled' in res.text
+    assert res.text.count('class="format-pop disabled"') == 4
     assert "setExportEnabled" in res.text
     assert res.headers.get("cache-control") == "no-store"
     assert 'id="chart_type"' in res.text
