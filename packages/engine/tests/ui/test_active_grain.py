@@ -30,9 +30,11 @@ def test_grain_refusal_and_snap_note_name_the_entity(new_page, base_url):
       grain: document.getElementById("grain").value,
       titles: [...document.getElementById("grain").options].filter((o) => o.disabled).map((o) => o.title),
       note: document.getElementById("run-note").textContent,
+      shown: !document.getElementById("run-note").hidden,
     })""")
     assert ev.errors == []
     assert got["grain"] == "day"
+    assert got["shown"] is True
     assert got["titles"] == [active_grain_reason({"entity_label_plural": LABEL})] * 3
     assert got["titles"][0] == "Active kids' & co are counted over days. Choose Day, Week or Month."
     assert got["note"].strip() == "Time grain moved from Hour to Day: active kids' & co are counted over days."
