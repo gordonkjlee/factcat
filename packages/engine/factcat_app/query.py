@@ -767,6 +767,7 @@ def annotate_incomplete(
     form: dict[str, Any],
     *,
     today: date | None = None,
+    now: datetime | None = None,
 ) -> list[dict[str, Any]]:
     """Mark the current grain when the window includes it. Trailing only."""
     grain = str(form.get("grain") or "day").strip().lower()
@@ -774,7 +775,8 @@ def annotate_incomplete(
         grain = "day"
     if grain in _CYCLIC_GRAINS:
         return [dict(row, incomplete=False) for row in rows]
-    now = _now_in_zone(form)
+    if now is None:
+        now = _now_in_zone(form)
     if today is None:
         today = now.date()
     mode, unit, _n = _normalize_range(form)

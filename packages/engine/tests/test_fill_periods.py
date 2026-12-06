@@ -367,6 +367,44 @@ def test_run_endpoint_sends_the_filled_periods(monkeypatch, tmp_path):
     ]
 
 
+
+def test_a_run_that_crosses_midnight_draws_the_periods_it_asked_for(monkeypatch, tmp_path):
+    """The clock that frames the periods is read before the query runs. A run
+    asked at 23:59 that returns at 00:01 draws up to the day it asked about,
+    not the next day. Mutation: let fill_periods read the clock itself."""
+    from datetime import timedelta
+    from unittest.mock import MagicMock
+
+    from fastapi.testclient import TestClient
+
+    import factcat_app.query as query
+    from factcat.warehouses import QueryResult
+    from factcat_app.main import app
+
+    asked = datetime(2026, 3, 10, 23, 59, tzinfo=timezone.utc)
+    clock = iter([asked])
+    # First read (in /api/run before the query) is 23:59; every later read is 00:01 the next day.
+    monkeypatch.setattr(
+        "factcat_app.main._now_in_zone", lambda form: next(clock, asked + timedelta(minutes=2))
+    )
+    monkeypatch.setattr(query, "_now_in_zone", lambda form: asked + timedelta(minutes=2))
+    monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(rows=[{"bucket": date(2026, 3, 9), "value": 4}])
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: warehouse)
+    body = TestClient(app).post("/api/run", json={
+        "project": "p", "location": "EU", "table": "analytics.events",
+        "entity": "account_id", "event_time": "occurred_at", "measure": "total",
+        "grain": "day", "range_mode": "last", "range_unit": "day", "range_n": 2,
+        "include_current": True, "credentials": "/tmp/sa.json",
+    }).json()
+    assert body["ok"] is True
+    assert [(r["bucket"], r["value"], r["incomplete"]) for r in body["rows"]] == [
+        ("2026-03-08", 0, False),
+        ("2026-03-09", 4, False),
+        ("2026-03-10", 0, True),
+    ]
+
 APP_TEMPLATES = Path(__file__).resolve().parents[1] / "factcat_app" / "templates"
 
 
