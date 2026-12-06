@@ -316,9 +316,19 @@ def test_a_late_answer_for_a_key_the_form_has_left_is_never_painted(new_page, ba
     s.settle(probes=1)
     # Changed with no event, so nothing has asked about proj-b when proj-a's answer lands.
     s.page.evaluate("document.getElementById('project').value = 'proj-b'")
+    # The stale paint would last only until the next save attempt, so record every text shown.
+    s.page.evaluate(
+        """() => {
+          window.fcShown = [];
+          const el = document.getElementById('job-access-hint-bq');
+          new MutationObserver(() => { if (!el.hidden && el.textContent) window.fcShown.push(el.textContent); })
+            .observe(el, {attributes: true, childList: true, subtree: true});
+        }"""
+    )
     _release(s, {"ok": True, "status": "denied", "project": "proj-a"})
     s.settle(probes=2)
     assert s.probes[-1]["project"] == "proj-b"
+    assert s.page.evaluate("window.fcShown") == [], "an answer about proj-a was painted for proj-b"
     callout = s.page.locator("#job-access-hint-bq")
     assert callout.is_hidden(), callout.inner_text()
     assert s.errors == []
