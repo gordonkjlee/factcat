@@ -65,6 +65,8 @@ from .sql_display import apply_sql_keyword_case, sql_chrome, sql_plain
 from . import managed as managed_mod
 from . import prefs as prefs_mod
 from .query import (
+    ACTIVE_GRAIN_REASON,
+    ACTIVE_GRAIN_SNAP_NOTE,
     REPORTING_TIMEZONES,
     active_caption,
     annotate_incomplete,
@@ -195,6 +197,10 @@ def _page(request: Request, template: str, screen: str, cfg: dict) -> HTMLRespon
                 for name in ADAPTERS
             },
             "filter_ui": filter_ui(user),
+            "active_copy": {
+                "grain_reason": ACTIVE_GRAIN_REASON,
+                "grain_snap": ACTIVE_GRAIN_SNAP_NOTE,
+            },
             "mapping_ready": mapping_ready(cfg),
             "reporting_timezones": REPORTING_TIMEZONES,
             "table_steps": table_steps(kind),
@@ -1019,7 +1025,7 @@ async def api_run(request: Request) -> JSONResponse:
     limit = query_row_limit(form)
     rows = annotate_incomplete(
         fill_periods(
-            collapse_active_rows(raw_rows, form),
+            collapse_active_rows(raw_rows, form, now=asked_at),
             form,
             truncated=fetched >= limit,
             now=asked_at,
@@ -1027,7 +1033,7 @@ async def api_run(request: Request) -> JSONResponse:
         form,
         now=asked_at,
     )
-    note = active_caption(form)
+    note = active_caption(form, asked_at)
     body: dict[str, Any] = {
         "ok": True,
         "sql": _pane_sql(sql, note),
