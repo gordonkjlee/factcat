@@ -14,6 +14,11 @@ another table (database, schema and table picked on that screen, saved with it
 only). None of them shows an estimate, because Snowflake has no dry run; the
 statement timeout below bounds what a run can spend.
 
+While the **Event volume** pane under the Events chart is open, each Run starts
+a second statement on the same warehouse (rows per charted event per period
+over the chart's range); it costs warehouse seconds, bounded by the same
+statement timeout. Close the pane and it runs nothing.
+
 ## Credentials
 
 Two sign-in methods. Neither stores a password in `.factcat.json`.

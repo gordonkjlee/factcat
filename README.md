@@ -610,7 +610,12 @@ reads `fc_event_names` (created on first miss as a materialized
 view, or a table if the source cannot back a view). Lookback does not apply
 while that cache is in use. When a run indexes a column for faster breakdowns, the running copy says
 so ("Indexing `x`… then running") and one line under the chip afterwards
-says what later runs cost. Week start and reporting
+says what later runs cost. Under the chart, **Event volume** shows rows per
+charted event per period, before filters and group-by, so a missing or partial
+load is visible next to the numbers; a period with no rows, or 50 % or more off
+that event's usual, is named under it and banded on the chart. It is
+a second query beside the chart while the pane is open (closed, it runs
+nothing), and BigQuery's estimate includes it. Week start and reporting
 timezone are **Preferences**: they change SQL, but they belong to whoever builds
 the report rather than to the project, so a colleague keeps their own. Thousand/decimal separators, wording
 (business user / SQL analyst, with uppercase or lowercase SQL and `<>` or `!=`

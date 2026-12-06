@@ -17,7 +17,9 @@ factcat
 
 That gives you a `factcat` command. Open http://127.0.0.1:8000. Setup asks which
 table, which column identifies the thing you are counting, and which column is
-the event timestamp. Then you have a chart.
+the event timestamp. Then you have a chart. Under the chart, Event volume shows
+rows per charted event per period, so a missing or partial load is visible next
+to the numbers.
 
 Product analytics tools make your modelling decisions for you: `entity = a user`,
 `period = a calendar bucket`, `retained = did an event`. Real definitions violate

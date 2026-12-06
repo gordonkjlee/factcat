@@ -31,6 +31,11 @@ def test_managed_tables_are_disclosed(readme: str):
     assert "fc_column_index" in readme or "managed tables" in readme.lower()
 
 
+def test_event_volume_is_described_on_both(readme: str):
+    flat = " ".join(readme.split())
+    assert "Event volume" in flat and "rows per charted event per period" in flat
+
+
 def test_pypi_page_names_the_launch_path():
     text = READMES["pypi"].read_text(encoding="utf-8")
     assert "\nfactcat\n" in text  # the console script, as the command to run
