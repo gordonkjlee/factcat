@@ -815,6 +815,45 @@ def test_create_or_replace_relation_spelling():
     assert "COMMENT =" in sf_noted
 
 
+# Worked by hand from Sunday 2026-05-17 13:45, which sits in Q2.
+SHIFTED_STARTS = [
+    ("month", -1, "2026-04-01"),
+    ("month", 2, "2026-07-01"),
+    ("month", -5, "2025-12-01"),
+    ("quarter", -1, "2026-01-01"),
+    ("quarter", 1, "2026-07-01"),
+    ("quarter", -2, "2025-10-01"),
+    ("year", -1, "2025-01-01"),
+    ("year", 1, "2027-01-01"),
+]
+
+
+@pytest.mark.parametrize(("unit", "n", "expected"), SHIFTED_STARTS)
+def test_duckdb_runs_a_shifted_month_quarter_and_year_start(unit, n, expected):
+    """Executed, because a compile-only walk cannot see a parser error.
+    Mutation: write the sign inside the interval (``INTERVAL -1 month``) -> red."""
+    import datetime
+
+    import duckdb
+
+    sql = period_start_shifted("ts", unit, "monday", n, "duckdb")
+    got = duckdb.connect().execute(
+        f"SELECT {sql} FROM (SELECT TIMESTAMP '2026-05-17 13:45:00' AS ts)"
+    ).fetchone()[0]
+    assert type(got) is datetime.date
+    assert got == datetime.date.fromisoformat(expected)
+
+
+@pytest.mark.parametrize("dialect", SUPPORTED)
+def test_a_shifted_period_start_never_signs_the_interval(dialect, sqlglot_warnings):
+    """Every dialect that shifts by an interval takes the sign as the operator."""
+    for unit in ("day", "week", "month", "quarter", "year"):
+        for n in (-2, 3):
+            sql = period_start_shifted("ts", unit, "monday", n, dialect)
+            assert not re.search(r"INTERVAL\s*\(?\s*'?-", sql, re.IGNORECASE), sql
+    assert sqlglot_warnings.messages == []
+
+
 def test_bigquery_civil_datetime_casts_to_date():
     sql = period_start_shifted(
         "occurred_at", "week", "monday", 0, "bigquery", "Europe/London", "reporting"

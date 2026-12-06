@@ -51,6 +51,8 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
+from sqlglot import exp
+
 SUPPORTED: tuple[str, ...] = (
     "duckdb",
     "postgres",
@@ -375,7 +377,7 @@ def period_start_shifted(
             return f"({trunc} + {n})"
         if unit == "week":
             return f"({trunc} + {n * 7})"
-        return f"({trunc} + INTERVAL {n} {unit})"
+        return _shift_by_interval(trunc, n, unit, dialect)
     if dialect == "snowflake":
         if expr.lower() == "current_date":
             date_expr = f"CAST(CONVERT_TIMEZONE('{tz}', CURRENT_TIMESTAMP()) AS DATE)"
@@ -420,7 +422,16 @@ def period_start_shifted(
         trunc = f"CAST(date_trunc('{unit}', {expr}) AS DATE)"
     if n == 0:
         return trunc
-    return f"({trunc} + INTERVAL {n} {unit})"
+    return _shift_by_interval(trunc, n, unit, dialect)
+
+
+def _shift_by_interval(trunc: str, n: int, unit: str, dialect: str) -> str:
+    # The sign is the operator (DuckDB cannot parse ``INTERVAL -1 month``) and
+    # sqlglot spells the literal. Cast back: DATE plus an interval is a timestamp.
+    literal = exp.Interval(
+        this=exp.Literal.string(str(abs(n))), unit=exp.var(unit.upper())
+    ).sql(dialect=dialect)
+    return f"CAST({trunc} {'+' if n > 0 else '-'} {literal} AS DATE)"
 
 
 _AS_INSTANT_RE = re.compile(
