@@ -29,11 +29,13 @@ def _write_mapping(mapping: dict) -> None:
 
 
 class SetupPage:
-    def __init__(self, page, verdict, lists=None):
+    def __init__(self, page, verdict, lists=None, hold_lists=()):
         self.page = page
         self.verdict = verdict
         self.probes: list[dict] = []
         self.held: list = []
+        self.held_lists: list = []
+        self.hold_lists = set(hold_lists)
         self.saves: list[dict] = []
         self.errors: list[str] = []
         page.on("pageerror", lambda e: self.errors.append(str(e)))
@@ -62,11 +64,16 @@ class SetupPage:
             self.saves.append(body)
         route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True}))
 
-    @staticmethod
-    def _list(key, items):
-        def handler(route):
+    def _list(self, key, items):
+        def answer(route):
             route.fulfill(status=200, content_type="application/json",
                           body=json.dumps({"ok": True, key: items}))
+
+        def handler(route):
+            if key in self.hold_lists:
+                self.held_lists.append(lambda: answer(route))
+            else:
+                answer(route)
         return handler
 
     def edit_row_limit(self, value: str) -> None:
@@ -83,10 +90,10 @@ class SetupPage:
         self.page.wait_for_timeout(SETTLE_MS)
 
 
-def _open(new_page, base_url, mapping, verdict, lists=None) -> SetupPage:
+def _open(new_page, base_url, mapping, verdict, lists=None, hold_lists=()) -> SetupPage:
     _write_mapping(mapping)
     page = new_page(viewport={"width": 1440, "height": 900})
-    setup = SetupPage(page, verdict, lists)
+    setup = SetupPage(page, verdict, lists, hold_lists)
     page.goto(base_url + "/setup")
     page.wait_for_load_state("load")
     page.wait_for_timeout(300)
@@ -313,5 +320,26 @@ def test_a_late_answer_for_a_key_the_form_has_left_is_never_painted(new_page, ba
     s.settle(probes=2)
     assert s.probes[-1]["project"] == "proj-b"
     callout = s.page.locator("#job-access-hint-bq")
+    assert callout.is_hidden(), callout.inner_text()
+    assert s.errors == []
+
+
+def test_a_denial_already_shown_comes_down_when_the_pick_is_carried(new_page, base_url):
+    """The other order: the saved bare name is denied first, then the list arrives.
+    Mutation: stop asking again after a carry and the old denial stays up."""
+    def verdict(body):
+        status = "ok" if body.get("warehouse") == '"my_wh"' else "denied"
+        return {"ok": True, "status": status, "role": body.get("role"), "warehouse": body.get("warehouse")}
+
+    s = _open(new_page, base_url, {**SF, "warehouse": "my_wh"}, verdict,
+              {"warehouses": ["COMPUTE_WH", '"my_wh"']}, hold_lists={"warehouses"})
+    s.settle(probes=1)
+    callout = s.page.locator("#job-access-hint-sf")
+    assert "has no USAGE on my_wh," in callout.inner_text()
+    assert len(s.held_lists) == 1
+    s.held_lists.pop()()
+    s.settle(probes=2)
+    assert s.page.input_value("#warehouse") == '"my_wh"'
+    assert s.probes[-1]["warehouse"] == '"my_wh"'
     assert callout.is_hidden(), callout.inner_text()
     assert s.errors == []
