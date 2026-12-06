@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
-from typing import Any
+from typing import Any, Callable
 
 from datetime import date, datetime, timedelta, timezone
 
@@ -646,6 +646,24 @@ def window_days(
     """
     if now is None:
         now = _now_in_zone(form)
+    first, stop = _window_instants(form, now)
+    if isinstance(first, datetime):
+        first = first.date()
+    if stop is None:
+        return first, None
+    if isinstance(stop, datetime):
+        return first, (stop - timedelta(microseconds=1)).date()
+    return first, stop - timedelta(days=1)
+
+
+def _window_instants(
+    form: dict[str, Any], now: datetime
+) -> tuple[datetime | date, datetime | date | None]:
+    """``_window_bounds`` evaluated at ``now``: (start, end-exclusive).
+
+    A date is the start of that day in the reporting zone; a datetime is
+    zone-aware; the end is ``None`` when the window runs to now.
+    """
     today = now.date()
     week_start = _week_start(form)
     hour_start = now.replace(minute=0, second=0, microsecond=0)
@@ -664,15 +682,7 @@ def window_days(
         return hour_start
 
     start, end = _window_bounds(form)
-    first = instant(start)
-    if isinstance(first, datetime):
-        first = first.date()
-    if end is None:
-        return first, None
-    stop = instant(end)
-    if isinstance(stop, datetime):
-        return first, (stop - timedelta(microseconds=1)).date()
-    return first, stop - timedelta(days=1)
+    return instant(start), (None if end is None else instant(end))
 
 
 def _window_rhs(recipe: tuple[str, Any], form: dict[str, Any]) -> str:
@@ -757,6 +767,7 @@ def annotate_incomplete(
     form: dict[str, Any],
     *,
     today: date | None = None,
+    now: datetime | None = None,
 ) -> list[dict[str, Any]]:
     """Mark the current grain when the window includes it. Trailing only."""
     grain = str(form.get("grain") or "day").strip().lower()
@@ -764,7 +775,8 @@ def annotate_incomplete(
         grain = "day"
     if grain in _CYCLIC_GRAINS:
         return [dict(row, incomplete=False) for row in rows]
-    now = _now_in_zone(form)
+    if now is None:
+        now = _now_in_zone(form)
     if today is None:
         today = now.date()
     mode, unit, _n = _normalize_range(form)
@@ -838,68 +850,175 @@ def collapse_active_rows(
     return out
 
 
-def fill_cyclic_buckets(
-    rows: list[dict[str, Any]], form: dict[str, Any]
-) -> list[dict[str, Any]]:
-    """Ensure 7 weekday / 24 hour-of-day keys, missing as 0. Display order."""
-    grain = str(form.get("grain") or "day").strip().lower()
-    if grain not in _CYCLIC_GRAINS:
-        return rows
+_COUNT_MEASURES = frozenset({"total", "uniques", "active"})
 
-    def canon(value: Any) -> str:
+
+def _fills_with_zero(form: dict[str, Any], unit: dict[str, Any] | None) -> bool:
+    """A count of nothing is 0; a sum, average, median or distinct of nothing is no value."""
+    on, measure = _measure_from_form(form, unit)
+    return on == "events" and measure in _COUNT_MEASURES
+
+
+def _empty_value(form: dict[str, Any]) -> Callable[[dict[str, Any]], int | None]:
+    """What a period with no rows reads as, for the line a row belongs to."""
+    units = _series_units(form)
+    if len(units) <= 1:
+        value = 0 if _fills_with_zero(form, units[0] if units else None) else None
+        return lambda _row: value
+    arms = [
+        (_arm_label(form, unit), 0 if _fills_with_zero(form, unit) else None)
+        for unit in units
+    ]
+    if len({v for _label, v in arms}) == 1:
+        value = arms[0][1]
+        return lambda _row: value
+
+    def pick(row: dict[str, Any]) -> int | None:
+        # Without shared group columns the groups are joined onto the label.
+        series = str(row.get("series") or "")
+        hits = [
+            (len(label), v)
+            for label, v in arms
+            if series == label or series.startswith(label + " · ")
+        ]
+        if not hits:
+            return None
+        longest = max(n for n, _v in hits)
+        found = {v for n, v in hits if n == longest}
+        return found.pop() if len(found) == 1 else None
+
+    return pick
+
+
+def _period_grid(
+    form: dict[str, Any], grain: str, now: datetime
+) -> list[date | datetime | str]:
+    """Every period of the chart's range, up to the current one, in axis order."""
+    if grain == "hour_of_day":
+        return [str(i) for i in range(24)]
+    if grain == "day_of_week":
+        order = (6, 0, 1, 2, 3, 4, 5) if _week_start(form) == "sunday" else range(7)
+        return [str(i) for i in order]
+    start, end = _window_instants(form, now)
+    zone = now.tzinfo
+    if grain == "hour":
+
+        def local(x: datetime | date) -> datetime:
+            if isinstance(x, datetime):
+                return x.astimezone(zone)
+            return datetime.combine(x, datetime.min.time(), tzinfo=zone)
+
+        stop = now if end is None else local(end)
+        cur = local(start).replace(minute=0, second=0, microsecond=0)
+        keys: list[date | datetime | str] = []
+        seen: set[datetime] = set()
+        # Stepped in UTC: a local clock change repeats or skips a wall hour.
+        while cur < stop or (end is None and cur <= stop):
+            key = cur.replace(tzinfo=None)
+            if key not in seen:
+                seen.add(key)
+                keys.append(key)
+            cur = (cur.astimezone(timezone.utc) + timedelta(hours=1)).astimezone(zone)
+            cur = cur.replace(minute=0, second=0, microsecond=0)
+        return keys
+    week_start = _week_start(form)
+    first = start.date() if isinstance(start, datetime) else start
+    if end is None:
+        last = now.date()
+    elif isinstance(end, datetime):
+        last = (end - timedelta(microseconds=1)).date()
+    else:
+        last = end - timedelta(days=1)
+    # A custom range may end in the future; those periods have not happened.
+    last = min(last, now.date())
+    keys = []
+    cur_d = _grain_start(first, grain, week_start)
+    while cur_d <= _grain_start(last, grain, week_start):
+        keys.append(cur_d)
+        cur_d = _grain_next(cur_d, grain, week_start)
+    return keys
+
+
+def _period_key(value: Any, grain: str) -> date | datetime | str | None:
+    if grain in _CYCLIC_GRAINS:
         raw = str(value or "").strip()
         try:
             return str(int(float(raw)))
         except (TypeError, ValueError):
-            return raw
+            return None
+    if grain == "hour":
+        parsed = _parse_hour_bucket(value)
+        return None if parsed is None else parsed.replace(minute=0, second=0, microsecond=0)
+    return _parse_bucket(value)
 
-    if grain == "hour_of_day":
-        keys = [str(i) for i in range(24)]
-    elif _week_start(form) == "sunday":
-        keys = [str(i) for i in (6, 0, 1, 2, 3, 4, 5)]
-    else:
-        keys = [str(i) for i in range(7)]
+
+def fill_periods(
+    rows: list[dict[str, Any]],
+    form: dict[str, Any],
+    *,
+    truncated: bool = False,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Every period of the range on every line the result has, in axis order.
+
+    A missing period is 0 for a count and None (a gap) for a property
+    measure. Lines come only from the rows: no group or series is invented.
+    Under the row fuse the earliest periods were cut, so nothing at or
+    before the earliest returned period is filled.
+    """
+    if not rows:
+        return rows
+    grain = str(form.get("grain") or "day").strip().lower()
+    if grain not in _GRAINS:
+        grain = "day"
+    if truncated and grain in _CYCLIC_GRAINS:
+        return rows
+    keyed: list[tuple[Any, dict[str, Any]]] = []
+    for row in rows:
+        key = _period_key(row.get("bucket"), grain)
+        if key is None:
+            return rows
+        keyed.append((key, row))
+    grid = _period_grid(form, grain, now or _now_in_zone(form))
+    if truncated:
+        earliest = min(key for key, _row in keyed)
+        grid = [key for key in grid if key > earliest]
     skip = frozenset({"bucket", "value", "incomplete"})
 
-    def series_key(row: dict[str, Any]) -> str:
-        # An overlay row's line is its series AND its groups, never either alone.
+    def line_of(row: dict[str, Any]) -> str:
+        # A line is its series AND its groups, never either alone.
         extras = {k: row[k] for k in row if k not in skip}
-        if not extras:
-            return ""
-        return json.dumps(extras, default=str, sort_keys=True)
+        return json.dumps(extras, default=str, sort_keys=True) if extras else ""
 
-    grouped: dict[str, dict[str, dict[str, Any]]] = {}
-    series_order: list[str] = []
-    for row in rows:
-        series = series_key(row)
-        if series not in grouped:
-            grouped[series] = {}
-            series_order.append(series)
-        grouped[series][canon(row.get("bucket"))] = row
-    if not series_order:
-        series_order = [""]
-        grouped[""] = {}
+    lines: dict[str, dict[Any, dict[str, Any]]] = {}
+    for key, row in keyed:
+        lines.setdefault(line_of(row), {})[key] = row
+    empty_value = _empty_value(form)
+    if grain in _CYCLIC_GRAINS:
+        order = grid
+    else:
+        order = sorted(set(grid) | {key for key, _row in keyed})
+    in_grid = set(grid)
     out: list[dict[str, Any]] = []
-    for series in series_order:
-        got = grouped.get(series) or {}
-        for key in keys:
+    for key in order:
+        for got in lines.values():
             if key in got:
                 item = dict(got[key])
-                item["bucket"] = key
-                item["incomplete"] = False
+                if grain in _CYCLIC_GRAINS:
+                    item["bucket"] = key
                 out.append(item)
                 continue
-            template = next(iter(got.values()), {})
-            filled = {
-                k: v
-                for k, v in template.items()
-                if k not in {"bucket", "value", "incomplete"}
-            }
-            filled.update(
-                {"bucket": key, "value": 0, "incomplete": False}
-            )
-            if "series" in template:
-                filled["series"] = template["series"]
+            if key not in in_grid:
+                continue
+            template = next(iter(got.values()))
+            filled = {k: v for k, v in template.items() if k not in skip}
+            if isinstance(key, datetime):
+                bucket = key.strftime("%Y-%m-%d %H:%M:%S")
+            elif isinstance(key, date):
+                bucket = key.isoformat()
+            else:
+                bucket = key
+            filled.update({"bucket": bucket, "value": empty_value(template)})
             out.append(filled)
     return out
 
@@ -2285,6 +2404,19 @@ def _series_arm_sql(
     )
 
 
+def _arm_label(form: dict[str, Any], unit: dict[str, Any]) -> str:
+    """The ``series`` value of one overlay card's rows."""
+    _pred, label = _unit_predicate(
+        unit, (form.get("event_column") or "").strip(), form
+    )
+    if _unit_is_active(form, unit):
+        # Two cards on one event differ only by window; the name keeps
+        # their lines apart.
+        plural = str(form.get("entity_label_plural") or "users")
+        label = f"{label} · {active_name(_active_window_days(form, unit), plural)}"
+    return label
+
+
 def series_labels(form: dict[str, Any]) -> list[str]:
     """The ``series`` value of each overlay arm, in card order; [] for one series.
 
@@ -2294,17 +2426,7 @@ def series_labels(form: dict[str, Any]) -> list[str]:
     units = _series_units(form)
     if len(units) < 2:
         return []
-    event_column = (form.get("event_column") or "").strip()
-    plural = str(form.get("entity_label_plural") or "users")
-    labels: list[str] = []
-    for unit in units:
-        _pred, label = _unit_predicate(unit, event_column, form)
-        if _unit_is_active(form, unit):
-            # Two cards on one event differ only by window; the name
-            # keeps their lines apart.
-            label = f"{label} · {active_name(_active_window_days(form, unit), plural)}"
-        labels.append(label)
-    return labels
+    return [_arm_label(form, unit) for unit in units]
 
 
 SHARED_TOP = "fc_shared_top"

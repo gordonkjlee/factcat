@@ -20,7 +20,7 @@ from factcat_app.query import (
     event_name_cache_rebuild_sql,
     event_values_sql,
     events_sql_from_form,
-    fill_cyclic_buckets,
+    fill_periods,
     job_bytes_cap,
     query_row_limit,
     spec_from_form,
@@ -2208,7 +2208,7 @@ def test_cyclic_relative_custom_uses_range_unit():
 
 
 def test_cyclic_fill_keeps_breakdown_groups_apart():
-    rows = fill_cyclic_buckets(
+    rows = fill_periods(
         [
             {"bucket": "0", "value": 1, "country": "UK"},
             {"bucket": "0", "value": 2, "country": "IE"},
@@ -2229,7 +2229,7 @@ def test_cyclic_fill_keeps_breakdown_groups_apart():
 
 
 def test_cyclic_fill_keeps_extra_columns_on_zeros():
-    rows = fill_cyclic_buckets(
+    rows = fill_periods(
         [{"bucket": "0", "value": 4, "series": "paid", "plan": "pro"}],
         _form(grain="day_of_week", week_start="monday"),
     )
@@ -2242,13 +2242,13 @@ def test_cyclic_fill_keeps_extra_columns_on_zeros():
 
 
 def test_cyclic_fill_includes_missing_sunday():
-    rows = fill_cyclic_buckets(
+    rows = fill_periods(
         [{"bucket": "0", "value": 4}],
         _form(grain="day_of_week", week_start="monday"),
     )
     assert [r["bucket"] for r in rows] == [str(i) for i in range(7)]
     assert rows[6]["value"] == 0
-    sun = fill_cyclic_buckets(
+    sun = fill_periods(
         [{"bucket": "0", "value": 1}],
         _form(grain="day_of_week", week_start="sunday"),
     )

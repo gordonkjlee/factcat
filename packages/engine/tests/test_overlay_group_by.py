@@ -13,7 +13,7 @@ from datetime import date, timedelta
 import duckdb
 import pytest
 
-from factcat_app.query import WAREHOUSE_KINDS, events_sql_from_form, fill_cyclic_buckets
+from factcat_app.query import WAREHOUSE_KINDS, events_sql_from_form, fill_periods
 
 # country counts per event, one day. Combined: US 6, UK 5, FR 4, DE 3, so the
 # shared top 2 is US and UK. Alone, started would pick US, FR and completed
@@ -123,7 +123,7 @@ def test_weekday_fill_keeps_one_line_per_series_and_group():
         {"bucket": "0", "series": "started", "country": "US", "value": 5},
         {"bucket": "0", "series": "started", "country": "UK", "value": 1},
     ]
-    filled = fill_cyclic_buckets(rows, {"grain": "day_of_week"})
+    filled = fill_periods(rows, {"grain": "day_of_week"})
     assert len(filled) == 14
     assert {(r["series"], r["country"]) for r in filled} == {
         ("started", "US"), ("started", "UK"),

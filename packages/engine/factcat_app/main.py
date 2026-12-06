@@ -75,7 +75,8 @@ from .query import (
     event_values_sql,
     ensure_epoch,
     events_sql_from_form,
-    fill_cyclic_buckets,
+    fill_periods,
+    _now_in_zone,
     form_kind,
     funnel_range_days,
     funnel_rows,
@@ -855,6 +856,9 @@ async def api_run(request: Request) -> JSONResponse:
     managed_failed = ""
     try:
         form = await run_in_threadpool(ensure_epoch, form)
+        # The periods drawn are the ones asked for: a run that ends after midnight
+        # must not gain a period its query never covered.
+        asked_at = _now_in_zone(form)
         conn = connection_from_form(form)
         cfg = load()
         save(form)
@@ -986,10 +990,17 @@ async def api_run(request: Request) -> JSONResponse:
     # The fuse counts rows the warehouse returned, before Active users
     # days are reduced to Week or Month points.
     fetched = len(raw_rows)
-    rows = fill_cyclic_buckets(
-        annotate_incomplete(collapse_active_rows(raw_rows, form), form), form
-    )
     limit = query_row_limit(form)
+    rows = annotate_incomplete(
+        fill_periods(
+            collapse_active_rows(raw_rows, form),
+            form,
+            truncated=fetched >= limit,
+            now=asked_at,
+        ),
+        form,
+        now=asked_at,
+    )
     note = active_caption(form)
     body: dict[str, Any] = {
         "ok": True,

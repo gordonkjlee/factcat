@@ -125,7 +125,7 @@ def test_legend_and_table_follow_card_order(grain):
         ("Daily · x · US", "b2"),
     ]
     if grain == "day_of_week":
-        # Cyclic rows arrive line by line (fill_cyclic_buckets).
+        # Cyclic rows may arrive line by line; the order must not depend on it.
         first = [s for s, _ in arrived]
         arrived.sort(key=lambda r: first.index(r[0]))
     script = "\n".join(

@@ -286,7 +286,12 @@ def test_run_endpoint_reduces_days_to_week_points(monkeypatch, tmp_path):
     rows = [{"bucket": str(monday + timedelta(days=k)), "value": k + 1} for k in range(7)]
     body, warehouse = _api_run(monkeypatch, tmp_path, rows)
     assert body["ok"] is True
-    assert body["rows"] == [{"bucket": monday.isoformat(), "value": 7, "incomplete": False}]
+    # The other weeks of the range had no active days in this result: 0.
+    weeks = [monday + timedelta(days=7 * k) for k in (-1, 0, 1, 2)]
+    assert body["rows"] == [
+        {"bucket": w.isoformat(), "value": 7 if w == monday else 0, "incomplete": w == weeks[-1]}
+        for w in weeks
+    ]
     sql = warehouse.run.call_args.args[0]
     assert "COUNT(DISTINCT" in sql.upper().replace("APPROX_COUNT_DISTINCT", "COUNT(DISTINCT")
     # The caption is a header for the pane; the warehouse gets the bare SQL.
@@ -299,7 +304,11 @@ def test_run_endpoint_truncation_counts_fetched_rows(monkeypatch, tmp_path):
     monday = TODAY - timedelta(days=TODAY.weekday() + 14)
     rows = [{"bucket": str(monday + timedelta(days=k)), "value": 1} for k in range(7)]
     body, _ = _api_run(monkeypatch, tmp_path, rows, query_row_limit_run="7")
-    assert len(body["rows"]) == 1
+    # The fuse cut the earliest rows, so the week before is not filled; the
+    # weeks after had no rows at all.
+    assert [r["bucket"] for r in body["rows"]] == [
+        (monday + timedelta(days=7 * k)).isoformat() for k in (0, 1, 2)
+    ]
     assert body["truncated"] is True
 
 

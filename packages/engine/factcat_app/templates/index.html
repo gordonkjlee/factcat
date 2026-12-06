@@ -4227,6 +4227,8 @@ function rankedTableRows() {
       av = rowSortValue(a, sortKey);
       bv = rowSortValue(b, sortKey);
     }
+    // A gap is no value, not 0: it sorts last whichever way the column runs.
+    if (av == null || bv == null) return (av == null) - (bv == null);
     const an = Number(av);
     const bn = Number(bv);
     let cmp;
@@ -4761,6 +4763,8 @@ function drawChart() {
       fcIncomplete: labels.map((b) => !!(byBucket[b] && byBucket[b].incomplete)),
       data,
       tension: 0.1,
+      // Never curve past a point: a filled 0 next to a high period would overshoot.
+      cubicInterpolationMode: "monotone",
       fill: isArea ? "origin" : false,
       backgroundColor: isBar ? pointColors : (isArea ? color + "47" : "transparent"),
       borderColor: color,
