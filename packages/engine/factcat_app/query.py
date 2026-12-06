@@ -1001,15 +1001,14 @@ def fill_periods(
     A missing period is 0 for a count and None (a gap) for a property
     measure. Lines come only from the rows: no group or series is invented.
     Under the row fuse the earliest periods were cut, so nothing at or
-    before the earliest returned period is filled.
+    before the earliest returned period is filled; on a cyclic grain the cut
+    is arbitrary, so the rows are put in cycle order and nothing is filled.
     """
     if not rows:
         return rows
     grain = str(form.get("grain") or "day").strip().lower()
     if grain not in _GRAINS:
         grain = "day"
-    if truncated and grain in _CYCLIC_GRAINS:
-        return rows
     keyed: list[tuple[Any, dict[str, Any]]] = []
     for row in rows:
         key = _period_key(row.get("bucket"), grain)
@@ -1017,6 +1016,10 @@ def fill_periods(
             return rows
         keyed.append((key, row))
     grid = _period_grid(form, grain, now or _now_in_zone(form))
+    if truncated and grain in _CYCLIC_GRAINS:
+        # Which slots the fuse cut is unknowable on a cycle: order what came back, fill nothing.
+        slot = {key: i for i, key in enumerate(grid)}
+        return [row for _key, row in sorted(keyed, key=lambda kr: slot.get(kr[0], len(grid)))]
     if truncated:
         earliest = min(key for key, _row in keyed)
         grid = [key for key in grid if key > earliest]
@@ -2577,7 +2580,10 @@ def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
 
 
 def _row_fused(sql: str, form: dict[str, Any], grain: str) -> str:
-    """``sql`` under the result-row crash fuse, keeping the most recent rows."""
+    """``sql`` under the result-row crash fuse, keeping the most recent rows.
+
+    A cyclic grain has no most recent: which of its rows are kept is arbitrary.
+    """
     n = query_row_limit(form)
     inner = _indent_sql(sql.rstrip(), 4)
     order = (
@@ -2910,13 +2916,17 @@ def _report_range_form(form: dict[str, Any], key: str) -> dict[str, Any]:
 
 def funnel_range_days(
     form: dict[str, Any], now: datetime | None = None
-) -> dict[str, str | None]:
+) -> dict[str, str]:
     """The Funnel range's first and last day as ISO dates for the caption;
-    ``range_last`` is None when the range runs to now."""
-    first, last = window_days(_funnel_range_form(form), now)
+    a range that runs to now ends on ``now``'s day in the reporting zone."""
+    scope = _funnel_range_form(form)
+    # One clock read for both ends, in the zone the query's bounds use.
+    if now is None:
+        now = _now_in_zone(scope)
+    first, last = window_days(scope, now)
     return {
         "range_first": first.isoformat(),
-        "range_last": None if last is None else last.isoformat(),
+        "range_last": (now.date() if last is None else last).isoformat(),
     }
 
 

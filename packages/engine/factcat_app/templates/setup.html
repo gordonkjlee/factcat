@@ -299,7 +299,7 @@
   </div>
   <label for="query_row_limit">Result row limit</label>
   <input id="query_row_limit" name="query_row_limit" type="number" min="1" step="1" value="{{ config.query_row_limit or 1000000 }}">
-  <span class="hint">Crash fuse in SQL after aggregation (most recent rows). A normal chart never hits this; grouping by a high-cardinality property might. It does not reduce bytes scanned. A report can raise it if results are truncated.</span>
+  <span class="hint">Crash fuse in SQL after aggregation (most recent rows; any rows on a day-of-week or hour-of-day chart). A normal chart never hits this; grouping by a high-cardinality property might. It does not reduce bytes scanned. A report can raise it if results are truncated.</span>
   <div id="catalog-lookback-wrap">
   <label for="catalog_lookback_days">Look back for event names</label>
   <input id="catalog_lookback_days" name="catalog_lookback_days" type="number" min="0" step="1" value="{{ config.catalog_lookback_days if config.catalog_lookback_days is not none else 90 }}">
