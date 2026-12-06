@@ -23,6 +23,15 @@ SETTLE_MS = 1500
 HOLD = object()
 
 
+@pytest.fixture(autouse=True)
+def every_driver_counts_as_installed(monkeypatch):
+    """Setup only loads a warehouse's pickers when its driver is installed, and these
+    tests answer every catalogue call themselves, so no driver is needed to run them."""
+    from factcat.warehouses import ADAPTERS
+
+    monkeypatch.setattr("factcat_app.main.extras_status", lambda: {kind: True for kind in ADAPTERS})
+
+
 def _write_mapping(mapping: dict) -> None:
     # The autouse fixture points FACTCAT_CONFIG at this test's tmp_path.
     Path(os.environ["FACTCAT_CONFIG"]).write_text(json.dumps(mapping), encoding="utf-8")
@@ -41,7 +50,9 @@ class SetupPage:
         page.on("pageerror", lambda e: self.errors.append(str(e)))
         page.route("**/api/job_access", self._job_access)
         page.route("**/api/save", self._save)
-        served = {"roles": ["ANALYST", "LOADER"], "warehouses": ["WH", "WH2"], **(lists or {})}
+        # Every catalogue endpoint the page can reach is answered here, never by an adapter.
+        served = {"roles": ["ANALYST", "LOADER"], "warehouses": ["WH", "WH2"],
+                  "datasets": [], "schemas": [], "tables": [], "columns": [], **(lists or {})}
         for key, items in served.items():
             page.route(f"**/api/{key}", self._list(key, items))
 
