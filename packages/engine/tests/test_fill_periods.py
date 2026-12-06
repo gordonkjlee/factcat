@@ -20,7 +20,9 @@ Mutations that turn this file red:
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import duckdb
@@ -363,3 +365,50 @@ def test_run_endpoint_sends_the_filled_periods(monkeypatch, tmp_path):
         ((today - timedelta(days=1)).isoformat(), 2, False),
         (today.isoformat(), 0, True),
     ]
+
+
+APP_TEMPLATES = Path(__file__).resolve().parents[1] / "factcat_app" / "templates"
+
+
+def _page_function(source: str, name: str) -> str:
+    start = source.index(f"function {name}(")
+    depth = 0
+    for i in range(source.index("{", start), len(source)):
+        depth += {"{": 1, "}": -1}.get(source[i], 0)
+        if depth == 0:
+            return source[start : i + 1]
+    raise AssertionError(name)
+
+
+def test_a_gap_sorts_last_in_the_table_either_way():
+    """A filled gap is no value, not 0: sorting by value puts it after every
+    real number, ascending and descending. Mutation: drop the null check in
+    rankedTableRows and the gaps mix in with the zeros."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    source = (APP_TEMPLATES / "index.html").read_text(encoding="utf-8")
+    script = "\n".join(
+        [
+            'function resultGrain() { return "day"; }',
+            _page_function(source, "rowSortValue"),
+            _page_function(source, "rankedTableRows"),
+            "const tableRows = [3, null, 0, 5, null, 0].map((v, i) => ({ bucketRaw: String(i), value: v }));",
+            'let sortKey = "value";',
+            "let sortDir = 1; const up = rankedTableRows().map((r) => r.value);",
+            "sortDir = -1; const down = rankedTableRows().map((r) => r.value);",
+            "console.log(JSON.stringify({ up, down }));",
+        ]
+    )
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == {"up": [0, 0, 3, 5, None, None], "down": [5, 3, 0, 0, None, None]}
+
+
+def test_the_chart_line_never_curves_past_a_point():
+    """Beside a filled 0 a tension curve overshoots into values no row has."""
+    source = (APP_TEMPLATES / "index.html").read_text(encoding="utf-8")
+    assert 'cubicInterpolationMode: "monotone"' in _page_function(source, "drawChart")
