@@ -316,9 +316,12 @@ def test_a_run_with_the_pane_closed_drops_the_old_panel(new_page, base_url):
 
 
 def test_an_empty_partial_period_draws_a_hatched_stub(new_page, base_url):
-    rows = [{"bucket": d, "event": "signup_completed", "rows": 0 if i == 7 else 50, "incomplete": i == 7,
-             "flag": None, "typical": None, "same_weekday": False} for i, d in enumerate(DAYS)]
-    ev = _open(new_page, base_url, volume=_volume_answer(rows=rows, note=None, unusual=0))
+    # The top row: the bottom row's baseline is the x axis's own border.
+    rows = [{"bucket": d, "event": n, "rows": 0 if i == 7 else 50, "incomplete": i == 7,
+             "flag": None, "typical": None, "same_weekday": False}
+            for i, d in enumerate(DAYS) for n in ("signup_completed", "invoice_paid")]
+    names = [{"event": "signup_completed", "card": 0}, {"event": "invoice_paid", "card": 1}]
+    ev = _open(new_page, base_url, volume=_volume_answer(names=names, rows=rows, note=None, unusual=0))
     ev.run_query()
     painted = ev.page.evaluate("""() => {
       const c = volumeChart, s = c.scales[c.data.datasets[0].yAxisID];
