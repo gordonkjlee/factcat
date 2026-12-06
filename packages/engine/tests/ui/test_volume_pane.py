@@ -282,3 +282,75 @@ def test_only_a_flagged_empty_period_has_an_ochre_stub(new_page, base_url):
     quiet = [px for px in refund[:7] if px is not None]
     assert len(quiet) == 4 and all(_nearer(px, slate, ochre) for px in quiet), quiet
     assert _nearer(signup[2], ochre, slate), signup[2]
+
+
+def _band_alpha(page, day):
+    """Alpha of the chart canvas just inside the band at ``day``, clear of the grid line."""
+    return page.evaluate(f"""() => {{
+      const c = chart, x = c.scales.x, i = c.data.labels.indexOf(bucketLabel({json.dumps(day)}));
+      const step = Math.abs(x.getPixelForValue(1) - x.getPixelForValue(0));
+      const r = window.devicePixelRatio || 1;
+      const px = c.canvas.getContext("2d").getImageData(
+        Math.round((x.getPixelForValue(i) + step / 4) * r), Math.round((c.chartArea.top + 4) * r), 1, 1).data;
+      return px[3];
+    }}""")
+
+
+def test_a_run_with_the_pane_closed_drops_the_old_panel(new_page, base_url):
+    ev = _open(new_page, base_url)
+    ev.run_query()
+    flagged = DAYS[3]
+    assert _band_alpha(ev.page, flagged) > 0
+    ev.page.click(".pane-toggle[data-pane='volume']")
+    ev.page.wait_for_timeout(200)
+    # Closing alone takes the band down: a closed pane marks nothing.
+    assert _band_alpha(ev.page, flagged) == 0
+    ev.run_query()
+    assert len(ev.volume_calls) == 1
+    assert _band_alpha(ev.page, flagged) == 0
+    assert ev.page.evaluate(f"() => volumeChartLines(bucketLabel({json.dumps(flagged)}))") == []
+    ev.page.click(".pane-toggle[data-pane='volume']")
+    ev.page.wait_for_timeout(200)
+    assert ev.page.inner_text("#volume-empty") == "Runs with the chart."
+    assert ev.page.is_hidden("#volume-canvas")
+
+
+def test_an_empty_partial_period_draws_a_hatched_stub(new_page, base_url):
+    rows = [{"bucket": d, "event": "signup_completed", "rows": 0 if i == 7 else 50, "incomplete": i == 7,
+             "flag": None, "typical": None, "same_weekday": False} for i, d in enumerate(DAYS)]
+    ev = _open(new_page, base_url, volume=_volume_answer(rows=rows, note=None, unusual=0))
+    ev.run_query()
+    painted = ev.page.evaluate("""() => {
+      const c = volumeChart, s = c.scales[c.data.datasets[0].yAxisID];
+      const b = c.getDatasetMeta(0).data[7], r = window.devicePixelRatio || 1;
+      const w = Math.max(1, Math.floor(b.width * r));
+      const d = c.canvas.getContext("2d").getImageData(
+        Math.round((b.x - b.width / 2) * r), Math.round((s.bottom - 1) * r), w, 1).data;
+      let n = 0;
+      for (let k = 3; k < d.length; k += 4) if (d[k] > 0) n += 1;
+      return n;
+    }""")
+    assert painted > 0
+
+
+def test_hovering_one_row_leaves_the_other_rows_untinted(new_page, base_url):
+    names = ["signup_completed", "invoice_paid"]
+    rows = [{"bucket": d, "event": n, "rows": 50, "incomplete": False, "flag": None,
+             "typical": None, "same_weekday": False} for d in DAYS for n in names]
+    ev = _open(new_page, base_url, volume=_volume_answer(
+        names=[{"event": n, "card": i} for i, n in enumerate(names)], rows=rows, note=None, unusual=0))
+    ev.run_query()
+    probe = """() => {
+      const c = volumeChart, r = window.devicePixelRatio || 1, g = c.canvas.getContext("2d");
+      const pick = (i) => c.getDatasetMeta(i).data[3];
+      const other = pick(1);
+      const px = Array.from(g.getImageData(Math.round(other.x * r), Math.round((other.y + 3) * r), 1, 1).data);
+      const own = pick(0);
+      return {px, hover: {x: own.x, y: own.y + 3}, rect: c.canvas.getBoundingClientRect()};
+    }"""
+    before = ev.page.evaluate(probe)
+    box = before["rect"]
+    ev.page.mouse.move(box["x"] + before["hover"]["x"], box["y"] + before["hover"]["y"])
+    ev.page.wait_for_timeout(300)
+    after = ev.page.evaluate(probe)
+    assert after["px"] == before["px"]

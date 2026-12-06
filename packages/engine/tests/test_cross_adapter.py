@@ -745,6 +745,18 @@ def test_volume_estimate_rides_the_dry_run_capability(kind, monkeypatch, tmp_pat
     estimate still says it is unsupported and opens no connection."""
     monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / f"{kind}.json"))
     if CAP_DRY_RUN in capabilities(kind):
+        from unittest.mock import MagicMock
+
+        from factcat.warehouses import QueryResult
+
+        warehouse = MagicMock()
+        warehouse.run.return_value = QueryResult(rows=[], bytes_processed=100)
+        monkeypatch.setattr("factcat_app.main.connect", lambda k, **kw: warehouse)
+        body = TestClient(main_app).post(
+            "/api/estimate",
+            json=_form(kind, project="p", location="EU", series=[{"event": "paid"}], volume_open=True),
+        ).json()
+        assert body["volume_bytes"] == 100 and body["bytes"] == 200, body
         return
 
     def _boom(*a, **kw):

@@ -4977,6 +4977,7 @@ form.addEventListener("submit", async (e) => {
   if (!hadChart) setChartEmpty("running");
   // Its own job at the same moment; the chart never waits for it.
   if (volumePaneOpen()) runVolume(body);
+  else volumeReset();
   try {
     const res = await fetch("/api/run", {
       method: "POST",
@@ -5209,6 +5210,8 @@ function setPaneOpen(name, open, persist) {
     // Open or closed changes what Run costs; the next Run, not this click, counts.
     scheduleEstimate();
     if (open) requestAnimationFrame(drawVolume);
+    // The band on the chart follows the pane.
+    if (chart) chart.update("none");
   }
   if (persist) saveLayout({ ["pane_" + name + "_open"]: open });
 }

@@ -50,7 +50,7 @@ function syncVolumeStale() {
 // The chart's band and tooltip line read this; only a panel whose periods are
 // the chart's own periods can mark them.
 function volumeAligned() {
-  return volumeState === "ready" && !!volumeData && !!lastRun
+  return volumePaneOpen() && volumeState === "ready" && !!volumeData && !!lastRun
     && volumeData.grain === resultGrain() && volumeKey === lastRun.key;
 }
 function volumeFlagsAt(label) {
@@ -127,7 +127,7 @@ function volumeChartBand(furn) {
       const g = c.ctx;
       g.save();
       g.fillStyle = furn.ochre;
-      g.globalAlpha = 0.08;
+      g.globalAlpha = 0.06;
       marked.forEach((i) => {
         const cx = x.getPixelForValue(i);
         const left = Math.max(area.left, cx - step / 2);
@@ -277,6 +277,7 @@ function drawVolume() {
     const cells = labels.map((l) => rows.get(l) || null);
     const max = cells.reduce((m, r) => Math.max(m, r ? r.rows : 0), 0);
     const axis = "v" + (names.length - 1 - i);
+    const fills = cells.map((r) => (!r ? "transparent" : r.incomplete ? hatch : r.flag ? ochre : bar));
     meta.push({ name: key, card: n.card || 0, max, axis, cells });
     scales[axis] = {
       type: "linear",
@@ -295,7 +296,9 @@ function drawVolume() {
       label: key,
       yAxisID: axis,
       data: cells.map((r) => (r ? r.rows : null)),
-      backgroundColor: cells.map((r) => (!r ? "transparent" : r.incomplete ? hatch : r.flag ? ochre : bar)),
+      backgroundColor: fills,
+      // Hovering one row must not tint the others at that period.
+      hoverBackgroundColor: fills,
       // One bar per period per row: the rows are stacked scales, not a group.
       grouped: false,
       barPercentage: 0.8,
@@ -351,9 +354,9 @@ function drawVolume() {
           // ochre only when it is flagged, as a bar is.
           if (m.max > 0) {
             m.cells.forEach((r, j) => {
-              if (!r || r.rows !== 0 || r.incomplete || !bars[j]) return;
+              if (!r || r.rows !== 0 || !bars[j]) return;
               const w = bars[j].width || 4;
-              g.fillStyle = r.flag ? ochre : bar;
+              g.fillStyle = r.incomplete ? hatch : r.flag ? ochre : bar;
               g.fillRect(bars[j].x - w / 2, s.bottom - 2, w, 2);
             });
           }
@@ -433,6 +436,17 @@ async function runVolume(body) {
   }
   renderVolume();
   if (chart) chart.update("none");
+}
+// A Run with the pane closed counts nothing, so what the pane held no longer
+// describes the chart: it must neither band the chart nor reopen as current.
+function volumeReset() {
+  volumeGen += 1;
+  if (volumeAbort) volumeAbort.abort();
+  volumeAbort = null;
+  volumeState = "idle";
+  volumeData = null;
+  volumeKey = null;
+  renderVolume();
 }
 // The chart's failure skips the panel: its answer would describe a run that
 // did not happen.
