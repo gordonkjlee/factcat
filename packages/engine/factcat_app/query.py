@@ -979,8 +979,6 @@ def fill_periods(
     grain = str(form.get("grain") or "day").strip().lower()
     if grain not in _GRAINS:
         grain = "day"
-    if truncated and grain in _CYCLIC_GRAINS:
-        return rows
     keyed: list[tuple[Any, dict[str, Any]]] = []
     for row in rows:
         key = _period_key(row.get("bucket"), grain)
@@ -988,6 +986,10 @@ def fill_periods(
             return rows
         keyed.append((key, row))
     grid = _period_grid(form, grain, now or _now_in_zone(form))
+    if truncated and grain in _CYCLIC_GRAINS:
+        # Which slots the fuse cut is unknowable on a cycle: order what came back, fill nothing.
+        slot = {key: i for i, key in enumerate(grid)}
+        return [row for _key, row in sorted(keyed, key=lambda kr: slot.get(kr[0], len(grid)))]
     if truncated:
         earliest = min(key for key, _row in keyed)
         grid = [key for key in grid if key > earliest]
