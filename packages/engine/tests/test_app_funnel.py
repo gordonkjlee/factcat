@@ -723,7 +723,7 @@ def test_a_closed_range_keeps_its_own_last_day(monkeypatch):
     assert funnel_range_days(form)["range_last"] == _UTC_TODAY.isoformat()
 
 
-def _caption_under_node(data: dict, check: bool = True) -> str:
+def _caption_under_node(data: dict) -> subprocess.CompletedProcess:
     """The page's own captionFor, with the browser's today set to a day no
     range here contains."""
     from factcat_app.main import APP_DIR
@@ -739,11 +739,10 @@ def _caption_under_node(data: dict, check: bool = True) -> str:
         f"{functions}\n"
         f"process.stdout.write(captionFor({{funnel_window_days: 7}}, {json.dumps(data)}));"
     )
-    out = subprocess.run(
+    return subprocess.run(
         [shutil.which("node"), "-e", script],
-        capture_output=True, text=True, encoding="utf-8", check=check,
+        capture_output=True, text=True, encoding="utf-8",
     )
-    return out.stdout
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node runs the page's own functions")
@@ -751,9 +750,11 @@ def test_page_captions_the_last_day_the_server_sent():
     """Mutation that must fail: fall back to the browser's today when
     ``range_last`` is missing."""
     sent = _caption_under_node({"range_first": "2026-11-12", "range_last": "2026-11-18"})
-    assert "between 12 Nov 2026 and 18 Nov 2026" in sent
-    missing = {"range_first": "2026-11-12", "range_last": None}
-    assert "1 Jan" not in _caption_under_node(missing, check=False)
+    assert sent.returncode == 0, sent.stderr
+    assert "between 12 Nov 2026 and 18 Nov 2026" in sent.stdout
+    # No server path omits the last day; if one did, the page fails rather than guesses.
+    missing = _caption_under_node({"range_first": "2026-11-12", "range_last": None})
+    assert missing.returncode != 0 and missing.stdout == ""
 
 
 def test_page_has_no_clock_fallback_for_the_last_day():

@@ -2861,7 +2861,7 @@ def _report_range_form(form: dict[str, Any], key: str) -> dict[str, Any]:
 
 def funnel_range_days(
     form: dict[str, Any], now: datetime | None = None
-) -> dict[str, str | None]:
+) -> dict[str, str]:
     """The Funnel range's first and last day as ISO dates for the caption;
     a range that runs to now ends on ``now``'s day in the reporting zone."""
     scope = _funnel_range_form(form)
