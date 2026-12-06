@@ -401,3 +401,20 @@ def test_a_picked_warehouse_that_leaves_the_list_blanks_on_refresh(new_page, bas
     assert s.page.input_value("#warehouse") == ""
     assert _options(s, "warehouse") == ["WH2"]
     assert s.errors == []
+
+
+@pytest.mark.parametrize("edit", ["account", "user", "private_key_path"])
+def test_a_kept_saved_name_goes_when_the_connection_changes(new_page, base_url, edit):
+    """A name kept because it was saved is the old connection's. Mutation: stop
+    forgetting it on a connection edit and it is probed against the new one."""
+    s = _open(new_page, base_url, {**SF, "warehouse": "gone_x"}, _ok, {"warehouses": ["OTHER"]})
+    s.page.wait_for_function("document.querySelectorAll('#warehouse option').length > 2")
+    assert s.page.input_value("#warehouse") == "gone_x"
+    s.settle(probes=1)  # the load-time probe and save, which rightly carry the saved name
+    s.page.fill(f"#{edit}", "changed")
+    s.page.wait_for_timeout(SETTLE_MS)
+    assert s.page.input_value("#warehouse") == ""
+    assert _options(s, "warehouse") == ["OTHER"]
+    after = [body for body in s.probes + s.saves if body.get(edit) == "changed"]
+    assert all(not body.get("warehouse") for body in after), "the old name left with the old connection"
+    assert s.errors == []
