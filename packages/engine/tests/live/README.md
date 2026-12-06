@@ -17,3 +17,7 @@ Dry runs bill zero bytes. One bootstrap creates the managed relations the later 
 reference, using the product's own DDL, under a small scan cap. Without `FACTCAT_LIVE_CONFIG`
 every test skips, which is what CI and the default `python -m pytest` see. Run it by hand
 before a release PR merges.
+
+A full run sends its job requests in a burst, and the front end in front of BigQuery
+sometimes refuses one with an HTML 403 before BigQuery sees it. The tier asks such a request
+again, twice at most. A 403 that BigQuery itself returns (it carries an error body) fails at once.
