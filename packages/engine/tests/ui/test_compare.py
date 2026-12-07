@@ -458,6 +458,8 @@ def test_the_closed_control_reads_the_name_and_the_list_carries_the_dates(new_pa
 
 CLOSINGS = {
     "click, Escape": ["click", "Escape"],
+    # Some builds hand the control Escape's press as well as its release.
+    "click, Escape pressed on the control": ["pointerdown-event", "escape-events"],
     "click, click": ["click", "click"],
     "click, click elsewhere": ["click", "elsewhere"],
     "Space, Escape": ["focus", "Space", "Escape"],
@@ -482,6 +484,11 @@ def test_however_the_list_closes_the_control_reads_the_name(new_page, base_url, 
     for step in steps:
         if step == "click":
             ev.page.click("#compare_choice")
+        elif step == "escape-events":
+            for kind in ("keydown", "keyup"):
+                ev.page.dispatch_event("#compare_choice", kind, {"key": "Escape", "bubbles": True})
+        elif step == "pointerdown-event":
+            ev.page.dispatch_event("#compare_choice", "pointerdown")
         elif step == "elsewhere":
             ev.page.click("h1")
         elif step == "focus":
