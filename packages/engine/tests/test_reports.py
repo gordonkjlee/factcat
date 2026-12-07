@@ -28,8 +28,12 @@ Mutations that must fail:
   ``test_the_events_autosave_keeps_the_working_copy_and_nothing_else``;
 - an automatic chart title counts as a difference (``_events_essence``):
   ``test_a_stored_form_and_the_pages_spelling_of_it_are_one_form``;
-- Undo relinks without checking the screen still shows that form
-  (``undo_delete``): ``test_undo_relinks_only_onto_the_form_it_was_deleted_from``;
+- Undo relinks without checking the screen still shows the form it showed at
+  the delete, or only when that form equals the saved one (``undo_delete``):
+  ``test_undo_relinks_only_onto_the_form_it_was_deleted_from`` and
+  ``test_undo_puts_back_a_report_that_had_unsaved_changes``;
+- the Dates column sorts by its words (``_dates_key``):
+  ``test_the_dates_column_sorts_by_what_the_range_is``;
 - a file of version 0 is read (``_read``):
   ``test_an_unreadable_file_is_reported_and_never_written_over``;
 - a failed mapping write leaves the new report behind (``_save_mapping``):
@@ -287,23 +291,29 @@ def test_an_unreadable_file_is_reported_and_never_written_over(client, case):
         assert path.name in res.json()["error"]
     assert path.read_bytes() == before
     state = _post(client, "state", kind="events")["report"]
-    assert state["label"] == "Not saved" and path.name in state["error"]
+    # The person's own local file, named in full so it can be found.
+    assert state["label"] == "Not saved" and str(path) in state["error"]
     page = client.get("/events").text
     assert re.search(r'id="report-save"[^>]*\bdisabled', page)
     listed = client.get("/reports").text
     assert 'id="reports-unreadable"' in listed and path.name in listed
-    assert "Factcat will not write over it" in listed
+    assert "will not write over" in listed
     assert path.read_bytes() == before
 
 
 def test_a_newer_file_says_so(client):
     reports.reports_path().write_text(json.dumps({"version": 2, "reports": []}), encoding="utf-8")
     assert "newer Factcat" in _post(client, "state", kind="funnel")["report"]["error"]
+    page = " ".join(client.get("/reports").text.split())
+    assert "was written by a newer Factcat. Update Factcat to list and save reports." in page
+    assert "repaired or moved away" not in page
+    reports.reports_path().write_text("{", encoding="utf-8")
+    assert "repaired or moved away" in client.get("/reports").text
 
 
 def test_a_missing_file_is_an_empty_list(client):
     assert not reports.reports_path().exists()
-    assert reports.listing() == {"error": "", "rows": []}
+    assert reports.listing() == {"error": "", "advice": "", "rows": []}
     assert _post(client, "state", kind="events")["report"]["state"] == "unsaved"
     assert not reports.reports_path().exists()
 
@@ -564,6 +574,43 @@ def test_a_mapping_that_cannot_be_written_undoes_the_save(client, monkeypatch):
     assert _post(client, "state", kind="events")["report"]["state"] == "saved"
 
 
+def test_undo_puts_back_a_report_that_had_unsaved_changes(client):
+    one = _save(client, "events", name="One")
+    save({"grain": "month"})
+    assert _post(client, "state", kind="events")["report"]["state"] == "changed"
+    gone = _post(client, "delete", id=one["id"])
+    assert gone["report"]["state"] == "unsaved" and load()["grain"] == "month"
+    back = _post(client, "undo", id=one["id"])
+    assert back["report"]["state"] == "changed" and back["report"]["name"] == "One"
+    assert load()["open_report_events"] == one["id"] and load()["grain"] == "month"
+    assert [r["open"] for r in reports.listing()["rows"]] == ["changed"]
+
+
+def test_the_dates_column_sorts_by_what_the_range_is(client):
+    """Ranges that move with today first, shortest first; then typed dates by first day."""
+    year = datetime.now(timezone.utc).year
+
+    def fixed(start: str, end: str) -> dict:
+        return {"range_mode": "custom", "custom_kind": "absolute", "start_date": start, "end_date": end}
+
+    forms = {
+        "last 12 weeks": ("events", {"grain": "week", "range_mode": "last", "range_n": 12, "range_unit": "week"}),
+        "fixed, later": ("events", fixed(f"{year}-03-01", f"{year}-03-07")),
+        "last 7 days": ("events", {"range_mode": "last", "range_n": 7, "range_unit": "day"}),
+        "fixed, earlier": ("events", fixed(f"{year - 1}-11-23", f"{year - 1}-11-29")),
+        "last 90 days": ("funnel", {"funnel_range": {"range_mode": "last", "range_n": 90, "range_unit": "day"}}),
+        "yesterday": ("retention", {"retention_range": {"range_mode": "previous", "range_unit": "day"}}),
+    }
+    for name, (kind, form) in forms.items():
+        _save(client, kind, form, name=name, as_new=True)
+    rows = sorted(reports.listing()["rows"], key=lambda row: row["dates_key"])
+    assert [row["name"] for row in rows] == [
+        "yesterday", "last 7 days", "last 12 weeks", "last 90 days", "fixed, earlier", "fixed, later"]
+    page = client.get("/reports").text
+    for row in rows:
+        assert 'data-dates="' + row["dates_key"] + '"' in page
+
+
 def test_undo_relinks_only_onto_the_form_it_was_deleted_from(client):
     one = _save(client, "events", name="One")
     _post(client, "delete", id=one["id"])
@@ -614,7 +661,10 @@ def test_save_as_new_makes_a_second_report_and_opens_it(client, kind):
     first, second = SAMPLE[kind]
     saved = _save(client, kind, name="One")
     copy = _save(client, kind, {**first, **second}, name="One", as_new=True)
-    assert copy["id"] != saved["id"] and copy["name"] == "One"
+    # Left with its source's name it says it is the copy; given its own, it keeps it.
+    assert copy["id"] != saved["id"] and copy["name"] == "One (copy)"
+    assert _save(client, kind, name="Mine", as_new=True)["name"] == "Mine"
+    _post(client, "open", id=copy["id"], force=True)
     assert load()[OPEN_REPORT_KEYS[kind]] == copy["id"]
     for key, value in first.items():
         assert _stored(saved["id"])["form"][key] == value

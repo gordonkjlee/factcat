@@ -33,6 +33,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+from factcat_app import prefs as prefs_mod
 from factcat_app import reports
 from factcat_app.config import load, save
 
@@ -604,6 +605,7 @@ def test_rename_and_duplicate_from_the_row_menu(new_page, base_url):
     ids = _seed()
     page = _list(new_page, base_url)
     page.click(_row(page, "Trial to paid") + " .report-menu-btn")
+    page.keyboard.press("ArrowDown")
     page.keyboard.press("Enter")
     page.wait_for_selector(".report-rename")
     page.fill(".report-rename", "Trial to paid, 14 days")
@@ -612,6 +614,7 @@ def test_rename_and_duplicate_from_the_row_menu(new_page, base_url):
     assert next(r["name"] for r in _stored() if r["id"] == ids["funnel"]) == "Trial to paid, 14 days"
 
     page.click(_row(page, "Trial to paid, 14 days") + " .report-menu-btn")
+    page.keyboard.press("ArrowDown")
     page.keyboard.press("Enter")
     page.fill(".report-rename", "never kept")
     page.keyboard.press("Escape")
@@ -649,3 +652,352 @@ def test_deleting_the_last_report_shows_the_empty_state(new_page, base_url):
     page.wait_for_selector("#reports-empty:not([hidden])")
     assert page.is_hidden("#reports-list") and page.is_visible("#status button")
     assert page.fc_errors == []
+
+
+# --- layout, focus and contrast ---------------------------------------------------
+
+LONG = "A report name that runs to one hundred and twenty characters so that it cannot fit and must be cut with an ellipsis x"[:120].ljust(120, "x")
+BOXES = """() => { const r = (s) => { const b = document.querySelector(s).getBoundingClientRect();
+    return {top: b.top, bottom: b.bottom, left: b.left, right: b.right, height: b.height}; };
+  return {strip: r("#report-strip"), toolbar: r(".results-toolbar"), name: r("#report-name"),
+    state: r("#report-state"), save: r("#report-save"), menu: r("#report-menu-btn"),
+    chart: r(".pane-chart"), overflow: document.documentElement.scrollWidth > window.innerWidth}; }"""
+
+
+def _states(page):
+    """The strip in each of its states, a long name among them, as boxes."""
+    seen = {"not saved": page.evaluate(BOXES)}
+    page.fill("#report-name", LONG)
+    seen["long name, typing"] = page.evaluate(BOXES)
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    seen["saved"] = page.evaluate(BOXES)
+    page.select_option("#chart_type", "bar")
+    _wait_state(page, "Unsaved changes")
+    seen["changed"] = page.evaluate(BOXES)
+    return seen
+
+
+@pytest.mark.parametrize("width", [1440, 900])
+def test_the_strip_is_one_row_and_never_moves_the_toolbar(new_page, base_url, width):
+    ev = _events(new_page, base_url)
+    page = ev.page
+    page.set_viewport_size({"width": width, "height": 900})
+    _settle(page)
+    seen = _states(page)
+    first = seen["not saved"]
+    for name, box in seen.items():
+        assert box["toolbar"]["top"] == first["toolbar"]["top"], name
+        assert box["chart"]["top"] == first["chart"]["top"], name
+        assert box["strip"]["height"] == first["strip"]["height"], name
+        # One row: the state sits beside the name, never under it.
+        assert box["state"]["left"] >= box["name"]["right"] and box["state"]["top"] < box["name"]["bottom"], name
+        assert box["save"]["left"] > box["state"]["right"] and not box["overflow"], name
+    assert page.evaluate("(() => { const n = document.getElementById('report-name'); return [n.title, n.scrollWidth > n.clientWidth]; })()") == [LONG, True]
+    assert ev.errors == []
+
+
+def test_the_strip_is_two_fixed_rows_when_narrow(new_page, base_url):
+    ev = _open(new_page, base_url, {**MAPPING, "layout_config_collapsed": True})
+    page = ev.page
+    page.set_viewport_size({"width": 390, "height": 800})
+    _settle(page)
+    seen = _states(page)
+    first = seen["not saved"]
+    for name, box in seen.items():
+        assert box["toolbar"]["top"] == first["toolbar"]["top"] and box["strip"]["height"] == first["strip"]["height"], name
+        assert box["state"]["top"] >= box["name"]["bottom"] - 1 and not box["overflow"], name
+        assert box["save"]["right"] <= 390 and box["menu"]["right"] <= 390, name
+    assert ev.errors == []
+
+
+def test_the_strip_lines_up_with_the_toolbar_and_stays_in_sight(new_page, base_url):
+    ev = _events(new_page, base_url)
+    page = ev.page
+    box = page.evaluate(BOXES)
+    assert (box["strip"]["left"], box["strip"]["right"]) == (box["toolbar"]["left"], box["toolbar"]["right"])
+    edges = page.evaluate("""() => { const pad = (s, side) => parseFloat(getComputedStyle(document.querySelector(s))["padding" + side]);
+      return [pad("#report-strip", "Left"), pad(".results-toolbar", "Left"), pad("#report-strip", "Right"), pad(".results-toolbar", "Right")]; }""")
+    assert edges[0] == edges[1] and edges[2] == edges[3]
+    assert box["save"]["height"] == box["menu"]["height"]
+    # Scrolled, the strip and the toolbar stay pinned together.
+    page.evaluate("""() => { const tall = document.createElement("div"); tall.style.height = "3000px";
+      document.querySelector(".results").appendChild(tall); document.querySelector(".results").scrollTop = 900; }""")
+    after = page.evaluate(BOXES)
+    assert after["strip"]["top"] == box["strip"]["top"] and after["toolbar"]["top"] == box["toolbar"]["top"]
+    assert after["chart"]["top"] < 0
+
+    # Disabled Save is an outline, not the dark button seen through a haze.
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    look = page.evaluate("""() => { const s = getComputedStyle(document.getElementById("report-save"));
+      return [s.backgroundColor, s.opacity, s.borderTopWidth, document.getElementById("report-save").getBoundingClientRect().height]; }""")
+    assert look[:3] == ["rgba(0, 0, 0, 0)", "1", "1px"] and look[3] == box["save"]["height"]
+
+    # The question sits in the same pinned block, between the strip and the toolbar.
+    page.select_option("#chart_type", "bar")
+    _wait_state(page, "Unsaved changes")
+    page.click("#report-menu-btn")
+    page.click('#report-menu [data-action="new"]')
+    page.wait_for_selector("#report-ask .callout:not([hidden])")
+    ask = page.evaluate("""() => { const b = (e) => e.getBoundingClientRect();
+      const box = b(document.querySelector("#report-ask .callout"));
+      return {top: box.top, bottom: box.bottom, strip: b(document.getElementById("report-strip")).bottom,
+        toolbar: b(document.querySelector(".results-toolbar")).top,
+        inside: !!document.querySelector(".results-head #report-ask"),
+        heights: [...document.querySelectorAll("#report-ask button")].map((x) => b(x).height)}; }""")
+    assert ask["inside"] and ask["strip"] <= ask["top"] and ask["bottom"] <= ask["toolbar"]
+    assert len(set(ask["heights"])) == 1 and ask["heights"][0] == box["save"]["height"]
+    assert ev.errors == []
+
+
+def test_focus_is_shown_and_comes_back_to_what_asked(new_page, base_url):
+    ev = _events(new_page, base_url)
+    page = ev.page
+    ring = "(() => { const s = getComputedStyle(document.activeElement); return [document.activeElement.id, s.outlineStyle, s.outlineWidth]; })()"
+    page.focus("#report-name")
+    assert page.evaluate(ring) == ["report-name", "solid", "2px"]
+    page.keyboard.press("Tab")
+    assert page.evaluate(ring) == ["report-save", "solid", "2px"]
+
+    # Opened by the pointer, no item wears the keyboard's mark; by the keyboard, the first does.
+    page.click("#report-menu-btn")
+    assert _strip(page)["open"] is True and _strip(page)["active"] == ""
+    page.keyboard.press("ArrowDown")
+    assert _strip(page)["active"] == "new"
+    page.keyboard.press("Escape")
+    page.keyboard.press("Enter")
+    assert _strip(page)["active"] == "new"
+    # A click on nothing in particular closes it and focus is not left on the page body.
+    page.mouse.click(700, 600)
+    page.wait_for_timeout(50)
+    closed = _strip(page)
+    assert closed["open"] is False and closed["focus"] == "report-menu-btn"
+
+    page.select_option("#chart_type", "bar")
+    _settle(page)
+    for leave in ("Escape", "cancel"):
+        page.click("#report-menu-btn")
+        page.click('#report-menu [data-action="new"]')
+        page.wait_for_selector("#report-ask .callout:not([hidden])")
+        if leave == "Escape":
+            page.keyboard.press("Escape")
+        else:
+            page.click("#report-ask button.linkish")
+        assert page.is_hidden("#report-ask .callout"), leave
+        assert page.evaluate("document.activeElement.id") == "report-menu-btn", leave
+    assert load()["chart_type"] == "bar" and ev.errors == [] and ev.dialogs == []
+
+
+def test_save_as_new_is_named_as_the_copy_and_ready_to_rename(new_page, base_url):
+    ev = _events(new_page, base_url)
+    page = ev.page
+    page.fill("#report-name", "Weekly signups")
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    first = _strip(page)["id"]
+    page.click("#report-menu-btn")
+    page.click('#report-menu [data-action="save-as"]')
+    page.wait_for_function("(id) => document.getElementById('report-strip').dataset.id !== id", arg=first)
+    assert [r["name"] for r in _stored()] == ["Weekly signups", "Weekly signups (copy)"]
+    picked = page.evaluate("""() => { const n = document.getElementById("report-name");
+      return [document.activeElement.id, n.value, n.selectionStart, n.selectionEnd]; }""")
+    assert picked == ["report-name", "Weekly signups (copy)", 0, len("Weekly signups (copy)")]
+
+
+def test_undo_on_events_brings_back_a_report_with_its_unsaved_changes(new_page, base_url):
+    ev = _events(new_page, base_url)
+    page = ev.page
+    page.fill("#report-name", "Weekly signups")
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    page.select_option("#chart_type", "bar")
+    _wait_state(page, "Unsaved changes")
+    page.click("#report-menu-btn")
+    page.click('#report-menu [data-action="delete"]')
+    _wait_state(page, "Not saved")
+    page.click("#status button")
+    _wait_state(page, "Unsaved changes")
+    assert _strip(page)["name"] == "Weekly signups" and page.inner_text("#status") == 'Restored "Weekly signups"'
+    page.goto(base_url + "/reports")
+    assert _chips(page) == {"Weekly signups": "open · unsaved changes"}
+
+
+def test_the_name_is_clickable_with_the_query_panel_collapsed(new_page, base_url):
+    ev = _open(new_page, base_url, {**MAPPING, "layout_config_collapsed": True})
+    hit = ev.page.evaluate("""() => { const n = document.getElementById("report-name"), b = n.getBoundingClientRect();
+      return [1, b.width / 2, b.width - 1].map((x) => document.elementFromPoint(b.left + x, b.top + b.height / 2) === n); }""")
+    assert hit == [True, True, True]
+
+
+def test_asking_about_a_second_report_moves_the_question_and_its_mark(new_page, base_url):
+    _seed()
+    reports.save_current("events", {**MAPPING, "grain": "month"}, "Monthly", as_new=True)
+    reports.open_report(next(r["id"] for r in _stored() if r["name"] == "Weekly signups by plan"), force=True)
+    save({"chart_type": "bar"})
+    page = _list(new_page, base_url)
+    washed = "[...document.querySelectorAll('#reports-list tr.asked')].map((tr) => tr.dataset.name)"
+    page.click(_row(page, "Black Friday week") + " .report-open")
+    page.wait_for_selector("#report-ask .callout:not([hidden])")
+    assert page.evaluate(washed) == ["Black Friday week"]
+    page.click(_row(page, "Monthly") + " .report-open")
+    page.wait_for_function("document.querySelector('#report-ask .callout').textContent.includes('Opening \"Monthly\"')")
+    assert page.evaluate(washed) == ["Monthly"]
+    page.keyboard.press("Escape")
+    assert page.is_hidden("#report-ask .callout") and page.evaluate(washed) == []
+    assert page.evaluate("document.activeElement.textContent") == "Monthly"
+    page.click(_row(page, "Black Friday week") + " .report-open")
+    page.wait_for_selector("#report-ask .callout:not([hidden])")
+    page.click("#report-ask button.linkish")
+    assert page.evaluate(washed) == [] and page.evaluate("document.activeElement.textContent") == "Black Friday week"
+    assert page.url == base_url + "/reports" and page.fc_errors == []
+
+
+def test_one_undo_restores_every_report_deleted_since_it_was_offered(new_page, base_url):
+    ids = _seed()
+    page = _list(new_page, base_url)
+    for name in ("Trial to paid", "Black Friday week"):
+        page.click(_row(page, name) + " .report-menu-btn")
+        page.click(_row(page, name) + ' [data-action="delete"]')
+        page.wait_for_selector(_row(page, name), state="detached")
+    # Focus went to a row that is still there, not to the page body.
+    assert page.evaluate("document.activeElement.textContent") == "Weekly signups by plan"
+    page.wait_for_function("document.getElementById('status').textContent.startsWith('Deleted 2 reports.')")
+    assert [r["id"] for r in _stored()] == [ids["weekly"]]
+    with page.expect_navigation():
+        page.click("#status button")
+    page.wait_for_load_state("load")
+    assert _names(page) == ["Weekly signups by plan", "Trial to paid", "Black Friday week"]
+    assert [r["id"] for r in _stored()] == [ids["black"], ids["funnel"], ids["weekly"]]
+    page.wait_for_selector("#status.show")
+    assert page.inner_text("#status") == "Restored 2 reports"
+    assert _chips(page)["Trial to paid"] == "open" and page.fc_errors == []
+
+
+def test_undo_from_the_list_brings_back_the_unsaved_changes_chip(new_page, base_url):
+    _seed()
+    save({"chart_type": "bar"})
+    page = _list(new_page, base_url)
+    name = "Weekly signups by plan"
+    assert _chips(page)[name] == "open · unsaved changes"
+    page.click(_row(page, name) + " .report-menu-btn")
+    page.click(_row(page, name) + ' [data-action="delete"]')
+    page.wait_for_selector("#status button")
+    with page.expect_navigation():
+        page.click("#status button")
+    page.wait_for_load_state("load")
+    assert _chips(page)[name] == "open · unsaved changes"
+    page.wait_for_selector("#status.show")
+    assert page.inner_text("#status") == 'Restored "' + name + '"'
+
+
+def test_the_last_delete_leaves_the_page_as_a_fresh_empty_one(new_page, base_url):
+    save(MAPPING)
+    fresh = _list(new_page, base_url)
+    shown = """() => [...document.querySelectorAll("main.reports-page *")].filter((e) => !e.closest("#status")
+      && e.checkVisibility() && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || e.matches("input, select"))
+      .filter((e) => e.checkVisibility()).map((e) => e.tagName + ":" + (e.textContent || "").trim().slice(0, 40))"""
+    want = fresh.evaluate(shown)
+    reports.save_current("events", MAPPING, "Only one")
+    page = _list(new_page, base_url)
+    assert page.evaluate(shown) != want
+    page.click(_row(page, "Only one") + " .report-menu-btn")
+    page.click(_row(page, "Only one") + ' [data-action="delete"]')
+    page.wait_for_selector("#reports-empty:not([hidden])")
+    assert page.evaluate(shown) == want
+    assert page.evaluate("document.activeElement.id") == "reports-title"
+
+
+def test_dates_sort_by_what_the_range_is_not_by_its_words(new_page, base_url):
+    save(MAPPING)
+    year = date.today().year
+    for name, form in (
+        ("Twelve weeks", {**MAPPING, "grain": "week", "range_mode": "last", "range_n": 12, "range_unit": "week"}),
+        ("Typed, later", {**MAPPING, "range_mode": "custom", "custom_kind": "absolute", "start_date": f"{year}-03-01", "end_date": f"{year}-03-07"}),
+        ("Seven days", MAPPING),
+        ("Typed, earlier", {**MAPPING, "range_mode": "custom", "custom_kind": "absolute", "start_date": f"{year}-01-05", "end_date": f"{year}-01-11"}),
+        ("Ninety days", {**MAPPING, "range_n": 90}),
+    ):
+        reports.save_current("events", form, name, as_new=True)
+    page = _list(new_page, base_url)
+    page.click('th[data-sort="dates"] button')
+    assert _names(page) == ["Seven days", "Twelve weeks", "Ninety days", "Typed, earlier", "Typed, later"]
+    page.click('th[data-sort="dates"] button')
+    assert _names(page)[0] == "Typed, later"
+
+
+def test_the_list_fits_a_narrow_window(new_page, base_url):
+    _seed()
+    reports.save_current("events", MAPPING, LONG, as_new=True)
+    page = _list(new_page, base_url)
+    page.set_viewport_size({"width": 390, "height": 800})
+    fits = """() => { const m = document.querySelector("main.reports-page");
+      return [document.documentElement.scrollWidth <= window.innerWidth, m.scrollWidth <= m.clientWidth,
+        [...document.querySelectorAll(".report-menu-btn")].every((b) => b.getBoundingClientRect().right <= 390 && b.getBoundingClientRect().left >= 72)]; }"""
+    assert page.evaluate(fits) == [True, True, True]
+    stacked = page.evaluate("""() => { const tr = document.querySelector('#reports-list tr[data-name="Trial to paid"]');
+      return [...tr.cells].slice(0, 4).map((td) => Math.round(td.getBoundingClientRect().top)); }""")
+    assert stacked == sorted(stacked) and len(set(stacked)) == 4
+    page.click(_row(page, "Trial to paid") + " .report-menu-btn")
+    assert page.evaluate(fits) == [True, True, True]
+    page.click(_row(page, "Trial to paid") + ' [data-action="delete"]')
+    page.wait_for_selector("#status button")
+    # The offer sits clear of the rail and does not take its clicks.
+    toast = page.evaluate("(() => { const b = document.getElementById('status').getBoundingClientRect(); return [b.left, b.right]; })()")
+    rail = page.evaluate("document.querySelector('.rail').getBoundingClientRect().right")
+    assert toast[0] >= rail and toast[1] <= 390
+    with page.expect_navigation():
+        page.click('.rail a[href="/setup"]')
+
+
+CONTRAST = """(sel) => { const el = typeof sel === "string" ? document.querySelector(sel) : sel;
+  const parse = (c) => { const m = c.match(/[\\d.]+/g).map(Number); return [m[0], m[1], m[2], m.length > 3 ? m[3] : 1]; };
+  const over = (top, under) => top.slice(0, 3).map((v, i) => v * top[3] + under[i] * (1 - top[3])).concat([1]);
+  let bg = [255, 255, 255, 0], haze = 1; const layers = [];
+  for (let e = el; e; e = e.parentElement) { const s = getComputedStyle(e); layers.push(parse(s.backgroundColor)); haze *= parseFloat(s.opacity); }
+  let back = [255, 255, 255, 1];
+  for (const layer of layers.reverse()) back = over(layer, back);
+  const ink = parse(getComputedStyle(el, sel.pseudo || null).color); ink[3] *= haze;
+  const seen = over(ink, back);
+  const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const a = lum(seen), b = lum(back);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }"""
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_the_new_text_can_be_read(new_page, base_url, theme):
+    """Text at 4.5:1; what is disabled, still 3:1."""
+    prefs_mod.save({"theme": theme})
+    reports.reports_path().write_text("{", encoding="utf-8")
+    ev = _events(new_page, base_url)
+    page = ev.page
+    assert page.evaluate(CONTRAST, "#report-reason") >= 4.5
+    assert page.evaluate(CONTRAST, "#report-save") >= 3
+    reports.reports_path().unlink()
+    page.reload()
+    page.wait_for_load_state("load")
+    _settle(page)
+    page.click("#report-menu-btn")
+    assert page.evaluate(CONTRAST, '#report-menu [data-action="delete"]') >= 3
+    assert page.evaluate(CONTRAST, '#report-menu [data-action="revert"]') >= 3
+    page.keyboard.press("Escape")
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    assert page.evaluate(CONTRAST, "#report-save") >= 3 and page.evaluate(CONTRAST, "#report-state") >= 4.5
+    page.select_option("#chart_type", "bar")
+    _wait_state(page, "Unsaved changes")
+    assert page.evaluate(CONTRAST, "#report-state") >= 4.5
+    page.click("#report-menu-btn")
+    page.click('#report-menu [data-action="new"]')
+    page.wait_for_selector("#report-ask .callout:not([hidden])")
+    assert page.evaluate(CONTRAST, "#report-ask button.linkish") >= 4.5
+    page.goto(base_url + "/reports")
+    assert page.evaluate(CONTRAST, ".report-chip.changed") >= 4.5
+    placeholder = page.evaluate("""() => { const s = getComputedStyle(document.getElementById("reports-search"), "::placeholder").color;
+      const b = getComputedStyle(document.getElementById("reports-search")).backgroundColor; return [s, b]; }""")
+    lum = lambda c: (lambda v: 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2])(
+        [(x / 255 / 12.92) if x / 255 <= 0.03928 else ((x / 255 + 0.055) / 1.055) ** 2.4
+         for x in [float(n) for n in c[c.index("(") + 1:c.index(")")].split(",")[:3]]])
+    a, b = sorted([lum(placeholder[0]), lum(placeholder[1])], reverse=True)
+    assert (a + 0.05) / (b + 0.05) >= 4.5
