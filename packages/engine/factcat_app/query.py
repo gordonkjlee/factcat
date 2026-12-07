@@ -3873,12 +3873,11 @@ def retention_caption(
     form: dict[str, Any],
     days: dict[str, str | None],
     cells: list[dict[str, Any]],
-    today: date | None = None,
+    today: date,
 ) -> dict[str, list[Segment]]:
     """The sentence under the chart, and the empty state's, from the days the
-    query was bounded by, as segments (``_segments``)."""
-    if today is None:
-        today = _now_in_zone(form).date()
+    query was bounded by, as segments (``_segments``). ``today`` is the run's
+    one clock reading."""
     sf = retention_source_form(form)
     who = retention_entities(form)
     first = date.fromisoformat(str(days["range_first"]))
