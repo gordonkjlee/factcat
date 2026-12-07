@@ -230,6 +230,8 @@ def test_a_failed_write_leaves_the_old_file_and_the_working_copy(client, monkeyp
     res = client.post("/api/reports/save", json={"kind": "events", "form": {"grain": "month"}})
     assert res.status_code == 400
     assert "Access is denied" in res.json()["error"] and "Nothing was changed" in res.json()["error"]
+    # The file by its full path: it is the person's own, and they have to find it.
+    assert str(reports.reports_path()) in res.json()["error"]
     assert reports.reports_path().read_bytes() == before
     assert config_path().read_bytes() == mapping
     assert [p.name for p in reports.reports_path().parent.iterdir() if ".tmp" in p.name] == []
@@ -590,7 +592,7 @@ def test_a_mapping_that_cannot_be_written_undoes_the_save(client, monkeypatch):
     monkeypatch.setattr(reports, "save", refuse)
     res = client.post("/api/reports/save", json={"kind": "events", "form": {"grain": "week"}, "name": "One"})
     assert res.status_code == 400
-    assert "factcat.json" in res.json()["error"] and "Nothing was changed" in res.json()["error"]
+    assert str(config_path()) in res.json()["error"] and "Nothing was changed" in res.json()["error"]
     assert _file()["reports"] == []
     monkeypatch.setattr(reports, "save", real)
     saved = _save(client, "events", {"grain": "week"}, name="One")
