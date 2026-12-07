@@ -1322,7 +1322,7 @@ def compare_options(form: dict[str, Any], now: datetime | None = None) -> list[d
             # One choice with no dates must not take the other one with it.
             item.update(disabled=True, reason=str(exc))
         else:
-            item["label"] = f"{name}: {span}"
+            item.update(label=f"{name}: {span}", dates=span)
         out.append(item)
     return out
 

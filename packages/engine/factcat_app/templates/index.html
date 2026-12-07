@@ -151,8 +151,37 @@
     }
     .results-toolbar #grain { min-width: 9.75rem; }
     .results-toolbar #range_choice { min-width: 11.5rem; }
-    /* Sized for the longest name, whatever is chosen or listed: the dates in an option must not move the toolbar. */
-    .results-toolbar #compare_choice { width: 9.5rem; }
+    /* A button dressed as the toolbar's selects, at one width: it shows a name, and the list under it the dates. */
+    .compare-field { position: relative; }
+    .results-toolbar #compare_choice {
+      display: flex; align-items: center; justify-content: space-between; gap: 0.35rem;
+      box-sizing: border-box; width: 9.5rem; height: 2.05rem; margin: 0; padding: 0.4rem 0.5rem;
+      border: 1px solid var(--fc-line); border-radius: 0;
+      background: var(--fc-snow); color: var(--fc-ink);
+      /* No font-family: a button and a select take the same one from the browser. */
+      font-size: 0.8rem; line-height: normal; text-align: left; cursor: default;
+    }
+    #compare-chosen { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    #compare_choice svg { flex: none; width: 0.7rem; height: 0.7rem; }
+    #compare-list {
+      position: absolute; top: calc(100% + 0.2rem); left: 0; z-index: 8;
+      box-sizing: border-box; min-width: 100%; width: max-content; margin: 0; padding: 0.3rem;
+      list-style: none; background: var(--fc-snow); border: 1px solid var(--fc-line);
+      box-shadow: 0 4px 14px rgba(28, 25, 23, .08); font-size: 0.8rem;
+    }
+    #compare-list.align-end { left: auto; right: 0; }
+    #compare-list[hidden] { display: none !important; }
+    #compare-list li {
+      display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
+      padding: 0.35rem 0.5rem; white-space: nowrap; cursor: pointer;
+    }
+    #compare-list li[aria-selected="true"] { background: var(--fc-ochre-wash); font-weight: 600; }
+    #compare-list li.active { outline: 2px solid var(--fc-ochre); outline-offset: -2px; }
+    #compare-list li:hover { background: var(--fc-paper); }
+    #compare-list li[aria-selected="true"]:hover { background: var(--fc-ochre-wash); }
+    #compare-list .compare-dates { color: var(--fc-slate); font-size: 0.72rem; font-weight: 400; }
+    #compare-list li[aria-disabled="true"] { color: var(--fc-slate); opacity: 0.55; cursor: not-allowed; }
+    #compare-list li[aria-disabled="true"]:hover { background: none; }
     .results-toolbar .toolbar-extras {
       display: flex;
       flex-wrap: nowrap;
@@ -962,14 +991,18 @@
         <label for="range_choice">Date range</label>
         <select id="range_choice"></select>
       </div>
-      <div class="toolbar-field">
-        <label for="compare_choice">Compare</label>
-        {# paintCompareOptions() adds each choice's dates to these names. #}
-        <select id="compare_choice">
-          <option value="">{{ compare_names[""] }}</option>
-          <option value="previous" data-compare="previous" {% if config.compare == "previous" %}selected{% endif %}>{{ compare_names["previous"] }}</option>
-          <option value="year" data-compare="offset" {% if config.compare == "offset" %}selected{% endif %}>{{ compare_names["year"] }}</option>
-        </select>
+      <div class="toolbar-field compare-field">
+        <label for="compare_choice" id="compare-label">Compare</label>
+        <button type="button" id="compare_choice" aria-haspopup="listbox" aria-expanded="false" aria-controls="compare-list">
+          <span id="compare-chosen">{{ compare_names["previous"] if config.compare == "previous" else compare_names["year"] if config.compare == "offset" else compare_names[""] }}</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        {# paintCompareOptions() fills each choice's dates beside its name. #}
+        <ul id="compare-list" role="listbox" aria-labelledby="compare-label" tabindex="-1" hidden>
+          <li role="option" id="compare-opt-none" data-value="" aria-selected="{{ 'false' if config.compare in ('previous', 'offset') else 'true' }}"><span class="compare-name">{{ compare_names[""] }}</span><span class="compare-dates"></span></li>
+          <li role="option" id="compare-opt-previous" data-value="previous" data-compare="previous" aria-selected="{{ 'true' if config.compare == 'previous' else 'false' }}"><span class="compare-name">{{ compare_names["previous"] }}</span><span class="compare-dates"></span></li>
+          <li role="option" id="compare-opt-year" data-value="year" data-compare="offset" aria-selected="{{ 'true' if config.compare == 'offset' else 'false' }}"><span class="compare-name">{{ compare_names["year"] }}</span><span class="compare-dates"></span></li>
+        </ul>
       </div>
       <input type="hidden" name="compare" id="compare" value="{{ config.compare or '' }}">
       <input type="hidden" name="compare_n" id="compare_n" value="{{ config.compare_n or 1 }}">
@@ -4054,45 +4087,41 @@ async function compileSql() {
   }
 }
 // --- Compare: the menu's dates and the keys each choice posts are the server's.
-const compareChoiceEl = document.getElementById("compare_choice");
+const compareBtn = document.getElementById("compare_choice");
+const compareList = document.getElementById("compare-list");
 const COMPARE_NAMES = {{ compare_names|tojson }};
 let compareGen = 0;
 let compareMenuKey = null;
 let compareReady = Promise.resolve();
-let compareListOpen = false;
 function compareMenuKeyOf(body) {
   return [
     body.grain, body.range_mode, body.range_n, body.range_unit, body.include_current,
     body.custom_kind, body.start_date, body.end_date, body.rel_start_n, body.rel_end_n,
   ].join("\0");
 }
+function compareChosen() {
+  return compareList.querySelector('[aria-selected="true"]');
+}
 function applyCompareChoice() {
-  const opt = compareChoiceEl.selectedOptions[0];
-  document.getElementById("compare").value = (opt && opt.dataset.compare) || "";
-  if (opt && opt.dataset.n) {
+  const opt = compareChosen();
+  document.getElementById("compare").value = opt.dataset.compare || "";
+  if (opt.dataset.n) {
     document.getElementById("compare_n").value = opt.dataset.n;
     document.getElementById("compare_unit").value = opt.dataset.unit;
   }
-  // Closed, the control shows a name only: its dates, or the reason it is refused, ride the title.
-  compareChoiceEl.title = (opt && (opt.title || (opt.value && opt.dataset.label))) || "";
-  syncCompareText(false);
-}
-// The list shows each choice with its dates; the closed control has room for
-// the chosen one's name only, so that option is spelled in full just while
-// the list may be open.
-function syncCompareText(listOpen) {
-  compareListOpen = listOpen;
-  for (const opt of compareChoiceEl.options) {
-    const name = COMPARE_NAMES[opt.value];
-    opt.textContent = opt.selected && !listOpen ? name : (opt.dataset.label || name);
-  }
+  document.getElementById("compare-chosen").textContent = COMPARE_NAMES[opt.dataset.value];
+  // The button shows a name only: its dates, or the reason it is refused, ride the title.
+  compareBtn.title = opt.title || (opt.dataset.value && opt.dataset.label) || "";
 }
 function paintCompareOptions(options, refusal) {
-  for (const opt of compareChoiceEl.options) {
-    if (!opt.value) continue;
-    const told = (options || []).find((o) => o.value === opt.value);
-    opt.dataset.label = told ? told.label : COMPARE_NAMES[opt.value];
-    opt.disabled = told ? !!told.disabled : true;
+  for (const opt of compareList.children) {
+    if (!opt.dataset.value) continue;
+    const told = (options || []).find((o) => o.value === opt.dataset.value);
+    const refused = told ? !!told.disabled : true;
+    opt.dataset.label = told ? told.label : COMPARE_NAMES[opt.dataset.value];
+    opt.querySelector(".compare-dates").textContent = (told && told.dates) || "";
+    if (refused) opt.setAttribute("aria-disabled", "true");
+    else opt.removeAttribute("aria-disabled");
     opt.title = told ? (told.reason || "") : (refusal || "");
     if (told && told.compare_n != null) {
       opt.dataset.n = told.compare_n;
@@ -4122,36 +4151,76 @@ function refreshCompareOptions() {
   });
   return compareReady;
 }
-compareChoiceEl.addEventListener("change", applyCompareChoice);
-// What opens the list also closes it. A wrong guess must leave an open list
-// with the chosen name, never a closed control clipping its dates.
-function toggleCompareList() {
-  syncCompareText(!compareListOpen);
+function compareEnabled() {
+  return [...compareList.children].filter((o) => o.getAttribute("aria-disabled") !== "true");
 }
-let comparePointerDown = false;
-compareChoiceEl.addEventListener("pointerdown", () => {
-  comparePointerDown = true;
-  toggleCompareList();
+function setCompareActive(opt) {
+  for (const o of compareList.children) o.classList.toggle("active", o === opt);
+  if (opt) compareList.setAttribute("aria-activedescendant", opt.id);
+  else compareList.removeAttribute("aria-activedescendant");
+}
+function compareListOpen() {
+  return !compareList.hidden;
+}
+function openCompareList() {
+  compareList.hidden = false;
+  compareBtn.setAttribute("aria-expanded", "true");
+  // Under the button, unless that would run it off the page's edge.
+  compareList.classList.remove("align-end");
+  compareList.classList.toggle(
+    "align-end", compareList.getBoundingClientRect().right > document.documentElement.clientWidth
+  );
+  const chosen = compareChosen();
+  setCompareActive(compareEnabled().includes(chosen) ? chosen : compareEnabled()[0]);
+  compareList.focus();
+}
+function closeCompareList(refocus) {
+  if (!compareListOpen()) return;
+  compareList.hidden = true;
+  compareBtn.setAttribute("aria-expanded", "false");
+  setCompareActive(null);
+  if (refocus) compareBtn.focus();
+}
+// A pick is the form's own change: the stale note, the estimate and the menu follow it.
+function pickCompare(opt) {
+  if (!opt || opt.getAttribute("aria-disabled") === "true") return;
+  const changed = opt !== compareChosen();
+  for (const o of compareList.children) o.setAttribute("aria-selected", o === opt ? "true" : "false");
+  applyCompareChoice();
+  closeCompareList(true);
+  if (changed) form.dispatchEvent(new Event("change", { bubbles: true }));
+}
+compareBtn.addEventListener("click", () => {
+  if (compareListOpen()) closeCompareList(true);
+  else openCompareList();
 });
-// A click with no press on the control came from the list: a choice was made there.
-compareChoiceEl.addEventListener("click", () => {
-  if (!comparePointerDown) syncCompareText(false);
-  comparePointerDown = false;
+compareBtn.addEventListener("keydown", (e) => {
+  if (!["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) return;
+  e.preventDefault();
+  openCompareList();
 });
-let compareKeyHeld = "";
-compareChoiceEl.addEventListener("keydown", (e) => {
-  compareKeyHeld = e.key;
-  // An arrow alone changes the choice and fires change.
-  if (e.key === " " || e.key === "F4" || (e.altKey && e.key.startsWith("Arrow"))) toggleCompareList();
+compareList.addEventListener("click", (e) => pickCompare(e.target.closest('[role="option"]')));
+compareList.addEventListener("keydown", (e) => {
+  const options = compareEnabled();
+  const at = options.findIndex((o) => o.classList.contains("active"));
+  const moves = { ArrowDown: Math.min(at + 1, options.length - 1), ArrowUp: Math.max(at - 1, 0), Home: 0, End: options.length - 1 };
+  if (e.key in moves) {
+    e.preventDefault();
+    setCompareActive(options[moves[e.key]]);
+  } else if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    pickCompare(options[at]);
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    closeCompareList(true);
+  } else if (e.key === "Tab") {
+    // Focus goes back to the button first, so Tab leaves from where the control sits.
+    closeCompareList(true);
+  }
 });
-// The open list takes the key that dismisses it: a release with no press seen here closed it.
-compareChoiceEl.addEventListener("keyup", (e) => {
-  const pressedHere = compareKeyHeld === e.key;
-  compareKeyHeld = "";
-  // Escape closes the list however it was opened, wherever its press landed.
-  if (e.key === "Escape" || (!pressedHere && (e.key === "Enter" || e.key === " "))) syncCompareText(false);
+document.addEventListener("pointerdown", (e) => {
+  if (!e.target.closest(".compare-field")) closeCompareList(true);
 });
-compareChoiceEl.addEventListener("blur", () => syncCompareText(false));
 function scheduleEstimate() {
   clearTimeout(estimateTimer);
   estimateTimer = setTimeout(() => {

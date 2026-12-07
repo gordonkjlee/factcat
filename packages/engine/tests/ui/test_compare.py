@@ -18,11 +18,15 @@ Mutations that must fail:
 - post a leftover offset instead of the menu's (``applyCompareChoice``), or
   run without waiting for the menu:
   ``test_a_year_earlier_posts_the_offset_the_menu_names``;
-- spell the chosen option in full when the list is closed, never spell it in
-  full when it opens, or let the control size to its text (``syncCompareText``):
-  ``test_the_closed_control_reads_the_name_and_the_list_carries_the_dates``;
-- skip the return to the name on Escape's release, or when the opening event
-  comes again: ``test_however_the_list_closes_the_control_reads_the_name``;
+- let a refused option be picked, or pick without the form's change
+  (``pickCompare``): ``test_a_choice_the_server_refuses_is_disabled_with_its_sentence``
+  and ``test_the_keyboard_picks_a_year_earlier_and_posts_its_offset``;
+- let the list take room in the toolbar (``position: absolute``), or leave it
+  open after Escape or a click outside:
+  ``test_the_list_opens_over_the_page_and_closes_without_a_change``;
+- sort a missing change as a number, or hide a series without its fainter
+  twin: ``test_the_compared_columns_sort_and_a_missing_change_sorts_last`` and
+  ``test_a_click_on_a_legend_item_hides_the_series_and_its_fainter_twin``;
 - leave a refused choice enabled (``paintCompareOptions``):
   ``test_a_choice_the_server_refuses_is_disabled_with_its_sentence``.
 """
@@ -49,8 +53,9 @@ SENTENCE = "Compared with the 8 days before."
 OPTIONS = [
     {"value": "", "name": "No comparison", "label": "No comparison", "compare": ""},
     {"value": "previous", "name": "Previous period", "label": "Previous period: then",
-     "compare": "previous"},
+     "dates": "then", "compare": "previous"},
     {"value": "year", "name": "A year earlier", "label": "A year earlier: long ago",
+     "dates": "long ago",
      "compare": "offset", "compare_n": 52, "compare_unit": "week"},
 ]
 COMPARED = {**MAPPING, "compare": "previous", "chart_type": "line", "pane_volume_open": False}
@@ -79,6 +84,22 @@ def _rows(**labels) -> list[dict]:
     ]
 
 
+def _pick(page, value: str) -> None:
+    page.click("#compare_choice")
+    page.click(f'#compare-list [data-value="{value}"]')
+
+
+MENU = """() => { const btn = document.getElementById("compare_choice"); return {
+  shown: btn.textContent.trim(), title: btn.title, width: btn.getBoundingClientRect().width,
+  open: btn.getAttribute("aria-expanded") === "true" && !document.getElementById("compare-list").hidden,
+  options: [...document.getElementById("compare-list").children].map((o) => ({
+    value: o.dataset.value, name: o.children[0].textContent, dates: o.children[1].textContent,
+    chosen: o.getAttribute("aria-selected") === "true", refused: o.getAttribute("aria-disabled") === "true",
+    title: o.title })),
+  keys: ["compare", "compare_n", "compare_unit"].map((k) => payload()[k]),
+  focus: document.activeElement.id }; }"""
+
+
 def _table(page) -> list[list[str]]:
     return page.evaluate("""() => [...document.querySelectorAll("#result-table tr")].map(
       (tr) => [...tr.children].filter((c) => !c.hidden).map((c) => c.textContent.trim()))""")
@@ -104,7 +125,7 @@ def _exports(page) -> dict:
 
 def test_a_line_chart_draws_the_earlier_period_fainter_and_under(new_page, base_url):
     ev = _open(new_page, base_url, COMPARED, run=_answer(_rows()))
-    assert ev.page.input_value("#compare_choice") == "previous"
+    assert ev.page.inner_text("#compare-chosen") == "Previous period"
     ev.run_query()
     assert ev.errors == []
     assert ev.run_calls[0]["compare"] == "previous"
@@ -268,14 +289,14 @@ def test_changing_compare_marks_the_chart_stale_and_asks_for_a_new_estimate(new_
     ev.page.route("**/api/estimate", estimate)
     ev.run_query()
     assert ev.page.is_hidden("#chart-stale") and ev.page.is_hidden("#table-stale")
-    ev.page.select_option("#compare_choice", "")
+    _pick(ev.page, "")
     stale = "Showing the last run. Run again to apply form changes."
     assert ev.page.inner_text("#chart-stale") == ev.page.inner_text("#table-stale") == stale
     ev.page.wait_for_timeout(900)
     assert estimates and estimates[-1]["compare"] == ""
     assert "Both periods" not in ev.page.get_attribute("#run-estimate", "title")
     # Back on the choice it was drawn with, the chart is current again.
-    ev.page.select_option("#compare_choice", "previous")
+    _pick(ev.page, "previous")
     assert ev.page.is_hidden("#chart-stale")
     ev.page.wait_for_timeout(900)
     assert estimates[-1]["compare"] == "previous"
@@ -287,7 +308,7 @@ def test_a_plain_run_after_a_compared_one_keeps_a_column_named_like_its_keys(new
     ev = _open(new_page, base_url, COMPARED, run=_answer(_rows()))
     ev.run_query()
     assert _table(ev.page)[0][-1] == "Change"
-    ev.page.select_option("#compare_choice", "")
+    _pick(ev.page, "")
     # Without a comparison a column called fc_prev is the caller's own group.
     ev.run = {
         "ok": True, "sql": "SELECT 1", "series_order": [], "truncated": False, "limit": 1000,
@@ -327,17 +348,7 @@ def test_a_comparison_the_row_limit_cut_is_not_drawn_and_says_so(new_page, base_
 
 def test_a_year_earlier_posts_the_offset_the_menu_names(new_page, base_url):
     ev = _open(new_page, base_url, {**COMPARED, "compare": ""}, run=_answer(_rows()))
-    labels = ev.page.evaluate("() => [...document.getElementById('compare_choice').options].map((o) => o.textContent)")
-    assert labels[0] == "No comparison"
-    # Each choice carries the dates it would compare with.
-    assert labels[1].startswith("Previous period: ") and labels[2].startswith("A year earlier: ")
-    width = "() => document.getElementById('compare_choice').getBoundingClientRect().width"
-    closed = ev.page.evaluate(width)
-    ev.page.select_option("#compare_choice", "year")
-    # The dates in the chosen option do not resize the control or move its neighbours.
-    assert ev.page.evaluate(width) == closed
-    ev.page.dispatch_event("#compare_choice", "pointerdown")
-    assert ev.page.evaluate(width) == closed
+    _pick(ev.page, "year")
     ev.run_query()
     sent = ev.run_calls[-1]
     assert (sent["compare"], sent["compare_n"], sent["compare_unit"]) == ("offset", "52", "week")
@@ -363,7 +374,8 @@ def test_a_year_earlier_posts_the_offset_the_menu_names(new_page, base_url):
 
 def test_a_choice_the_server_refuses_is_disabled_with_its_sentence(new_page, base_url):
     refused = [OPTIONS[0], OPTIONS[1],
-               {**OPTIONS[2], "label": "A year earlier", "disabled": True, "reason": COMPARE_RANGE_REASON}]
+               {**OPTIONS[2], "label": "A year earlier", "dates": "", "disabled": True,
+                "reason": COMPARE_RANGE_REASON}]
     answers = [(200, {"ok": True, "options": refused}),
                (400, {"ok": False, "error": "Start date must be on or before end date."})]
 
@@ -374,131 +386,191 @@ def test_a_choice_the_server_refuses_is_disabled_with_its_sentence(new_page, bas
     page = new_page(viewport={"width": 1440, "height": 1000})
     page.route("**/api/compare_options", menu)
     ev = _open(lambda **_: page, base_url, {**COMPARED, "compare": "offset"})
-    read = """() => [document.getElementById("compare_choice").title,
-      ...[...document.getElementById("compare_choice").options].map(
-        (o) => [o.value, o.disabled, o.title, o.textContent])]"""
-    assert ev.page.evaluate(read) == [
-        # The saved choice stays chosen, and the closed control carries its reason.
+    def options():
+        menu = ev.page.evaluate(MENU)
+        return [menu["title"], *[[o["value"], o["refused"], o["title"], o["name"], o["dates"]]
+                                 for o in menu["options"]]]
+
+    assert options() == [
+        # The saved choice stays chosen, and the button carries its reason.
         COMPARE_RANGE_REASON,
-        ["", False, "", "No comparison"],
-        ["previous", False, "", "Previous period: then"],
-        ["year", True, COMPARE_RANGE_REASON, "A year earlier"],
+        ["", False, "", "No comparison", ""],
+        ["previous", False, "", "Previous period", "then"],
+        ["year", True, COMPARE_RANGE_REASON, "A year earlier", ""],
     ]
-    assert ev.page.input_value("#compare_choice") == "year"
+    assert ev.page.inner_text("#compare-chosen") == "A year earlier"
     # A form the server cannot date at all: neither choice is offered, and both say why.
     answers.pop(0)
     ev.page.select_option("#grain", "week")
     ev.page.wait_for_timeout(300)
     why = "Start date must be on or before end date."
-    assert ev.page.evaluate(read)[1:] == [
-        ["", False, "", "No comparison"],
-        ["previous", True, why, "Previous period"],
-        ["year", True, why, "A year earlier"],
+    assert options()[1:] == [
+        ["", False, "", "No comparison", ""],
+        ["previous", True, why, "Previous period", ""],
+        ["year", True, why, "A year earlier", ""],
     ]
+    # Neither the mouse nor the keyboard can pick a refused choice.
+    _pick(ev.page, "")
+    assert ev.page.evaluate(MENU)["keys"][0] == ""
+    ev.page.click("#compare_choice")
+    ev.page.click('#compare-list [data-value="previous"]', force=True)
+    still = ev.page.evaluate(MENU)
+    assert (still["shown"], still["keys"][0], still["open"]) == ("No comparison", "", True)
+    for key in ("ArrowDown", "End", "Enter"):
+        ev.page.keyboard.press(key)
+    after = ev.page.evaluate(MENU)
+    assert (after["shown"], after["keys"][0], after["open"]) == ("No comparison", "", False)
     assert ev.errors == []
 
 
-def test_the_closed_control_reads_the_name_and_the_list_carries_the_dates(new_page, base_url):
+def test_the_keyboard_picks_a_year_earlier_and_posts_its_offset(new_page, base_url):
     ev = _open(new_page, base_url, {**COMPARED, "compare": ""}, run=_answer(_rows()))
-    read = """() => { const el = document.getElementById("compare_choice"); return {
-      shown: el.selectedOptions[0].textContent, title: el.title,
-      texts: [...el.options].map((o) => o.textContent), width: el.getBoundingClientRect().width,
-      keys: ["compare", "compare_n", "compare_unit"].map((k) => payload()[k]) }; }"""
-    start = ev.page.evaluate(read)
-    assert (start["shown"], start["title"], start["width"]) == ("No comparison", "", 152)
-    assert start["texts"][1].startswith("Previous period: ")
-    full = start["texts"][1:]
+    start = ev.page.evaluate(MENU)
+    assert (start["shown"], start["title"], start["width"], start["open"]) == ("No comparison", "", 152, False)
+    # The button is dressed as the selects beside it.
+    assert ev.page.evaluate("""() => { const look = (id) => { const s = getComputedStyle(document.getElementById(id));
+      return [Math.round(document.getElementById(id).getBoundingClientRect().height), s.borderTopColor, s.borderRadius,
+              s.backgroundColor, s.color, s.fontSize, s.fontFamily]; };
+      return JSON.stringify(look("compare_choice")) === JSON.stringify(look("range_choice")); }""")
+    assert ev.page.get_attribute("#compare_choice", "aria-haspopup") == "listbox"
+    assert ev.page.evaluate("() => document.getElementById('compare_choice').labels[0].textContent") == "Compare"
 
-    # A pick: the name alone when closed, its dates one hover away.
-    ev.page.select_option("#compare_choice", "previous")
-    picked = ev.page.evaluate(read)
-    assert (picked["shown"], picked["title"], picked["width"]) == ("Previous period", full[0], 152)
-    assert picked["texts"] == ["No comparison", "Previous period", full[1]]
-    assert picked["keys"][0] == "previous"
-
-    # About to open: every choice carries its dates, and the control does not grow.
-    ev.page.dispatch_event("#compare_choice", "pointerdown")
-    opened = ev.page.evaluate(read)
-    assert (opened["texts"], opened["width"]) == (["No comparison", *full], 152)
-    # The click that closes the list again, with nothing picked, leaves the name.
-    ev.page.dispatch_event("#compare_choice", "pointerdown")
-    assert ev.page.evaluate(read)["shown"] == "Previous period"
-    ev.page.dispatch_event("#compare_choice", "pointerdown")
-    ev.page.focus("#compare_choice")
-    ev.page.evaluate("() => document.getElementById('compare_choice').blur()")
-    assert ev.page.evaluate(read)["shown"] == "Previous period"
-    ev.page.click("#compare_choice")
-    assert ev.page.evaluate(read)["texts"] == ["No comparison", *full]
-    ev.page.click("#compare_choice")
-    assert ev.page.evaluate(read)["shown"] == "Previous period"
-    # The list takes the key that dismisses it; the control still returns to the name.
-    for close in ("Escape", "Enter"):
+    for opener in ("Enter", "Space", "ArrowUp", "ArrowDown"):
         ev.page.focus("#compare_choice")
-        ev.page.keyboard.press("Space")
-        assert ev.page.evaluate(read)["texts"] == ["No comparison", *full]
-        ev.page.keyboard.press(close)
-        assert ev.page.evaluate(read)["shown"] == "Previous period", close
-
-    # The keyboard: an arrow on the focused control picks the next choice.
-    ev.page.focus("#compare_choice")
+        ev.page.keyboard.press(opener)
+        opened = ev.page.evaluate(MENU)
+        assert (opened["open"], opened["focus"], opened["width"]) == (True, "compare-list", 152), opener
+        if opener != "ArrowDown":
+            ev.page.keyboard.press("Escape")
+            assert ev.page.evaluate(MENU)["focus"] == "compare_choice"
+    # Open, each choice carries the dates it would compare with.
+    assert [(o["name"], bool(o["dates"]), o["chosen"]) for o in opened["options"]] == [
+        ("No comparison", False, True), ("Previous period", True, False), ("A year earlier", True, False)]
+    active = "() => document.getElementById('compare-list').getAttribute('aria-activedescendant')"
+    assert ev.page.evaluate(active) == "compare-opt-none"
     ev.page.keyboard.press("ArrowDown")
-    keyed = ev.page.evaluate(read)
-    assert (keyed["shown"], keyed["title"]) == ("A year earlier", full[1])
-    assert keyed["texts"] == ["No comparison", full[0], "A year earlier"]
-    assert keyed["keys"] == ["offset", "52", "week"]
-    ev.page.keyboard.press("Alt+ArrowDown")
-    assert ev.page.evaluate(read)["texts"] == ["No comparison", *full]
-    ev.page.keyboard.press("Escape")
+    assert ev.page.evaluate(active) == "compare-opt-previous"
+    ev.page.keyboard.press("End")
+    ev.page.keyboard.press("ArrowDown")
+    assert ev.page.evaluate(active) == "compare-opt-year"
+    ev.page.keyboard.press("Home")
+    assert ev.page.evaluate(active) == "compare-opt-none"
+    ev.page.keyboard.press("End")
+    ev.page.keyboard.press("Enter")
+    picked = ev.page.evaluate(MENU)
+    assert (picked["shown"], picked["open"], picked["focus"], picked["width"]) == (
+        "A year earlier", False, "compare_choice", 152)
+    assert picked["title"] == "A year earlier: " + opened["options"][2]["dates"]
+    assert picked["keys"] == ["offset", "52", "week"]
+    assert [o["chosen"] for o in picked["options"]] == [False, False, True]
+    # The pick is a form change like any other: the menu is not asked again for the same range.
     ev.run_query()
     sent = ev.run_calls[-1]
     assert (sent["compare"], sent["compare_n"], sent["compare_unit"]) == ("offset", "52", "week")
-    assert ev.page.evaluate(read)["shown"] == "A year earlier"
+    assert ev.page.is_hidden("#chart-stale")
+    # Space picks too, and Tab closes on its way out.
+    ev.page.focus("#compare_choice")
+    ev.page.keyboard.press("Enter")
+    ev.page.keyboard.press("ArrowUp")
+    ev.page.keyboard.press("Space")
+    assert ev.page.evaluate(MENU)["shown"] == "Previous period"
+    assert ev.page.is_visible("#chart-stale")
+    ev.page.keyboard.press("ArrowDown")
+    ev.page.keyboard.press("Tab")
+    left = ev.page.evaluate(MENU)
+    assert (left["open"], left["shown"]) == (False, "Previous period") and left["focus"] != "compare-list"
     assert ev.errors == []
 
 
-CLOSINGS = {
-    "click, Escape": ["click", "Escape"],
-    # Some builds hand the control Escape's press as well as its release.
-    "click, Escape pressed on the control": ["pointerdown-event", "escape-events"],
-    "click, click": ["click", "click"],
-    "click, click elsewhere": ["click", "elsewhere"],
-    "Space, Escape": ["focus", "Space", "Escape"],
-    "Space, Enter": ["focus", "Space", "Enter"],
-    "Alt+ArrowDown, Escape": ["focus", "Alt+ArrowDown", "Escape"],
-    "click, pick another option": ["click", "ArrowDown", "Enter"],
-    "click, pick the same option": ["click", "Enter"],
-    "Tab in, Tab out": ["before", "Tab", "Tab"],
-}
-
-
-# With no pause a key can land on the control before its list has opened.
-@pytest.mark.parametrize("pause_ms", [0, 100])
-@pytest.mark.parametrize("steps", CLOSINGS.values(), ids=CLOSINGS.keys())
-def test_however_the_list_closes_the_control_reads_the_name(new_page, base_url, steps, pause_ms):
-    ev = _open(new_page, base_url, COMPARED)
-    read = """() => { const el = document.getElementById("compare_choice");
-      return [el.selectedOptions[0].textContent, el.getBoundingClientRect().width, el.title]; }"""
-    assert ev.page.evaluate(read)[0] == "Previous period"
-    dated = ev.page.evaluate(read)[2]
-    assert dated.startswith("Previous period: ")
-    for step in steps:
-        if step == "click":
-            ev.page.click("#compare_choice")
-        elif step == "escape-events":
-            for kind in ("keydown", "keyup"):
-                ev.page.dispatch_event("#compare_choice", kind, {"key": "Escape", "bubbles": True})
-        elif step == "pointerdown-event":
-            ev.page.dispatch_event("#compare_choice", "pointerdown")
-        elif step == "elsewhere":
-            ev.page.click("h1")
-        elif step == "focus":
-            ev.page.focus("#compare_choice")
-        elif step == "before":
-            ev.page.focus("#range_choice")
+@pytest.mark.parametrize(
+    ("width", "mapping"),
+    [(1440, {}), (900, {}),
+     # Custom dates push the toolbar onto more rows.
+     (1440, {"range_mode": "custom", "custom_kind": "absolute", "start_date": "2026-11-01",
+             "end_date": "2026-11-30"}),
+     (900, {"range_mode": "custom", "custom_kind": "absolute", "start_date": "2026-11-01",
+            "end_date": "2026-11-30"})],
+    ids=["1440", "900", "1440 custom", "900 custom"],
+)
+def test_the_list_opens_over_the_page_and_closes_without_a_change(new_page, base_url, width, mapping):
+    page = new_page(viewport={"width": width, "height": 1000})
+    ev = _open(lambda **_: page, base_url, {**COMPARED, **mapping}, run=_answer(_rows()))
+    ev.run_query()
+    boxes = """() => { const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+      const list = document.getElementById("compare-list");
+      const mid = list.hidden ? null : box(list).slice(0, 2).map((v, i) => (v + box(list)[i + 2]) / 2);
+      return { toolbar: box(document.querySelector(".results-toolbar")), button: box(document.getElementById("compare_choice")),
+        run: box(document.getElementById("run")), pane: box(document.querySelector(".pane-chart")),
+        list: list.hidden ? null : box(list), scroll: document.documentElement.scrollWidth,
+        // Whatever paints at the list's own middle and corners must be the list.
+        onTop: list.hidden ? null : [[mid[0], mid[1]], [box(list)[0] + 3, box(list)[3] - 3], [box(list)[2] - 3, box(list)[3] - 3]]
+          .every(([x, y]) => list.contains(document.elementFromPoint(x, y))) }; }"""
+    closed = ev.page.evaluate(boxes)
+    for close in ("Escape", "outside", "button"):
+        ev.page.click("#compare_choice")
+        opened = ev.page.evaluate(boxes)
+        left, top, right, bottom = opened["list"]
+        assert 0 <= left and right <= width and 0 <= top and bottom <= 1000
+        assert right - left >= opened["button"][2] - opened["button"][0]
+        assert top >= opened["button"][3] and opened["onTop"] is True
+        # Nothing in the toolbar or under it moves, and the page gains no scroll.
+        assert {k: opened[k] for k in ("toolbar", "button", "run", "pane", "scroll")} == {
+            k: closed[k] for k in ("toolbar", "button", "run", "pane", "scroll")}
+        if close == "Escape":
+            ev.page.keyboard.press("Escape")
+        elif close == "outside":
+            ev.page.mouse.click(opened["pane"][0] + 40, opened["pane"][3] - 20)
         else:
-            ev.page.keyboard.press(step)
-        ev.page.wait_for_timeout(pause_ms)
-    ev.page.wait_for_timeout(100)
-    shown, width, _title = ev.page.evaluate(read)
-    assert shown in ("Previous period", "A year earlier") and width == 152
+            ev.page.click("#compare_choice")
+        after = ev.page.evaluate(MENU)
+        assert (after["open"], after["shown"], after["keys"][0], after["width"]) == (
+            False, "Previous period", "previous", 152), close
+        if close != "outside":
+            assert after["focus"] == "compare_choice"
+    assert len(ev.run_calls) == 1 and ev.page.is_hidden("#chart-stale")
+    assert ev.errors == []
+
+
+def test_the_compared_columns_sort_and_a_missing_change_sorts_last(new_page, base_url):
+    ev = _open(new_page, base_url, COMPARED, run=_answer(_rows()))
+    ev.run_query()
+
+    def column(key: str, at: int) -> list[str]:
+        ev.page.click(f'#result-table th[data-key="{key}"]')
+        return [r[at] for r in _table(ev.page)[1:]]
+
+    pct = lambda n: f"{n}{NBSP}%"  # noqa: E731
+    # No base and the partial day have no change: last, whichever way the column runs.
+    assert column("change", -1) == [pct("-100"), pct("-50"), pct("-20"), pct("0"), pct("+10"),
+                                    "no base", "no base", "partial day"]
+    assert column("change", -1) == [pct("+10"), pct("0"), pct("-20"), pct("-50"), pct("-100"),
+                                    "no base", "no base", "partial day"]
+    assert column("before", -2) == ["0", "10", "30", "40", "41", "50", "80", ""]
+    assert column("before", -2) == ["80", "50", "41", "40", "30", "10", "0", ""]
+    assert column("beforeBucket", -3) == BEFORE
+    assert column("beforeBucket", -3) == BEFORE[::-1]
+    assert ev.errors == []
+
+
+def test_a_click_on_a_legend_item_hides_the_series_and_its_fainter_twin(new_page, base_url):
+    rows = _rows(plan="pro") + [dict(r, plan="team") for r in _rows()]
+    ev = _open(new_page, base_url, COMPARED, run=_answer(rows))
+    ev.run_query()
+    state = """() => ({ of: chart.data.datasets.map((d) => d.fcEarlierOf ?? null),
+      shown: chart.data.datasets.map((_, k) => chart.isDatasetVisible(k)),
+      hit: chart.legend.legendHitBoxes.map((b) => [b.left + b.width / 2, b.top + b.height / 2]),
+      at: [chart.canvas.getBoundingClientRect().left, chart.canvas.getBoundingClientRect().top] })"""
+    got = ev.page.evaluate(state)
+    assert got["of"] == [None, None, 0, 1] and all(got["shown"])
+
+    def click(item: int) -> list[bool]:
+        x, y = got["hit"][item]
+        ev.page.mouse.click(got["at"][0] + x, got["at"][1] + y)
+        ev.page.wait_for_timeout(200)
+        return ev.page.evaluate(state)["shown"]
+
+    assert click(1) == [True, False, True, False]
+    # The key that names the fainter mark is not a switch.
+    assert click(2) == [True, False, True, False]
+    assert click(1) == [True, True, True, True]
     assert ev.errors == []

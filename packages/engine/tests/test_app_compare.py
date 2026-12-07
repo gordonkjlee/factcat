@@ -355,15 +355,18 @@ def test_the_menu_carries_each_choices_dates_and_the_keys_it_posts():
     assert compare_options(form, NOW) == [
         {"value": "", "name": "No comparison", "label": "No comparison", "compare": ""},
         {"value": "previous", "name": "Previous period",
-         "label": "Previous period: 18 Sep to 18 Oct", "compare": "previous"},
+         "label": "Previous period: 18 Sep to 18 Oct", "compare": "previous",
+         "dates": "18 Sep to 18 Oct"},
         {"value": "year", "name": "A year earlier", "label": "A year earlier: 20 Oct to 19 Nov 2025",
-         "compare": "offset", "compare_n": 52, "compare_unit": "week"},
+         "compare": "offset", "compare_n": 52, "compare_unit": "week",
+         "dates": "20 Oct to 19 Nov 2025"},
     ]
     months = {"grain": "month", "range_mode": "last", "range_unit": "month", "range_n": 3,
               "include_current": True}
     assert compare_options(months, NOW)[2] == {
         "value": "year", "name": "A year earlier", "label": "A year earlier: 1 Sep to 30 Nov 2025",
         "compare": "offset", "compare_n": 12, "compare_unit": "month",
+        "dates": "1 Sep to 30 Nov 2025",
     }
     # The menu does not depend on which choice is already saved.
     assert compare_options(_year(form), NOW) == compare_options(form, NOW)
@@ -376,7 +379,8 @@ def test_a_choice_no_date_can_hold_is_refused_on_its_own():
     form = _custom("0001-06-01", "0001-06-10")
     none, previous, year = compare_options(form, NOW)
     assert previous == {"value": "previous", "name": "Previous period",
-                        "label": "Previous period: 22 May to 31 May 1", "compare": "previous"}
+                        "label": "Previous period: 22 May to 31 May 1", "compare": "previous",
+                        "dates": "22 May to 31 May 1"}
     assert year == {
         "value": "year", "name": "A year earlier", "label": "A year earlier",
         "compare": "offset", "compare_n": 52, "compare_unit": "week",
@@ -1346,13 +1350,17 @@ def test_a_saved_comparison_comes_back_on_the_page(api):
     assert '<input type="hidden" name="compare" id="compare" value="offset">' in html
     assert '<input type="hidden" name="compare_n" id="compare_n" value="52">' in html
     assert '<input type="hidden" name="compare_unit" id="compare_unit" value="week">' in html
-    menu = _between(html, '<select id="compare_choice">', "</select>")
-    # First paint carries the server's names; the dates arrive with the menu.
-    assert [" ".join(line.split()) for line in menu.strip().splitlines()] == [
-        f'<option value="">{COMPARE_NAMES[""]}</option>',
-        f'<option value="previous" data-compare="previous" >{COMPARE_NAMES["previous"]}</option>',
-        f'<option value="year" data-compare="offset" selected>{COMPARE_NAMES["year"]}</option>',
-    ]
+    # First paint carries the server's names and the saved choice; the dates arrive with the menu.
+    button = _between(html, '<button type="button" id="compare_choice"', "</button>")
+    assert 'aria-haspopup="listbox"' in button and 'aria-expanded="false"' in button
+    assert f'<span id="compare-chosen">{COMPARE_NAMES["year"]}</span>' in button
+    menu = _between(html, '<ul id="compare-list" role="listbox"', "</ul>")
+    options = [line.strip() for line in menu.splitlines() if "<li" in line]
+    for line, (value, name), chosen in zip(options, COMPARE_NAMES.items(), ("false", "false", "true")):
+        assert f'role="option"' in line and f'data-value="{value}"' in line
+        assert f'aria-selected="{chosen}"' in line
+        assert f'<span class="compare-name">{name}</span><span class="compare-dates"></span>' in line
+    assert len(options) == 3 and "<select id=\"compare_choice\"" not in html
     assert [o["name"] for o in compare_options(BODY, LATER)] == list(COMPARE_NAMES.values())
     # The stale note and the estimate chip follow the choice.
     for fn in ("estimateKey", "resultKey"):
