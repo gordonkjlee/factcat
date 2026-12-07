@@ -1,6 +1,7 @@
 // Shared save chrome: post(), the #status save-toast (optionally with one
-// action, such as Undo), and the fcAutosave debounce/generation/dwell machinery. Pages provide the payload and the
-// #status / #error elements; .save-toast CSS lives in base.html.
+// action, such as Undo), and the fcAutosave debounce/generation/dwell
+// machinery. Pages provide the payload and the #status / #error elements;
+// .save-toast CSS lives in base.html.
 async function post(url, body, init) {
   const res = await fetch(url, {
     method: "POST",

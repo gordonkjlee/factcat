@@ -3913,7 +3913,9 @@ function payload() {
   d.breakdown_expr = slot0.breakdown_expr || "";
   return d;
 }
-const reportStrip = fcReportStrip({ kind: "events", form: payload, title: () => payload().chart_title });
+const reportStrip = fcReportStrip({
+  kind: "events", form: payload, title: () => payload().chart_title, saveUrl: "/api/events/save",
+});
 {% include "_estimate_chip.js" %}
 let estimateGen = 0;
 // True from the moment an estimate is sent until it settles. The cap
@@ -4240,6 +4242,7 @@ document.addEventListener("pointerdown", (e) => {
   if (!e.target.closest(".compare-field")) closeCompareList(true);
 });
 function scheduleEstimate() {
+  reportStrip.keep(150);
   clearTimeout(estimateTimer);
   estimateTimer = setTimeout(() => {
     // A year earlier posts the offset the server names for this range, so

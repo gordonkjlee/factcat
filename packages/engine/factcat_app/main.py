@@ -1341,7 +1341,7 @@ async def api_retention_run(request: Request) -> JSONResponse:
 
 def _reports_fail(exc: reports_mod.ReportsError) -> JSONResponse:
     if isinstance(exc, reports_mod.ReportsWriteError):
-        logger.exception("reports file not written: %s", exc)
+        logger.exception("report write failed: %s", exc)
     else:
         # A request the store refused is not an incident.
         logger.info("report request refused: %s", exc)
@@ -1360,16 +1360,14 @@ async def _reports_call(request: Request, action) -> JSONResponse:
         return _reports_fail(exc)
 
 
-def _report_form(body: dict[str, Any], key: str = "form") -> dict[str, Any] | None:
-    form = body.get(key)
+def _report_form(body: dict[str, Any]) -> dict[str, Any] | None:
+    form = body.get("form")
     return form if isinstance(form, dict) else None
 
 
 def _report_replace(body: dict[str, Any]) -> dict[str, Any]:
     return {
         "form": _report_form(body),
-        "baseline": _report_form(body, "baseline"),
-        "anchor": _report_form(body, "anchor"),
         "name": body.get("name"),
         "force": _bool(body, "force"),
         "save_first": _bool(body, "save_first"),
@@ -1377,12 +1375,17 @@ def _report_replace(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _report_state(kind: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
-    body = body or {}
-    return {
-        "report": reports_mod.state(
-            kind, form=_report_form(body), anchor=_report_form(body, "anchor")
-        )
-    }
+    return {"report": reports_mod.state(kind, form=_report_form(body or {}))}
+
+
+@app.post("/api/events/save")
+async def api_events_save(request: Request) -> JSONResponse:
+    """The Events screen's autosave: its own form keys and nothing the page
+    posts beside them, so the working copy holds what the strip is judging.
+    Never a saved report."""
+    return await _reports_call(
+        request, lambda body: {"report": reports_mod.keep_working_copy("events", body)}
+    )
 
 
 @app.post("/api/reports/state")
@@ -1408,7 +1411,7 @@ async def api_reports_save(request: Request) -> JSONResponse:
 async def api_reports_rename(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         renamed = reports_mod.rename(body.get("id"), body.get("name"))
-        return {"id": renamed["id"], "name": renamed["name"]}
+        return {"id": renamed["id"], "name": renamed.get("name") or ""}
 
     return await _reports_call(request, action)
 
@@ -1417,7 +1420,7 @@ async def api_reports_rename(request: Request) -> JSONResponse:
 async def api_reports_duplicate(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         made = reports_mod.duplicate(body.get("id"))
-        return {"id": made["id"], "name": made["name"]}
+        return {"id": made["id"], "name": made.get("name") or ""}
 
     return await _reports_call(request, action)
 
@@ -1426,7 +1429,7 @@ async def api_reports_duplicate(request: Request) -> JSONResponse:
 async def api_reports_delete(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         gone = reports_mod.delete(body.get("id"))
-        return {"id": gone["id"], "name": gone["name"], **_report_state(gone["kind"], body)}
+        return {"id": gone["id"], "name": gone.get("name") or "", **_report_state(gone["kind"], body)}
 
     return await _reports_call(request, action)
 
@@ -1435,7 +1438,7 @@ async def api_reports_delete(request: Request) -> JSONResponse:
 async def api_reports_undo(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         back = reports_mod.undo_delete(body.get("id"))
-        return {"id": back["id"], "name": back["name"], **_report_state(back["kind"], body)}
+        return {"id": back["id"], "name": back.get("name") or "", **_report_state(back["kind"], body)}
 
     return await _reports_call(request, action)
 

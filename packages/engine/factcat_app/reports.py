@@ -20,7 +20,7 @@ from typing import Any
 
 from . import prefs as prefs_mod
 from .config import DEFAULTS, OPEN_REPORT_KEYS, REPORT_KEYS, config_path, load, save
-from .query import _caption_day, _now_in_zone, range_words
+from .query import _caption_day, _case_sensitive, _now_in_zone, range_words
 
 REPORTS_ENV = "FACTCAT_REPORTS"
 REPORTS_FILE = ".factcat.reports.json"
@@ -44,7 +44,7 @@ class ReportsUnreadable(ReportsError):
 
 
 class ReportsWriteError(ReportsError):
-    """The file could not be replaced; the old one stands."""
+    """A file could not be written; what was there stands."""
 
 
 # One writer at a time: a save reads the whole list and swaps the whole file.
@@ -83,6 +83,8 @@ def _read() -> list[dict[str, Any]]:
         raise ReportsUnreadable(f"{path.name} is not a Factcat reports file.")
     if version > VERSION:
         raise ReportsUnreadable(f"{path.name} was written by a newer Factcat.")
+    if version != VERSION:
+        raise ReportsUnreadable(f"{path.name} is not a reports file this Factcat reads.")
     reports = data.get("reports")
     # A row we cannot place is refused whole: writing without it would lose it.
     if not isinstance(reports, list) or not all(_valid(r) for r in reports):
@@ -92,8 +94,9 @@ def _read() -> list[dict[str, Any]]:
 
 def _write(reports: list[dict[str, Any]]) -> None:
     path = reports_path()
-    # Named so the ignore rule that covers the file covers a stray one of these.
-    tmp = path.with_name(f"{path.stem}.tmp{path.suffix}")
+    # Per process, so two apps in one directory never share it; named so the
+    # ignore rule that covers the file covers a stray one of these.
+    tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp{path.suffix}")
     try:
         tmp.write_text(
             json.dumps({"version": VERSION, "reports": reports}, indent=2) + "\n",
@@ -107,6 +110,20 @@ def _write(reports: list[dict[str, Any]]) -> None:
             pass
         raise ReportsWriteError(
             f"Could not write {path.name}: {exc.strerror or exc}. Nothing was changed."
+        ) from exc
+
+
+def _save_mapping(data: dict[str, Any], undo: list[dict[str, Any]] | None = None) -> None:
+    """Write a screen's working copy. If that fails after the reports file
+    was written, ``undo`` (the list as it was) goes back, so the two files
+    never disagree about what was saved."""
+    try:
+        save(data)
+    except OSError as exc:
+        if undo is not None:
+            _write(undo)
+        raise ReportsWriteError(
+            f"Could not write {config_path().name}: {exc.strerror or exc}. Nothing was changed."
         ) from exc
 
 
@@ -135,6 +152,10 @@ def _open_report(reports: list[dict[str, Any]], kind: str, cfg: dict[str, Any]) 
     return report if report is not None and report["kind"] == kind else None
 
 
+def _name(report: dict[str, Any]) -> str:
+    return str(report.get("name") or "")
+
+
 def _stamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -148,8 +169,7 @@ def _new_id(reports: list[dict[str, Any]]) -> str:
 
 
 def form_of(kind: str, source: dict[str, Any]) -> dict[str, Any]:
-    """That kind's form keys from ``source``, a missing one at its default:
-    the one loader both sides of a comparison go through."""
+    """That kind's form keys from ``source``, a missing one at its default."""
     return {
         key: copy.deepcopy(DEFAULTS[key] if source.get(key) is None else source[key])
         for key in REPORT_KEYS[kind]
@@ -169,8 +189,155 @@ def _canon(value: Any) -> Any:
     return "" if value is None else value
 
 
+_PROPERTY_MEASURES = {"sum", "property_average", "median", "distinct"}
+_DAY_GRAINS = {"day", "hour", "hour_of_day"}
+
+
+def _on(raw: Any) -> bool:
+    return raw in (True, "true", "on", "1", 1)
+
+
+def _nothing(value: Any) -> bool:
+    return value is None or value is False or value in ("", [], {})
+
+
+def _prune(value: Any) -> Any:
+    """``value`` without what the page spells as nothing, so a key that is
+    missing and a key that is empty are one spelling."""
+    if isinstance(value, dict):
+        kept = {key: _prune(item) for key, item in value.items()}
+        return {key: item for key, item in kept.items() if not _nothing(item)}
+    if isinstance(value, list):
+        return [_prune(item) for item in value]
+    return value.strip() if isinstance(value, str) else value
+
+
+def _slots(listed: Any, fallback: dict[str, Any]) -> list[dict[str, Any]]:
+    """Breakdown slots, the page's defaults read as unset. The single
+    ``breakdown_column`` beside them is the first slot's mirror."""
+    slots = [_prune(s) for s in listed if isinstance(s, dict)] if isinstance(listed, list) else []
+    slots = [s for s in slots if s.get("breakdown_column") or s.get("breakdown_expr")]
+    if not slots:
+        one = _prune({k: fallback.get(k) for k in ("breakdown_column", "breakdown_expr", "breakdown_json_key")})
+        slots = [one] if one.get("breakdown_column") or one.get("breakdown_expr") else []
+    for slot in slots:
+        for key, unset in (("value_at", "event"), ("if_missing", "null")):
+            if slot.get(key) == unset:
+                del slot[key]
+    return slots
+
+
+def _filter(raw: dict[str, Any]) -> dict[str, Any]:
+    """A filter row without what the page fills in for itself: the column's
+    type from the catalogue, the default operator, the default case rule."""
+    row = _prune(raw)
+    row.pop("type", None)
+    op = str(row.pop("op", "") or "is")
+    row.pop("case_sensitive", None)
+    if op != "is":
+        row["op"] = op
+    if _case_sensitive(raw, op):
+        row["case_sensitive"] = True
+    return row
+
+
+def _card(raw: dict[str, Any]) -> dict[str, Any]:
+    filters = [_filter(row) for row in raw.get("filters") or [] if isinstance(row, dict)]
+    return {"event": raw.get("event"), "filters": filters}
+
+
+# An offset the Compare menu may spell either way round.
+_OFFSET_UNITS = {"year": (12, "month"), "quarter": (3, "month"), "week": (7, "day")}
+
+
+def _offset(form: dict[str, Any]) -> list[Any]:
+    unit = str(form.get("compare_unit") or "")
+    try:
+        n = int(form.get("compare_n") or 1)
+    except (TypeError, ValueError):
+        return ["offset", form.get("compare_n"), unit]
+    times, base = _OFFSET_UNITS.get(unit, (1, unit))
+    return ["offset", n * times, base]
+
+
+def _unit(raw: dict[str, Any], top: dict[str, Any], by_series: bool) -> dict[str, Any]:
+    """One series as the page posts it: its cards, a measure that is not the
+    default, and only the fields that measure reads."""
+    src = raw if raw.get("measure") else {**top, **{k: v for k, v in raw.items() if not _nothing(v)}}
+    measure = str(src.get("measure") or "uniques")
+    if measure == "average" and src.get("on") == "property":
+        measure = "property_average"
+    members = raw.get("members") or raw.get("any_of")
+    if raw.get("kind") == "any_of" or isinstance(members, list):
+        out: dict[str, Any] = {"members": [_prune(_card(m)) for m in members or [] if isinstance(m, dict)]}
+    else:
+        out = _card(raw)
+    if measure != "uniques":
+        out["measure"] = measure
+    if measure == "active":
+        out["window_days"] = src.get("window_days") or 7
+    if measure in _PROPERTY_MEASURES:
+        out.update({key: src.get(key) for key in ("of_column", "of_expr", "of_json_key")})
+    if by_series:
+        out["breakdowns"] = _slots(raw.get("breakdowns"), raw)
+    return _prune(out)
+
+
+def _events_essence(form: dict[str, Any]) -> dict[str, Any]:
+    """An Events form as the page posts it once loaded, so a stored form and
+    the page's own spelling of it compare equal: mirrors of the first series
+    and slot, an automatic title, an empty card and range fields the chosen
+    range does not read are left out."""
+    by_series = _on(form.get("breakdown_by_series"))
+    top = {key: form.get(key) for key in ("measure", "on", "of_column", "of_expr", "of_json_key", "window_days")}
+    listed = [u for u in form.get("series") or [] if isinstance(u, dict)]
+    if not listed:
+        names = [n for n in form.get("event_values") or [] if n] or [form.get("event_value") or ""]
+        filters = form.get("filters") or []
+        if len(names) > 1:
+            listed = [{"kind": "any_of", "members": [{"event": n, "filters": filters} for n in names]}]
+        else:
+            listed = [{"event": names[0], "filters": filters}]
+    series = [unit for unit in (_unit(u, top, by_series) for u in listed) if unit]
+
+    grain = str(form.get("grain") or "day")
+    mode = str(form.get("range_mode") or "last")
+    when: dict[str, Any] = {"mode": mode, "unit": form.get("range_unit")}
+    if mode == "last":
+        include = _on(form.get("include_current"))
+        if grain in _DAY_GRAINS:
+            include = include or not _on(form.get("exclude_current"))
+        when.update(n=form.get("range_n"), include=include)
+    elif mode == "custom" and form.get("custom_kind") == "relative":
+        when.update(kind="relative", first=form.get("rel_start_n"), last=form.get("rel_end_n"))
+    elif mode == "custom":
+        when.update(kind="absolute", first=form.get("start_date"), last=form.get("end_date"))
+
+    compare = str(form.get("compare") or "")
+    return {
+        "series": series,
+        "breakdowns": _slots(form.get("breakdowns"), form),
+        "by_series": by_series,
+        "grain": grain,
+        "exact": _on(form.get("exact")),
+        "when": when,
+        "compare": _offset(form) if compare == "offset" else [compare],
+        "title": form.get("chart_title") if _on(form.get("chart_title_locked")) else "",
+        "chart": [form.get(key) for key in ("chart_type", "chart_value_format", "chart_grid")],
+        "labels": _on(form.get("chart_labels")),
+        "top_n": form.get("top_n"),
+        "other": _on(form.get("include_other")),
+    }
+
+
+def _essence(kind: str, source: dict[str, Any]) -> Any:
+    form = form_of(kind, source)
+    return _canon(_events_essence(form) if kind == "events" else form)
+
+
 def same_form(kind: str, one: dict[str, Any], other: dict[str, Any]) -> bool:
-    return _canon(form_of(kind, one)) == _canon(form_of(kind, other))
+    """Whether two forms are the same report: both go through one loader."""
+    return _essence(kind, one) == _essence(kind, other)
 
 
 def clean_name(raw: Any) -> str:
@@ -202,7 +369,6 @@ def _describe(kind: str, report: dict[str, Any] | None, changed: bool, user: dic
         "name": "",
         "state": "unsaved",
         "label": NOT_SAVED,
-        "saved_at": "",
         "saved_label": "",
         "error": "",
     }
@@ -210,29 +376,12 @@ def _describe(kind: str, report: dict[str, Any] | None, changed: bool, user: dic
         when = saved_label(report.get("saved_at"), user)
         out.update(
             id=report["id"],
-            name=str(report.get("name") or ""),
+            name=_name(report),
             state="changed" if changed else "saved",
             label=UNSAVED_CHANGES if changed else ("Saved " + when).strip(),
-            saved_at=str(report.get("saved_at") or ""),
             saved_label=when,
         )
     return out
-
-
-def _changed(
-    kind: str, report: dict[str, Any], working: dict[str, Any], anchor: dict[str, Any] | None
-) -> bool:
-    """Whether a form differs from its saved copy. A page that loaded this
-    save unchanged posts that load as its anchor: the page's own spelling of
-    the saved form, so a key the page derives is never read as a change."""
-    if (
-        isinstance(anchor, dict)
-        and isinstance(anchor.get("form"), dict)
-        and anchor.get("id") == report["id"]
-        and anchor.get("saved_at") == report.get("saved_at")
-    ):
-        return not same_form(kind, working, anchor["form"])
-    return not same_form(kind, working, report["form"])
 
 
 def state(
@@ -240,7 +389,6 @@ def state(
     cfg: dict[str, Any] | None = None,
     form: dict[str, Any] | None = None,
     user: dict[str, Any] | None = None,
-    anchor: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """What the strip says: not saved, saved, or changed since. ``form`` is
     the form in front of the user where the page has not written it yet."""
@@ -254,8 +402,17 @@ def state(
         out["error"] = str(exc)
         return out
     working = cfg if form is None else form
-    changed = report is not None and _changed(kind, report, working, anchor)
+    changed = report is not None and not same_form(kind, working, report["form"])
     return _describe(kind, report, changed, user)
+
+
+def keep_working_copy(kind: str, form: dict[str, Any]) -> dict[str, Any]:
+    """A screen's autosave: that kind's keys into the mapping file and no
+    others, and never a saved report. Answers with what the strip now says."""
+    kind = _kind(kind)
+    with _lock:
+        _save_mapping({key: form[key] for key in REPORT_KEYS[kind] if form.get(key) is not None})
+        return state(kind)
 
 
 def listing(cfg: dict[str, Any] | None = None, user: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -279,7 +436,7 @@ def listing(cfg: dict[str, Any] | None = None, user: dict[str, Any] | None = Non
                 "id": report["id"],
                 "kind": kind,
                 "kind_label": KIND_LABELS[kind],
-                "name": str(report.get("name") or ""),
+                "name": _name(report),
                 "dates": dates["text"],
                 "fixed": dates["fixed"],
                 "saved_at": str(report.get("saved_at") or ""),
@@ -306,6 +463,7 @@ def save_current(
     with _lock:
         cfg = load()
         reports = _read()
+        before = copy.deepcopy(reports)
         clean = form_of(kind, cfg if form is None else form)
         report = None if as_new else _open_report(reports, kind, cfg)
         now = _stamp()
@@ -324,7 +482,7 @@ def save_current(
             report["saved_at"] = now
         # The report first: a write that fails leaves the working copy alone.
         _write(reports)
-        save({**clean, OPEN_REPORT_KEYS[kind]: report["id"]})
+        _save_mapping({**clean, OPEN_REPORT_KEYS[kind]: report["id"]}, undo=before)
         return report
 
 
@@ -342,11 +500,11 @@ def duplicate(report_id: Any) -> dict[str, Any]:
         reports = _read()
         source = _need(reports, report_id)
         now = _stamp()
-        base = str(source.get("name") or "")[: NAME_MAX - len(COPY_SUFFIX)].rstrip()
+        base = _name(source)[: NAME_MAX - len(COPY_SUFFIX)].rstrip()
         report = {
             **copy.deepcopy(source),
             "id": _new_id(reports),
-            "name": base + COPY_SUFFIX,
+            "name": (base + COPY_SUFFIX).strip(),
             "created_at": now,
             "saved_at": now,
         }
@@ -361,15 +519,16 @@ def delete(report_id: Any) -> dict[str, Any]:
     with _lock:
         cfg = load()
         reports = _read()
+        before = copy.deepcopy(reports)
         report = _need(reports, report_id)
         at = reports.index(report)
         key = OPEN_REPORT_KEYS[report["kind"]]
         was_open = cfg.get(key) == report["id"]
         reports.pop(at)
         _write(reports)
-        _deleted[report["id"]] = (at, report, was_open)
         if was_open:
-            save({key: ""})
+            _save_mapping({key: ""}, undo=before)
+        _deleted[report["id"]] = (at, report, was_open)
         return report
 
 
@@ -379,36 +538,30 @@ def undo_delete(report_id: Any) -> dict[str, Any]:
             raise ReportsError("That delete can no longer be undone.")
         at, report, was_open = _deleted[report_id]
         reports = _read()
+        before = copy.deepcopy(reports)
         reports.insert(min(at, len(reports)), report)
         _write(reports)
+        kind = report["kind"]
+        cfg = load()
+        # Back on its screen only if that screen still shows this very form
+        # and has opened nothing since: never onto a form that is not its own.
+        if was_open and not cfg.get(OPEN_REPORT_KEYS[kind]) and same_form(kind, cfg, report["form"]):
+            _save_mapping({OPEN_REPORT_KEYS[kind]: report["id"]}, undo=before)
         del _deleted[report_id]
-        key = OPEN_REPORT_KEYS[report["kind"]]
-        # Back on its screen too, unless that screen has opened something since.
-        if was_open and not load().get(key):
-            save({key: report["id"]})
         return report
 
 
 def _question(
-    kind: str,
-    cfg: dict[str, Any],
-    reports: list[dict[str, Any]],
-    form: dict[str, Any] | None,
-    baseline: dict[str, Any] | None,
-    anchor: dict[str, Any] | None,
+    kind: str, cfg: dict[str, Any], reports: list[dict[str, Any]], form: dict[str, Any] | None
 ) -> dict[str, Any] | None:
-    """What replacing this screen's form would lose, or None when nothing.
-    ``baseline`` is the form the page loaded with: a blank page posts more
-    than the defaults (a derived title, an empty card), so an unsaved form is
-    work only if the file holds one or the page has moved since it loaded."""
+    """What replacing this screen's form would lose, or None when nothing."""
     working = cfg if form is None else form
     report = _open_report(reports, kind, cfg)
     if report is not None:
-        if not _changed(kind, report, working, anchor):
+        if same_form(kind, working, report["form"]):
             return None
-        return {"kind": kind, "saved": True, "name": str(report.get("name") or "")}
-    moved = form is not None and not same_form(kind, form, DEFAULTS if baseline is None else baseline)
-    if same_form(kind, cfg, DEFAULTS) and not moved:
+        return {"kind": kind, "saved": True, "name": _name(report)}
+    if same_form(kind, working, DEFAULTS):
         return None
     return {"kind": kind, "saved": False, "name": default_name(kind, form_of(kind, working))}
 
@@ -430,9 +583,9 @@ def _ask(question: dict[str, Any], target: dict[str, Any] | None) -> dict[str, A
         }
     return {
         **question,
-        "opening": str(target.get("name") or ""),
+        "opening": _name(target),
         "lead": lead,
-        "then": f'Opening "{target.get("name") or ""}" replaces {lost}.',
+        "then": f'Opening "{_name(target)}" replaces {lost}.',
         "save": "Save, then open",
         "skip": "Open without saving",
     }
@@ -442,28 +595,26 @@ def _replace(
     kind: str,
     target: dict[str, Any] | None,
     form: dict[str, Any] | None,
-    baseline: dict[str, Any] | None,
-    anchor: dict[str, Any] | None,
     name: Any,
     force: bool,
     save_first: bool,
 ) -> dict[str, Any]:
     cfg = load()
-    question = _question(kind, cfg, _read(), form, baseline, anchor)
+    question = _question(kind, cfg, _read(), form)
     if question and save_first:
         save_current(kind, form, name)
     elif question and not force:
         return {"ask": _ask(question, target)}
     source = DEFAULTS if target is None else target["form"]
-    save({**form_of(kind, source), OPEN_REPORT_KEYS[kind]: "" if target is None else target["id"]})
+    _save_mapping(
+        {**form_of(kind, source), OPEN_REPORT_KEYS[kind]: "" if target is None else target["id"]}
+    )
     return {"url": KIND_URLS[kind]}
 
 
 def open_report(
     report_id: Any,
     form: dict[str, Any] | None = None,
-    baseline: dict[str, Any] | None = None,
-    anchor: dict[str, Any] | None = None,
     name: Any = "",
     force: bool = False,
     save_first: bool = False,
@@ -476,14 +627,12 @@ def open_report(
         if load().get(OPEN_REPORT_KEYS[kind]) == target["id"]:
             # Already there: going to it must not discard its changes.
             return {"url": KIND_URLS[kind]}
-        return _replace(kind, target, form, baseline, anchor, name, force, save_first)
+        return _replace(kind, target, form, name, force, save_first)
 
 
 def new_report(
     kind: str,
     form: dict[str, Any] | None = None,
-    baseline: dict[str, Any] | None = None,
-    anchor: dict[str, Any] | None = None,
     name: Any = "",
     force: bool = False,
     save_first: bool = False,
@@ -491,7 +640,7 @@ def new_report(
     """A blank form on that screen, with the same question first."""
     kind = _kind(kind)
     with _lock:
-        return _replace(kind, None, form, baseline, anchor, name, force, save_first)
+        return _replace(kind, None, form, name, force, save_first)
 
 
 def revert(kind: str) -> dict[str, Any]:
@@ -500,5 +649,5 @@ def revert(kind: str) -> dict[str, Any]:
         report = _open_report(_read(), kind, load())
         if report is None:
             raise ReportsError("This report has not been saved, so there is nothing to revert to.")
-        save(form_of(kind, report["form"]))
+        _save_mapping(form_of(kind, report["form"]))
         return report

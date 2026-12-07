@@ -117,6 +117,8 @@ function fcReportFail(data) {
 
 // The strip above a report: name, state, Save and the menu. `opts.form()` is
 // the page's current form and `opts.title()` the name an unnamed report takes.
+// With `opts.saveUrl` the strip keeps the page's working copy itself: each
+// changed form is posted there, so what it judges is what leaving would keep.
 function fcReportStrip(opts) {
   const strip = document.getElementById("report-strip");
   const nameEl = document.getElementById("report-name");
@@ -131,15 +133,12 @@ function fcReportStrip(opts) {
     error: reasonEl.textContent,
   };
   let gen = 0;
-  // The form the page loaded with: what "nothing to lose" is measured from.
-  let baseline = null;
-  // The page's own spelling of the saved form: its load, when that was the
-  // report unchanged. The server measures from it until the report is saved again.
-  let anchor = report.state === "saved" ? { id: report.id, saved_at: strip.dataset.savedAt, form: null } : null;
+  // The form the server's working copy holds, as text; null until the page has loaded.
+  let kept = null;
+  // Set when the server has just replaced the form and the page is about to follow.
+  let leaving = false;
   function loaded() {
-    if (baseline) return;
-    baseline = opts.form();
-    if (anchor) anchor.form = baseline;
+    if (kept === null) kept = JSON.stringify(opts.form());
   }
 
   function sizeName() {
@@ -169,20 +168,66 @@ function fcReportStrip(opts) {
     sizeName();
   }
   function body(extra) {
-    return { kind: kind, form: opts.form(), anchor: anchor, ...(extra || {}) };
+    return { kind: kind, form: opts.form(), ...(extra || {}) };
   }
   async function check() {
     nameEl.placeholder = opts.title() || nameEl.placeholder;
     sizeName();
     const mine = ++gen;
     loaded();
-    const data = await post("/api/reports/state", body());
+    const form = opts.form();
+    const text = JSON.stringify(form);
+    let data;
+    if (opts.saveUrl && text !== kept) {
+      // keepalive: a reload or a link straight after the edit must not abort it.
+      data = await post(opts.saveUrl, form, { keepalive: true });
+      if (data.ok) kept = text;
+      else if (mine === gen) fcReportFail(data);
+    } else {
+      data = await post("/api/reports/state", { kind: kind, form: form });
+    }
     if (mine === gen && data.ok) paint(data.report);
+  }
+  function unkept() {
+    if (leaving || !opts.saveUrl || kept === null) return null;
+    const form = opts.form();
+    return JSON.stringify(form) === kept ? null : form;
+  }
+  // The working copy follows the form at once after a change, and a little
+  // after anything else, so leaving the page finds the edit already kept.
+  let keepTimer = 0;
+  function keep(ms) {
+    if (!opts.saveUrl) return;
+    clearTimeout(keepTimer);
+    keepTimer = setTimeout(() => { if (unkept()) check(); }, ms || 0);
+  }
+  // Closing or reloading inside that wait: only a keepalive post outlives the page.
+  function flush() {
+    const form = unkept();
+    if (form) post(opts.saveUrl, form, { keepalive: true });
+  }
+  // A link to another screen waits for the form to be kept, so the screen it
+  // opens (the Reports list above all) is rendered from what was left here.
+  async function leaveBy(e) {
+    const link = e.target.closest ? e.target.closest("a[href]") : null;
+    if (!link || link.target || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    const form = unkept();
+    if (!form) return;
+    e.preventDefault();
+    const text = JSON.stringify(form);
+    try {
+      const data = await post(opts.saveUrl, form);
+      if (data.ok) kept = text;
+    } finally {
+      location.assign(link.href);
+    }
   }
   async function save(asNew) {
     ++gen;
-    const data = await post("/api/reports/save", body({ name: nameEl.value, as_new: !!asNew }));
+    const sent = body({ name: nameEl.value, as_new: !!asNew });
+    const data = await post("/api/reports/save", sent);
     if (!data.ok) return fcReportFail(data);
+    kept = JSON.stringify(sent.form);
     nameEl.value = data.report.name;
     paint(data.report);
     showToast("Saved", "saved");
@@ -213,6 +258,7 @@ function fcReportStrip(opts) {
     if (action === "revert") {
       const data = await post("/api/reports/revert", { kind: kind });
       if (!data.ok) return fcReportFail(data);
+      leaving = true;
       return location.reload();
     }
     if (action === "duplicate") {
@@ -228,9 +274,10 @@ function fcReportStrip(opts) {
       return showToast('Deleted "' + data.name + '".', "saved", { label: "Undo", run: () => undo(data.id) });
     }
     if (action === "new") {
-      const data = await fcAskThenPost("/api/reports/new", body({ baseline: baseline, name: nameEl.value }), askBox);
+      const data = await fcAskThenPost("/api/reports/new", body({ name: nameEl.value }), askBox);
       if (!data) return;
       if (!data.ok) return fcReportFail(data);
+      leaving = true;
       location.assign(data.url);
     }
   }
@@ -251,6 +298,9 @@ function fcReportStrip(opts) {
   });
   // The name is not part of the form: typing it must not price or mark the query.
   for (const type of ["input", "change"]) strip.addEventListener(type, (e) => e.stopPropagation());
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("click", leaveBy);
+  document.addEventListener("change", () => keep(0));
   sizeName();
-  return { check, loaded, state: () => report };
+  return { check, keep, loaded, state: () => report };
 }
