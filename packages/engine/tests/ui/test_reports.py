@@ -228,18 +228,24 @@ def test_an_edit_is_kept_through_a_reload(new_page, base_url):
 
 
 def test_an_edit_reloaded_at_once_is_kept(new_page, base_url):
+    """The write races the reload's own request, so the file is what is promised."""
     ev = _events(new_page, base_url)
     page = ev.page
     page.select_option("#grain", "month")
     # No wait: the reload lands inside the page's debounce.
     page.reload()
     page.wait_for_load_state("load")
-    page.wait_for_function("document.getElementById('grain').value === 'month'")
-    for _ in range(20):
+    for _ in range(30):
         if load()["grain"] == "month":
             break
         page.wait_for_timeout(100)
     assert load()["grain"] == "month" and load()["table"] == MAPPING["table"]
+    # A page that loaded before the write landed does not write its older form back.
+    _settle(page)
+    assert load()["grain"] == "month"
+    page.reload()
+    page.wait_for_load_state("load")
+    assert page.input_value("#grain") == "month" and ev.errors == []
 
 
 def test_saved_stays_saved_through_run_and_reload(new_page, base_url):
