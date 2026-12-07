@@ -151,6 +151,7 @@
     }
     .results-toolbar #grain { min-width: 9.75rem; }
     .results-toolbar #range_choice { min-width: 11.5rem; }
+    .results-toolbar #compare_choice { min-width: 9.5rem; max-width: 100%; }
     .results-toolbar .toolbar-extras {
       display: flex;
       flex-wrap: nowrap;
@@ -767,6 +768,8 @@
     .series-window .series-window-error { color: var(--fc-ochre-deep); }
     .series-window-error[hidden] { display: none !important; }
     #result-table tr.incomplete td { color: var(--fc-slate); font-style: italic; }
+    #result-table td.no-change { color: var(--fc-slate); }
+    #compare-note .linkish { margin: 0; }
     #custom-snap-hint { margin: 0.35rem 0 0; }
     .event-card-filters .add-card-filter { margin: 0.2rem 0 0 0; }
 {% endblock %}
@@ -958,6 +961,18 @@
         <label for="range_choice">Date range</label>
         <select id="range_choice"></select>
       </div>
+      <div class="toolbar-field">
+        <label for="compare_choice">Compare</label>
+        {# paintCompareOptions() adds each choice's dates to these names. #}
+        <select id="compare_choice">
+          <option value="">{{ compare_names[""] }}</option>
+          <option value="previous" data-compare="previous" {% if config.compare == "previous" %}selected{% endif %}>{{ compare_names["previous"] }}</option>
+          <option value="year" data-compare="offset" {% if config.compare == "offset" %}selected{% endif %}>{{ compare_names["year"] }}</option>
+        </select>
+      </div>
+      <input type="hidden" name="compare" id="compare" value="{{ config.compare or '' }}">
+      <input type="hidden" name="compare_n" id="compare_n" value="{{ config.compare_n or 1 }}">
+      <input type="hidden" name="compare_unit" id="compare_unit" value="{{ config.compare_unit or 'year' }}">
       <input type="hidden" name="range_mode" id="range_mode" value="{{ config.range_mode or 'last' }}">
       <input type="hidden" name="range_unit" id="range_unit" value="{{ config.range_unit or 'day' }}">
       <div class="toolbar-extras">
@@ -1083,6 +1098,7 @@
         </div>
         <div class="chart-canvas"><canvas id="chart" hidden></canvas></div>
         <p id="active-note" class="active-note" hidden></p>
+        <p id="compare-note" class="active-note" hidden></p>
         <p id="incomplete-note" class="incomplete-note" hidden></p>
       </div>
     </section>
@@ -1122,6 +1138,9 @@
               <th data-key="bucket">Day <span class="grip" data-col="0"></span></th>
               <th data-key="series" id="th-series" hidden>{{ filter_ui.chrome.series_th | sql_chrome }} <span class="grip" data-col="1"></span></th>
               <th data-key="value">Volume <span class="grip" data-col="2"></span></th>
+              <th data-key="beforeBucket" class="cmp-col" hidden>Compared day <span class="grip" data-col="3"></span></th>
+              <th data-key="before" class="cmp-col" hidden>Before <span class="grip" data-col="4"></span></th>
+              <th data-key="change" class="cmp-col" hidden>Change <span class="grip" data-col="5"></span></th>
             </tr>
           </thead>
           <tbody id="rows"></tbody>
@@ -1342,6 +1361,9 @@ const cachedColumns = {{ config.columns|tojson }};
 let eventNameCacheMeta = {{ (config.event_name_cache or {})|tojson }};
 let chart;
 let tableRows = [];
+// The last run's comparison, as the server described it; null without one.
+let compareRun = null;
+let compareRunName = "";
 // The run's arm labels in card order: card 1 is always line 1 and its colour.
 let seriesOrder = [];
 let lastRun = null;
@@ -3863,6 +3885,13 @@ function setEstimatePending(on) {
   syncCostGate();
 }
 let estimateTimer = 0;
+// The count and unit matter only to an offset: a leftover pair must not
+// make an unchanged chart look stale.
+function compareKeyPart(body) {
+  return body.compare === "offset"
+    ? ["offset", body.compare_n, body.compare_unit].join(":")
+    : (body.compare || "");
+}
 function estimateKey(body) {
   return [
     body.table, JSON.stringify(body.series || []), JSON.stringify(body.event_values || []),
@@ -3876,6 +3905,7 @@ function estimateKey(body) {
     JSON.stringify(body.breakdowns || []),
     body.top_n, body.include_other,
     body.volume_open ? "volume" : "",
+    compareKeyPart(body),
   ].join("\0");
 }
 let lastEstimateKey = "";
@@ -3908,6 +3938,12 @@ function syncCostGate() {
         && !document.getElementById("override_cap").checked);
   document.getElementById("run").disabled =
     !MAPPING_READY || runInFlight || blocked;
+}
+function estimateNote(body, volumeBytes) {
+  return [
+    body.compare ? "Both periods are in this one query." : "",
+    volumeEstimateNote(volumeBytes),
+  ].filter(Boolean).join(" ");
 }
 async function runEstimate() {
   const wrap = document.getElementById("run-estimate-wrap");
@@ -3947,7 +3983,7 @@ async function runEstimate() {
     lastEstimateKey = key;
     const volumeBytes = data.volume_bytes != null ? data.volume_bytes : 0;
     lastEstimate = {key: key, bytes: data.bytes, chartBytes: data.bytes - volumeBytes, volumeBytes: volumeBytes};
-    paintEstimate(data.bytes, data.cap, !!data.over_cap, volumeEstimateNote(data.volume_bytes));
+    paintEstimate(data.bytes, data.cap, !!data.over_cap, estimateNote(body, data.volume_bytes));
     volumeCapBlock = data.volume_over_cap ? key : null;
     // One short line before the run, in the same right-aligned slot the
     // post-run line uses; the labels feed the running copy as well.
@@ -4016,15 +4052,78 @@ async function compileSql() {
     if (gen !== sqlGen) return;
   }
 }
+// --- Compare: the menu's dates and the keys each choice posts are the server's.
+const compareChoiceEl = document.getElementById("compare_choice");
+const COMPARE_NAMES = {{ compare_names|tojson }};
+let compareGen = 0;
+let compareMenuKey = null;
+let compareReady = Promise.resolve();
+function compareMenuKeyOf(body) {
+  return [
+    body.grain, body.range_mode, body.range_n, body.range_unit, body.include_current,
+    body.custom_kind, body.start_date, body.end_date, body.rel_start_n, body.rel_end_n,
+  ].join("\0");
+}
+function applyCompareChoice() {
+  const opt = compareChoiceEl.selectedOptions[0];
+  document.getElementById("compare").value = (opt && opt.dataset.compare) || "";
+  if (opt && opt.dataset.n) {
+    document.getElementById("compare_n").value = opt.dataset.n;
+    document.getElementById("compare_unit").value = opt.dataset.unit;
+  }
+  // A closed select shows no option tooltip, so the chosen one's reason rides the control.
+  compareChoiceEl.title = (opt && opt.title) || "";
+}
+function paintCompareOptions(options, refusal) {
+  for (const opt of compareChoiceEl.options) {
+    if (!opt.value) continue;
+    const told = (options || []).find((o) => o.value === opt.value);
+    opt.textContent = told ? told.label : COMPARE_NAMES[opt.value];
+    opt.disabled = told ? !!told.disabled : true;
+    opt.title = told ? (told.reason || "") : (refusal || "");
+    if (told && told.compare_n != null) {
+      opt.dataset.n = told.compare_n;
+      opt.dataset.unit = told.compare_unit;
+    }
+  }
+  const before = compareKeyPart(payload());
+  applyCompareChoice();
+  if (compareKeyPart(payload()) !== before) {
+    syncStaleNotes();
+    scheduleEstimate();
+  }
+}
+function refreshCompareOptions() {
+  const body = payload();
+  const key = compareMenuKeyOf(body);
+  if (key === compareMenuKey) return compareReady;
+  compareMenuKey = key;
+  const gen = ++compareGen;
+  compareReady = post("/api/compare_options", body).then((data) => {
+    if (gen !== compareGen) return;
+    if (data && data.ok) paintCompareOptions(data.options, "");
+    else paintCompareOptions([], (data && data.error) || "");
+  }).catch(() => {
+    // Not an answer: ask again on the next change.
+    if (gen === compareGen) compareMenuKey = null;
+  });
+  return compareReady;
+}
+compareChoiceEl.addEventListener("change", applyCompareChoice);
 function scheduleEstimate() {
   clearTimeout(estimateTimer);
   estimateTimer = setTimeout(() => {
-    syncCostGate();
-    compileSql();
-    runEstimate();
+    // A year earlier posts the offset the server names for this range, so
+    // the form is priced only once the menu has answered.
+    compareReady.then(() => {
+      syncCostGate();
+      compileSql();
+      runEstimate();
+    });
   }, 400);
 }
 form.addEventListener("change", (e) => {
+  refreshCompareOptions();
   syncStaleNotes();
   if (e.target && e.target.id === "exact") {
     compileSql();
@@ -4035,6 +4134,7 @@ form.addEventListener("change", (e) => {
   scheduleEstimate();
 });
 form.addEventListener("input", (e) => {
+  refreshCompareOptions();
   syncStaleNotes();
   if (e.target && e.target.id === "exact") {
     compileSql();
@@ -4053,7 +4153,7 @@ function reverdictFromLastEstimate() {
   // Each job is judged against the cap on its own.
   const chartBytes = lastEstimate.chartBytes != null ? lastEstimate.chartBytes : lastEstimate.bytes;
   const overCap = cap != null && chartBytes > cap;
-  paintEstimate(lastEstimate.bytes, cap, overCap, volumeEstimateNote(lastEstimate.volumeBytes || null));
+  paintEstimate(lastEstimate.bytes, cap, overCap, estimateNote(payload(), lastEstimate.volumeBytes || null));
   capBlock = overCap ? {key: key, bytes: chartBytes, cap: cap} : null;
   return true;
 }
@@ -4078,6 +4178,7 @@ function resultKey(body) {
     JSON.stringify(body.breakdowns || []),
     body.top_n, body.include_other,
     body.exact ? "1" : "0",
+    compareKeyPart(body),
   ].join("\0");
 }
 function draftGrainHeader() {
@@ -4178,6 +4279,7 @@ function ensureDimHeaders(keys) {
   const valueTh = tr.querySelector('th[data-key="value"]');
   const seriesTh = document.getElementById("th-series");
   if (seriesTh) seriesTh.hidden = !tableUsesSeriesCol();
+  tr.querySelectorAll("th.cmp-col").forEach((th) => { th.hidden = !compareShown(); });
   if (!keys.length) return;
   keys.forEach((key, i) => {
     const th = document.createElement("th");
@@ -4195,6 +4297,9 @@ function headerLabel(key) {
   if (key === "bucket") return grainHeader();
   if (key === "series") return seriesHeader();
   if (key === "value") return valueHeader();
+  if (key === "beforeBucket") return compareHeads()[0];
+  if (key === "before") return compareHeads()[1];
+  if (key === "change") return compareHeads()[2];
   if (key && key.startsWith("dim:")) return key.slice(4);
   return key;
 }
@@ -4265,18 +4370,26 @@ function renderTable() {
     const tdValue = document.createElement("td");
     tdBucket.textContent = displayBucket(row);
     tdValue.textContent = formatValue(row.value);
-    const extra = labelCells(row).map((text) => {
+    const cell = (text) => {
       const td = document.createElement("td");
       td.textContent = text;
       return td;
-    });
-    tr.append(tdBucket, ...extra, tdValue);
+    };
+    const extra = labelCells(row).map(cell);
+    const compared = compareCells(row).map(cell);
+    if (compared.length && typeof changeOf(row) !== "number") compared[2].className = "no-change";
+    tr.append(tdBucket, ...extra, tdValue, ...compared);
     tbody.appendChild(tr);
   }
 }
 function rowSortValue(row, key) {
   if (key && key.startsWith("dim:")) return row.dims ? row.dims[key.slice(4)] : "";
   if (key === "series") return row.seriesCell;
+  if (key === "beforeBucket") return row.beforeBucketRaw;
+  if (key === "change") {
+    const change = changeOf(row);
+    return typeof change === "number" ? change : null;
+  }
   return row[key];
 }
 function labelText(v) {
@@ -4293,8 +4406,36 @@ function labelCells(row, raw = false) {
   tableDimKeys().forEach((k) => cells.push(show(row.dims ? row.dims[k] : null)));
   return cells;
 }
+// A run with a comparison adds three columns after the value, everywhere
+// the table goes: the compared period, its value, and the change.
+function compareShown() {
+  return !!(compareRun && compareRun.shown);
+}
+function compareHeads() {
+  return compareShown() ? ["Compared " + grainHeader().toLowerCase(), "Before", "Change"] : [];
+}
+const PARTIAL_NOUN = { day: "day", week: "week", month: "month", hour: "hour" };
+// A fraction, or the words that stand where a percentage would mislead.
+function changeOf(row) {
+  if (row.incomplete) return ("partial " + (PARTIAL_NOUN[resultGrain()] || "")).trim();
+  const before = Number(row.before);
+  if (row.before == null || row.before === "" || !Number.isFinite(before) || before === 0) return "no base";
+  if (row.value == null || row.value === "") return "";
+  return (Number(row.value) - before) / before;
+}
+function changeText(row) {
+  const change = changeOf(row);
+  if (typeof change !== "number") return change;
+  const pct = Math.round(change * 100);
+  return (pct > 0 ? "+" : pct < 0 ? "−" : "") + applySeps(String(Math.abs(pct))) + " %";
+}
+function compareCells(row, raw = false) {
+  if (!compareShown()) return [];
+  if (raw) return [row.beforeBucketRaw ?? "", row.before ?? "", changeOf(row)];
+  return [row.beforeBucket, row.before == null ? "" : formatValue(row.before), changeText(row)];
+}
 function tableHeaderRow() {
-  return [grainHeader(), ...labelHeads(), valueHeader(), "incomplete"];
+  return [grainHeader(), ...labelHeads(), valueHeader(), ...compareHeads(), "incomplete"];
 }
 function tableErrorText() {
   const el = document.getElementById("table-empty");
@@ -4342,7 +4483,7 @@ function mdCell(value) {
   return String(value ?? "").replace(/\|/g, "\\|").replace(/[\n\r]+/g, " ");
 }
 function rawTableCells(row) {
-  return [row.bucket, ...labelCells(row, true), row.value, row.incomplete ? "true" : "false"];
+  return [row.bucket, ...labelCells(row, true), row.value, ...compareCells(row, true), row.incomplete ? "true" : "false"];
 }
 function exportTable(kind) {
   const err = tableErrorText();
@@ -4368,20 +4509,27 @@ function exportTable(kind) {
       const item = { bucket: row.bucket };
       if (tableUsesSeriesCol()) item.series = row.seriesCell;
       tableDimKeys().forEach((k) => { item[k] = row.dims ? row.dims[k] : null; });
-      Object.assign(item, { value: row.value, incomplete: !!row.incomplete });
+      item.value = row.value;
+      if (compareShown()) {
+        // The server's own keys: a group column cannot carry those names.
+        item[compareKeys[1]] = row.beforeBucketRaw ?? null;
+        item[compareKeys[0]] = row.before ?? null;
+        item[CHANGE_KEY] = changeOf(row) === "" ? null : changeOf(row);
+      }
+      item.incomplete = !!row.incomplete;
       return item;
     });
     downloadBlob(JSON.stringify(rows, null, 2), slug + ".json", "application/json");
     return;
   }
   // Markdown is the human-facing export: display buckets and formatted values.
-  const head = [grainHeader(), ...labelHeads(), valueHeader()];
+  const head = [grainHeader(), ...labelHeads(), valueHeader(), ...compareHeads()];
   const md = [
     "| " + head.map(mdCell).join(" | ") + " |",
     "| " + head.map(() => "---").join(" | ") + " |",
   ];
   for (const row of rankedTableRows()) {
-    const cells = [displayBucket(row), ...labelCells(row), formatValue(row.value)];
+    const cells = [displayBucket(row), ...labelCells(row), formatValue(row.value), ...compareCells(row)];
     md.push("| " + cells.map(mdCell).join(" | ") + " |");
   }
   downloadBlob(md.join("\n"), slug + ".md", "text/markdown");
@@ -4426,9 +4574,9 @@ document.getElementById("copy-table").addEventListener("click", async () => {
     flashCopied(document.getElementById("copy-table"));
     return;
   }
-  const lines = [[grainHeader(), ...labelHeads(), valueHeader()].join("\t")];
+  const lines = [[grainHeader(), ...labelHeads(), valueHeader(), ...compareHeads()].join("\t")];
   for (const row of rankedTableRows()) {
-    lines.push([displayBucket(row), ...labelCells(row), formatValue(row.value)].join("\t"));
+    lines.push([displayBucket(row), ...labelCells(row), formatValue(row.value), ...compareCells(row)].join("\t"));
   }
   await navigator.clipboard.writeText(lines.join("\n") + "\n");
   flashCopied(document.getElementById("copy-table"));
@@ -4511,6 +4659,7 @@ function formatValue(v) {
 // A run that carries a comparison adds these keys to each row; without one
 // a column of the same name is the caller's own group.
 let compareKeys = [];
+const CHANGE_KEY = "fc_change";
 function seriesFromRow(row) {
   const skip = new Set(["bucket", "value", "incomplete", ...compareKeys]);
   const keys = Object.keys(row).filter((k) => !skip.has(k));
@@ -4551,6 +4700,10 @@ const SERIES_COLORS = [
   "#3D6F8A",
 ];
 const MUTED = "#8A8178";
+// A faint mark needs more of its colour to stand off a dark pane.
+function earlierAlpha() {
+  return document.documentElement.dataset.theme === "dark" ? 0.55 : 0.38;
+}
 // A row's card: its series cell is the arm label, or the label then its
 // groups. The longest label wins, as one label can prefix another.
 function seriesRank(cell) {
@@ -4804,8 +4957,47 @@ function drawChart() {
           return row && row.incomplete ? [5, 4] : undefined;
         },
       } : undefined,
+      fcRows: labels.map((b) => byBucket[b] || null),
+      // Bars sit in ascending order, so each earlier bar lands left of its own.
+      order: isBar ? 2 * i + 1 : 0,
     };
   });
+  // The earlier period: the series' own colour, fainter, never dashed
+  // (dashes mean a partial period). Listed after the current lines, which
+  // draws it under them.
+  const current = datasets.length;
+  if (compareShown()) {
+    datasets.slice().forEach((now, i) => {
+      const before = now.fcRows.map((r) => (r && r.before != null ? r.before : null));
+      now.fcNoEarlier = before.every((v) => v == null);
+      if (now.fcNoEarlier) return;
+      const faint = volumeTint(now.borderColor, earlierAlpha());
+      datasets.push({
+        label: now.label,
+        fcEarlierOf: i,
+        fcRows: now.fcRows,
+        data: before,
+        tension: now.tension,
+        cubicInterpolationMode: now.cubicInterpolationMode,
+        fill: false,
+        backgroundColor: isBar ? faint : "transparent",
+        borderColor: faint,
+        pointBackgroundColor: faint,
+        pointBorderColor: faint,
+        order: isBar ? 2 * i : 0,
+      });
+    });
+  }
+  const compared = datasets.length > current;
+  const twinOf = (ds) => (ds.fcEarlierOf != null ? datasets[ds.fcEarlierOf] : ds);
+  const comparedLine = (ctx) => {
+    const ds = twinOf(ctx.dataset);
+    const row = ds.fcRows[ctx.dataIndex];
+    const parts = [(multi ? ds.label + ": " : "") + formatValue(row ? row.value : null)];
+    if (row && row.before != null) parts.push("before " + formatValue(row.before));
+    if (row && changeText(row)) parts.push(changeText(row) + (row.incomplete ? ", " + through : ""));
+    return parts.join(" · ");
+  };
   chart = new Chart(ctx, {
     type,
     data: { labels, datasets },
@@ -4837,7 +5029,42 @@ function drawChart() {
         },
       },
       plugins: {
-        legend: { display: multi, labels: { color: furn.ink } },
+        legend: {
+          display: multi || compared,
+          // A series and its earlier mark hide together; the key that names the mark is not a switch.
+          onClick: (e, item, legend) => {
+            if (item.datasetIndex == null || item.datasetIndex < 0) return;
+            const show = !legend.chart.isDatasetVisible(item.datasetIndex);
+            datasets.forEach((ds, k) => {
+              if (k === item.datasetIndex || ds.fcEarlierOf === item.datasetIndex) legend.chart.setDatasetVisibility(k, show);
+            });
+            legend.chart.update();
+          },
+          labels: {
+            color: furn.ink,
+            generateLabels: (c) => {
+              const items = Chart.defaults.plugins.legend.labels.generateLabels(c)
+                .filter((item) => datasets[item.datasetIndex].fcEarlierOf == null);
+              if (!compareShown()) return items;
+              items.forEach((item) => {
+                if (datasets[item.datasetIndex].fcNoEarlier) item.text += " (no rows before)";
+              });
+              if (compared) {
+                const faint = volumeTint(MUTED, earlierAlpha() + 0.25);
+                items.push({
+                  text: "fainter " + (isBar ? "bar" : "line") + ": " + compareRunName,
+                  fontColor: furn.ink,
+                  fillStyle: isBar ? faint : "transparent",
+                  strokeStyle: faint,
+                  lineWidth: 3,
+                  hidden: false,
+                  datasetIndex: -1,
+                });
+              }
+              return items;
+            },
+          },
+        },
         filler: { propagate: false },
         tooltip: {
           enabled: true,
@@ -4848,12 +5075,25 @@ function drawChart() {
           borderWidth: 1,
           footerColor: cssToken("--fc-ochre-deep", "#9A6814"),
           footerFont: { weight: "normal" },
+          // A point and its earlier twin describe one pair: say it once.
+          filter: (item, k, items) => item.dataset.fcEarlierOf == null
+            || !items.some((other) => other.datasetIndex === item.dataset.fcEarlierOf && other.dataIndex === item.dataIndex),
           callbacks: {
+            title: (items) => {
+              if (!items.length) return "";
+              const row = compareShown() ? twinOf(items[0].dataset).fcRows[items[0].dataIndex] : null;
+              // A cycle pairs a slot with itself: the sentence under the chart names the periods.
+              return row && row.beforeBucket && row.beforeBucket !== items[0].label
+                ? items[0].label + " · compared with " + row.beforeBucket
+                : items[0].label;
+            },
             footer: (items) => (items.length ? volumeChartLines(items[0].label) : []),
-            label: (ctx) => (multi ? ctx.dataset.label + ": " : "") + formatValue(ctx.parsed.y)
-              + (ctx.dataset.fcIncomplete && ctx.dataset.fcIncomplete[ctx.dataIndex]
-                ? " — partial, " + through
-                : ""),
+            label: (ctx) => (compareShown()
+              ? comparedLine(ctx)
+              : (multi ? ctx.dataset.label + ": " : "") + formatValue(ctx.parsed.y)
+                + (ctx.dataset.fcIncomplete && ctx.dataset.fcIncomplete[ctx.dataIndex]
+                  ? " — partial, " + through
+                  : "")),
           },
         },
       },
@@ -4952,25 +5192,53 @@ function showLimitNote(truncated, limit) {
     "Results truncated at " + Number(limit).toLocaleString() +
     " rows" + limitNoteScope() + ". The grain may be too fine, the range too long, or a group has too many values. "
   ));
+  const btn = loadMoreButton(limit);
+  if (btn) el.appendChild(btn);
+}
+function loadMoreButton(limit) {
   const next = limit * 2;
-  if (Number.isFinite(next) && next > limit) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "linkish";
-    btn.textContent = "Load more (" + next.toLocaleString() + ")";
-    btn.addEventListener("click", () => {
-      raiseLimitOnce = true;
-      runRowLimit = next;
-      document.getElementById("run").click();
-    });
-    el.appendChild(btn);
+  if (!Number.isFinite(next) || next <= limit) return null;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "linkish";
+  btn.textContent = "Load more (" + next.toLocaleString() + ")";
+  btn.addEventListener("click", () => {
+    raiseLimitOnce = true;
+    runRowLimit = next;
+    document.getElementById("run").click();
+  });
+  return btn;
+}
+// Both sentences are the server's. A comparison the row limit cut is not
+// drawn, so its own sentence would be untrue there.
+function showCompareNote(compare, limit) {
+  const el = document.getElementById("compare-note");
+  el.innerHTML = "";
+  el.hidden = !compare;
+  if (!compare) return;
+  if (compare.shown) {
+    el.textContent = compare.sentence || "";
+    return;
   }
+  el.appendChild(document.createTextNode((compare.note || "") + " "));
+  const btn = compare.truncated ? loadMoreButton(limit) : null;
+  if (btn) el.appendChild(btn);
+}
+// The legend names the fainter mark with the menu's own name for the choice.
+function compareNameOf(body, compare) {
+  if (!compare) return "";
+  const told = (compare.options || []).find((o) => o.compare === compare.mode
+    && (compare.mode !== "offset"
+      || (String(o.compare_n) === String(body.compare_n) && o.compare_unit === body.compare_unit)));
+  return (told ? told.name : "earlier period").toLowerCase();
 }
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   setError("");
   if (!raiseLimitOnce) runRowLimit = 0;
   raiseLimitOnce = false;
+  // A run posts the offset the menu named for this range, never a leftover.
+  await refreshCompareOptions();
   const body = payload();
   if (!body.table || !body.entity || !body.event_time) {
     setError("Mapping is incomplete. Open Setup.");
@@ -5031,6 +5299,8 @@ form.addEventListener("submit", async (e) => {
       document.getElementById("result-table").hidden = true;
       setTableActions("error");
       tableRows = [];
+      compareRun = null;
+      showCompareNote(null, 0);
       clearLastRun();
       if (chart) {
         chart.destroy();
@@ -5068,6 +5338,9 @@ form.addEventListener("submit", async (e) => {
     snapshotLastRun(body);
     seriesOrder = Array.isArray(data.series_order) ? data.series_order : [];
     compareKeys = data.compare ? ["fc_prev", "fc_prev_bucket"] : [];
+    compareRun = data.compare || null;
+    compareRunName = compareNameOf(body, compareRun);
+    showCompareNote(compareRun, data.limit || effectiveRowLimit());
     tableRows = orderRowsByCard((data.rows || []).map((row) => {
       const dims = {};
       Object.keys(row).forEach((k) => {
@@ -5083,6 +5356,9 @@ form.addEventListener("submit", async (e) => {
         dims,
         dimKeys: Object.keys(dims),
         incomplete: !!row.incomplete,
+        before: compareShown() ? row[compareKeys[0]] : null,
+        beforeBucketRaw: compareShown() ? row[compareKeys[1]] : null,
+        beforeBucket: compareShown() && row[compareKeys[1]] != null ? bucketLabel(row[compareKeys[1]]) : "",
       };
     }));
     sortKey = "";
@@ -5248,6 +5524,7 @@ document.querySelectorAll(".pane-head").forEach((head) => {
     if (btn) btn.click();
   });
 });
+refreshCompareOptions();
 scheduleEstimate();
 prefetchCat();
 if (!tableRows.length) {

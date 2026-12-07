@@ -68,6 +68,7 @@ from . import prefs as prefs_mod
 from .query import (
     ACTIVE_GRAIN_REASON,
     ACTIVE_GRAIN_SNAP_NOTE,
+    COMPARE_NAMES,
     REPORTING_TIMEZONES,
     active_caption,
     annotate_incomplete,
@@ -207,6 +208,7 @@ def _page(request: Request, template: str, screen: str, cfg: dict) -> HTMLRespon
                 "grain_reason": ACTIVE_GRAIN_REASON,
                 "grain_snap": ACTIVE_GRAIN_SNAP_NOTE,
             },
+            "compare_names": COMPARE_NAMES,
             "mapping_ready": mapping_ready(cfg),
             "reporting_timezones": REPORTING_TIMEZONES,
             "table_steps": table_steps(kind),

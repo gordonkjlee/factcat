@@ -504,7 +504,7 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert '"#8A8178"' in res.text
     assert '"#7c3aed"' not in res.text
     assert 'name === "(other)" ? MUTED' in res.text
-    assert "labels: { color: furn.ink }" in res.text
+    assert " ".join(res.text.split()).count("labels: { color: furn.ink,") == 1
     assert "border: { color: furn.line }" in res.text
     assert "Show last" not in res.text
     assert "limit-note" in res.text
