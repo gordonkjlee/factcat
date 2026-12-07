@@ -28,6 +28,8 @@ Mutations that must fail:
   ``test_the_events_autosave_keeps_the_working_copy_and_nothing_else``;
 - an automatic chart title counts as a difference (``_events_essence``):
   ``test_a_stored_form_and_the_pages_spelling_of_it_are_one_form``;
+- a title cleared on purpose reads as an automatic one (``_events_essence``):
+  ``test_a_cleared_title_is_a_change_and_so_is_unlocking_it``;
 - Undo relinks without checking the screen still shows the form it showed at
   the delete, or only when that form equals the saved one (``undo_delete``):
   ``test_undo_relinks_only_onto_the_form_it_was_deleted_from`` and
@@ -291,8 +293,9 @@ def test_an_unreadable_file_is_reported_and_never_written_over(client, case):
         assert path.name in res.json()["error"]
     assert path.read_bytes() == before
     state = _post(client, "state", kind="events")["report"]
-    # The person's own local file, named in full so it can be found.
-    assert state["label"] == "Not saved" and str(path) in state["error"]
+    # The cause first, where there is least room; then the person's own file, in full.
+    assert state["label"] == "Not saved" and state["error"] == state["reason"] + " File: " + str(path)
+    assert state["reason"] and "reports" in state["reason"] and str(path) not in state["reason"]
     page = client.get("/events").text
     assert re.search(r'id="report-save"[^>]*\bdisabled', page)
     listed = client.get("/reports").text
@@ -313,7 +316,7 @@ def test_a_newer_file_says_so(client):
 
 def test_a_missing_file_is_an_empty_list(client):
     assert not reports.reports_path().exists()
-    assert reports.listing() == {"error": "", "advice": "", "rows": []}
+    assert reports.listing() == {"error": "", "advice": "", "path": "", "rows": []}
     assert _post(client, "state", kind="events")["report"]["state"] == "unsaved"
     assert not reports.reports_path().exists()
 
@@ -470,6 +473,33 @@ def test_what_the_page_derives_is_not_a_change(client):
         form = {**AS_THE_PAGE_POSTS_IT, **same}
         assert _post(client, "state", kind="events", form=form)["report"]["state"] == "saved", same
     assert _stored(saved["id"])["form"]["chart_title"] == AS_THE_PAGE_POSTS_IT["chart_title"]
+
+
+def test_a_cleared_title_is_a_change_and_so_is_unlocking_it(client):
+    titled = {**AS_THE_PAGE_POSTS_IT, "chart_title": "Mine", "chart_title_locked": True}
+    _save(client, "events", titled, name="One")
+
+    def state(**change):
+        return _post(client, "state", kind="events", form={**titled, **change})["report"]["state"]
+
+    assert state() == "saved"
+    assert state(chart_title="") == "changed"
+    assert state(chart_title_locked=False) == "changed"
+    assert state(chart_title="Mine ") == "changed"
+
+
+def test_whitespace_the_query_trims_is_not_a_change(client):
+    """Every value the query reads it trims first; the chart title it does not read."""
+    card = AS_THE_PAGE_POSTS_IT["series"][0]
+    _save(client, "events", AS_THE_PAGE_POSTS_IT, name="One")
+    padded = {
+        **AS_THE_PAGE_POSTS_IT,
+        "series": [{**card, "event": " signup_completed ", "filters": [{**card["filters"][0], "value": "pro  "}]}],
+        "breakdowns": [{**AS_THE_PAGE_POSTS_IT["breakdowns"][0], "breakdown_column": "plan "}],
+    }
+    assert _post(client, "state", kind="events", form=padded)["report"]["state"] == "saved"
+    from factcat_app.query import _require_one, _single_expr
+    assert _require_one({"value": "pro  "}) == "pro" and _single_expr(" a + 1 ", "of") == "a + 1"
 
 
 def test_a_blank_events_page_is_not_work(client):

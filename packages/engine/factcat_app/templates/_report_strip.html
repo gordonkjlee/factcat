@@ -5,7 +5,7 @@
       <input id="report-name" class="report-name" type="text" aria-label="Report name" maxlength="120" autocomplete="off" spellcheck="false" value="{{ report.name }}" placeholder="{{ report_title }}" title="{{ report.name or report_title }}">
       <span class="report-status">
         <span id="report-state" class="report-state{% if report.state == 'changed' %} changed{% endif %}" role="status">{{ report.label }}</span>
-        <span id="report-reason" class="report-reason" title="{{ report.error }}"{% if not report.error %} hidden{% endif %}>{{ report.error }}</span>
+        <span id="report-reason" class="report-reason" title="{{ report.error }}"{% if not report.error %} hidden{% endif %}>{{ report.reason }}</span>
       </span>
       <span class="report-actions">
         <button type="button" id="report-save"{% if report.error %} title="{{ report.error }}"{% endif %}{% if report.state == 'saved' or report.error %} disabled{% endif %}>Save</button>

@@ -150,6 +150,10 @@ function fcOfferUndo(entry, body, restored) {
   fcDeleted.offer = toast.querySelector("button");
 }
 
+function fcDuplicatedText(name) {
+  return 'Duplicated as "' + name + '"';
+}
+
 function fcReportFail(data) {
   showToast((data && data.error) || "That did not work.", "fail");
 }
@@ -169,11 +173,13 @@ function fcReportStrip(opts) {
   const kind = strip.dataset.kind;
   let report = {
     id: strip.dataset.id, name: strip.dataset.name, state: strip.dataset.state,
-    error: reasonEl.textContent,
+    error: reasonEl.title,
   };
   let gen = 0;
   // The form the server's working copy holds, as text; null until the page has loaded.
   let kept = null;
+  // The form the state on show was judged from, as text.
+  let judged = null;
   function loaded() {
     if (kept === null) kept = JSON.stringify(opts.form());
   }
@@ -192,7 +198,7 @@ function fcReportStrip(opts) {
     strip.dataset.state = next.state;
     stateEl.textContent = next.label;
     stateEl.classList.toggle("changed", next.state === "changed");
-    reasonEl.textContent = next.error || "";
+    reasonEl.textContent = next.reason || "";
     reasonEl.title = next.error || "";
     reasonEl.hidden = !next.error;
     saveBtn.disabled = next.state === "saved" || !!next.error;
@@ -218,6 +224,7 @@ function fcReportStrip(opts) {
     loaded();
     const form = opts.form();
     const text = JSON.stringify(form);
+    judged = text;
     let data;
     if (opts.saveUrl && text !== kept) {
       // keepalive: a reload or a link straight after the edit must not abort it.
@@ -233,6 +240,15 @@ function fcReportStrip(opts) {
     if (!opts.saveUrl || kept === null) return null;
     const form = opts.form();
     return JSON.stringify(form) === kept ? null : form;
+  }
+  // Under every control on the page, whatever its own handler does or skips:
+  // anything that leaves the form other than it was judged is judged again.
+  let nudgeTimer = 0;
+  function nudge() {
+    clearTimeout(nudgeTimer);
+    nudgeTimer = setTimeout(() => {
+      if (judged !== null && JSON.stringify(opts.form()) !== judged) check();
+    }, 450);
   }
   // Closing or reloading before the next check: only a keepalive post outlives the page.
   function flush() {
@@ -290,7 +306,7 @@ function fcReportStrip(opts) {
     if (action === "duplicate") {
       const data = await post("/api/reports/duplicate", { id: report.id });
       if (!data.ok) return fcReportFail(data);
-      return showToast('Duplicated as "' + data.name + '"', "saved");
+      return showToast(fcDuplicatedText(data.name), "saved");
     }
     if (action === "delete") {
       ++gen;
@@ -328,6 +344,7 @@ function fcReportStrip(opts) {
   });
   // The name is not part of the form: typing it must not price or mark the query.
   for (const type of ["input", "change"]) strip.addEventListener(type, (e) => e.stopPropagation());
+  for (const type of ["input", "change", "click"]) document.addEventListener(type, nudge);
   window.addEventListener("pagehide", flush);
   document.addEventListener("click", leaveBy);
   sizeName();

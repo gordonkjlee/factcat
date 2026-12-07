@@ -4261,6 +4261,7 @@ form.addEventListener("change", (e) => {
   syncStaleNotes();
   if (e.target && e.target.id === "exact") {
     compileSql();
+    reportStrip.check();
     return;
   }
   // Has its own listener, and toggling it cannot change the bytes scanned.

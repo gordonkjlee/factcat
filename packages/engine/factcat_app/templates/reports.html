@@ -38,6 +38,7 @@
     }
     .report-chip.changed { border-color: var(--fc-ochre); background: var(--fc-ochre-wash); color: var(--fc-report-warn); }
     .reports-fixed { color: var(--fc-slate); }
+    .callout .reports-path { margin-top: 0.35rem; overflow-wrap: anywhere; }
     .reports-empty p { margin: 0 0 0.6rem; font-size: 0.84rem; }
     .reports-empty p + p, #reports-none { font-size: 0.78rem; color: var(--fc-slate); }
     .reports-empty .linkish { margin: 0; font-size: inherit; }
@@ -78,6 +79,7 @@
   {% if listing.error %}
   <div id="reports-unreadable" class="callout">
     <p>{{ listing.error }} {{ listing.advice }}</p>
+    <p class="reports-path">{{ listing.path }}</p>
   </div>
   {% else %}
   <div id="reports-empty" class="reports-empty"{% if rows %} hidden{% endif %}>
@@ -175,6 +177,7 @@ function renameReport(tr) {
 async function duplicateReport(tr) {
   const data = await post("/api/reports/duplicate", { id: tr.dataset.id });
   if (!data.ok) return fcReportFail(data);
+  sessionStorage.setItem("fcToast", fcDuplicatedText(data.name));
   location.reload();
 }
 async function deleteReport(tr) {

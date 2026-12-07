@@ -5,9 +5,10 @@
     html[data-theme="dark"] { --fc-report-warn: #E0B35C; --fc-report-off: #70797E; }
     /* The strip, the question and the toolbar pin together: Save and the
        state stay in sight while the results scroll under them. */
+    .results { container-type: inline-size; }
     .results-head {
       position: sticky; top: 0; z-index: 20; margin: 0 -0.5rem 0.5rem;
-      background: var(--fc-paper); container-type: inline-size;
+      background: var(--fc-paper);
     }
     .results-head .results-toolbar { position: static; margin: 0; }
     /* One row of a fixed height: no text in it can move what is below. */
@@ -33,12 +34,13 @@
     .reports-page button:focus-visible { outline: 2px solid var(--fc-ochre); outline-offset: 2px; }
     /* With the query panel folded away its divider lies over this corner. */
     form.config-collapsed .report-name { margin-left: 1rem; }
-    .report-status { display: flex; align-items: baseline; gap: 0.5rem; flex: 0 1 auto; min-width: 0; }
+    .report-status { display: flex; align-items: center; gap: 0.5rem; flex: 0 1 auto; min-width: 0; }
     .report-state { flex: none; font-size: 0.74rem; color: var(--fc-slate); white-space: nowrap; }
     .report-state.changed { color: var(--fc-report-warn); font-weight: 600; }
+    /* Two short lines inside the row's fixed height: the cause, in full. */
     .report-reason {
-      flex: 0 1 auto; min-width: 0; font-size: 0.74rem; color: var(--fc-report-warn);
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      flex: 0 1 auto; min-width: 0; align-self: center; max-height: 2.3em; overflow: hidden;
+      font-size: 0.74rem; line-height: 1.15; color: var(--fc-report-warn);
     }
     .report-reason[hidden] { display: none; }
     .report-actions { flex: none; margin-left: auto; display: flex; align-items: center; gap: 0.4rem; }
@@ -87,13 +89,21 @@
     .report-ask-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; margin-top: 0.5rem; }
     .report-ask-actions button.secondary { border-color: var(--fc-line); }
     .report-ask-actions button.linkish { padding: 0; border: 0; font-weight: 400; color: var(--fc-ink); }
-    /* Too narrow for one row: two, of the same fixed height in every state. */
+    /* Too narrow for one row: two, of the same fixed height in every state.
+       Only the toolbar pins there; the strip and the question scroll away
+       rather than take a third of a small screen. */
     @container (max-width: 26rem) {
+      .results-head { display: contents; }
+      .results-head .results-toolbar { position: sticky; margin: 0 -0.5rem 0.5rem; }
+      .report-ask-region { margin: 0 -0.5rem; }
       .report-strip {
         display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 2rem 2rem;
-        height: 4.5rem; padding: 0.25rem 0.5rem;
+        height: 4.5rem; margin: 0 -0.5rem; padding: 0.25rem 0.5rem;
       }
-      .report-name { grid-column: 1 / -1; width: 100%; }
+      .report-name { grid-column: 1 / -1; width: 100%; min-width: 0; }
+      form.config-collapsed .report-name { width: calc(100% - 1rem); }
+      /* The reason says it is not saved; it needs the room the state would take. */
+      .report-status:has(.report-reason:not([hidden])) .report-state { display: none; }
       .report-status { grid-column: 1; grid-row: 2; }
       .report-actions { grid-column: 2; grid-row: 2; }
     }

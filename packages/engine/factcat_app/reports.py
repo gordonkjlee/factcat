@@ -47,11 +47,14 @@ class ReportsError(ValueError):
 
 
 class ReportsUnreadable(ReportsError):
-    """The file is there and is not ours to rewrite. ``advice`` says what
-    the person can do about it."""
+    """The file is there and is not ours to rewrite. The cause comes first
+    and the file's path last, so the cause shows where there is little room;
+    ``advice`` says what the person can do about it."""
 
-    def __init__(self, message: str, advice: str = "") -> None:
-        super().__init__(message)
+    def __init__(self, cause: str, path: Path, advice: str = "") -> None:
+        super().__init__(f"{cause} File: {path}")
+        self.cause = cause
+        self.path = str(path)
         self.advice = advice or (
             "Saved reports cannot be listed or saved until it is repaired or moved away. "
             "Factcat will not write over it."
@@ -96,21 +99,22 @@ def _read() -> list[dict[str, Any]]:
             text = path.read_text(encoding="utf-8")
         data = json.loads(text)
     except (OSError, ValueError) as exc:
-        raise ReportsUnreadable(f"{path} could not be read as JSON.") from exc
+        raise ReportsUnreadable("The reports file is not valid JSON.", path) from exc
     version = data.get("version") if isinstance(data, dict) else None
     if isinstance(version, bool) or not isinstance(version, int):
-        raise ReportsUnreadable(f"{path} is not a Factcat reports file.")
+        raise ReportsUnreadable("Not a Factcat reports file.", path)
     if version > VERSION:
         raise ReportsUnreadable(
-            f"{path} was written by a newer Factcat.",
+            "The reports file was written by a newer Factcat.",
+            path,
             "Update Factcat to list and save reports. This version will not write over the file.",
         )
     if version != VERSION:
-        raise ReportsUnreadable(f"{path} is not a reports file this Factcat reads.")
+        raise ReportsUnreadable("Not a reports file this Factcat reads.", path)
     reports = data.get("reports")
     # A row we cannot place is refused whole: writing without it would lose it.
     if not isinstance(reports, list) or not all(_valid(r) for r in reports):
-        raise ReportsUnreadable(f"{path} is not a Factcat reports file.")
+        raise ReportsUnreadable("Not a Factcat reports file.", path)
     return reports
 
 
@@ -333,7 +337,7 @@ def _events_essence(form: dict[str, Any]) -> dict[str, Any]:
         "exact": _on(form.get("exact")),
         "when": when,
         "compare": _offset(form) if compare == "offset" else [compare],
-        "title": form.get("chart_title") if _on(form.get("chart_title_locked")) else "",
+        "title": [True, form.get("chart_title")] if _on(form.get("chart_title_locked")) else [False],
         "chart": [form.get(key) for key in ("chart_type", "chart_value_format", "chart_grid")],
         "labels": _on(form.get("chart_labels")),
         "top_n": form.get("top_n"),
@@ -386,6 +390,7 @@ def _describe(kind: str, report: dict[str, Any] | None, changed: bool, user: dic
         "label": NOT_SAVED,
         "saved_label": "",
         "error": "",
+        "reason": "",
     }
     if report is not None:
         when = saved_label(report.get("saved_at"), user)
@@ -414,7 +419,7 @@ def state(
         report = _open_report(_read(), kind, cfg)
     except ReportsUnreadable as exc:
         out = _describe(kind, None, False, user)
-        out["error"] = str(exc)
+        out.update(error=str(exc), reason=exc.cause)
         return out
     working = cfg if form is None else form
     changed = report is not None and not same_form(kind, working, report["form"])
@@ -437,7 +442,7 @@ def listing(cfg: dict[str, Any] | None = None, user: dict[str, Any] | None = Non
     try:
         reports = _read()
     except ReportsUnreadable as exc:
-        return {"error": str(exc), "advice": exc.advice, "rows": []}
+        return {"error": exc.cause, "advice": exc.advice, "path": exc.path, "rows": []}
     now = _now_in_zone(user)
     today = now.date()
     rows = []
@@ -465,7 +470,7 @@ def listing(cfg: dict[str, Any] | None = None, user: dict[str, Any] | None = Non
         )
     # Saves in the same second list the later one first.
     rows.sort(key=lambda row: (row["saved_at"], row.pop("at")), reverse=True)
-    return {"error": "", "advice": "", "rows": rows}
+    return {"error": "", "advice": "", "path": "", "rows": rows}
 
 
 def _dates_key(form: dict[str, Any], key: str | None, fixed: bool, now: datetime) -> str:

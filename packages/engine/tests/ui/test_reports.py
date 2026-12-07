@@ -18,6 +18,11 @@ Mutations that must fail:
   straight away): ``test_opening_over_unsaved_changes_asks_in_the_page``;
 - the toast's Undo is not a control (``has-action`` dropped):
   ``test_delete_from_the_list_acts_at_once_and_undo_brings_it_back``;
+- a control changes the form without the strip hearing of it (the listeners
+  under every control dropped from ``fcReportStrip``, with the ``exact`` call):
+  ``test_every_kind_of_control_on_events_marks_the_report_changed``;
+- the strip or the question stays pinned in a narrow window, or the name runs
+  off its side: ``test_the_strip_is_two_fixed_rows_when_narrow``;
 - the strip stops keeping the page's working copy (``saveUrl`` dropped):
   ``test_an_edit_is_kept_through_a_reload``;
 - a link away does not wait for the form to be kept (``leaveBy``):
@@ -628,6 +633,10 @@ def test_rename_and_duplicate_from_the_row_menu(new_page, base_url):
         page.click(_row(page, "Weekly signups by plan") + ' [data-action="duplicate"]')
     page.wait_for_load_state("load")
     assert "Weekly signups by plan (copy)" in _names(page)
+    # The same word for it as on Events.
+    page.wait_for_selector("#status.show")
+    assert page.inner_text("#status") == 'Duplicated as "Weekly signups by plan (copy)"'
+
     # The copy is its own report, and the screen still shows the original.
     chips = page.evaluate("""() => [...document.querySelectorAll(".report-chip")].map(
       (c) => c.closest("tr").dataset.name)""")
@@ -664,7 +673,9 @@ BOXES = """() => { const r = (s) => { const b = document.querySelector(s).getBou
     return {top: b.top, bottom: b.bottom, left: b.left, right: b.right, height: b.height}; };
   return {strip: r("#report-strip"), toolbar: r(".results-toolbar"), name: r("#report-name"),
     state: r("#report-state"), save: r("#report-save"), menu: r("#report-menu-btn"),
-    chart: r(".pane-chart"), overflow: document.documentElement.scrollWidth > window.innerWidth}; }"""
+    chart: r(".pane-chart"), results: r(".results"),
+    overflow: document.documentElement.scrollWidth > window.innerWidth,
+    sideways: document.querySelector(".results").scrollWidth > document.querySelector(".results").clientWidth}; }"""
 
 
 def _states(page):
@@ -710,8 +721,47 @@ def test_the_strip_is_two_fixed_rows_when_narrow(new_page, base_url):
     for name, box in seen.items():
         assert box["toolbar"]["top"] == first["toolbar"]["top"] and box["strip"]["height"] == first["strip"]["height"], name
         assert box["state"]["top"] >= box["name"]["bottom"] - 1 and not box["overflow"], name
+        assert not box["sideways"], name
         assert box["save"]["right"] <= 390 and box["menu"]["right"] <= 390, name
+    # Scrolled, only the toolbar stays pinned, as it did before there was a strip.
+    page.evaluate("""() => { const tall = document.createElement("div"); tall.style.height = "3000px";
+      document.querySelector(".results").appendChild(tall); document.querySelector(".results").scrollTop = 1200; }""")
+    pinned = page.evaluate(BOXES)
+    assert pinned["strip"]["bottom"] <= pinned["results"]["top"]
+    assert pinned["toolbar"]["top"] == pinned["results"]["top"]
+    assert pinned["toolbar"]["height"] == first["toolbar"]["height"] <= 216
     assert ev.errors == []
+
+
+def test_nothing_runs_off_the_side_at_390_with_the_query_panel_open(new_page, base_url):
+    ev = _open(new_page, base_url)
+    page = ev.page
+    page.set_viewport_size({"width": 390, "height": 800})
+    _settle(page)
+    assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+    page.evaluate("""(name) => { const n = document.getElementById("report-name"); n.value = name;
+      n.dispatchEvent(new Event("input", {bubbles: true})); document.getElementById("report-save").click(); }""", LONG)
+    _wait_state(page, "Saved ")
+    assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth") and ev.errors == []
+
+
+@pytest.mark.parametrize(("width", "collapsed"), [(900, False), (390, True)])
+def test_the_reason_a_report_cannot_be_saved_is_readable_without_hovering(new_page, base_url, width, collapsed):
+    reports.reports_path().write_text(json.dumps({"version": 2, "reports": []}), encoding="utf-8")
+    ev = _open(new_page, base_url, {**MAPPING, "layout_config_collapsed": collapsed})
+    page = ev.page
+    page.set_viewport_size({"width": width, "height": 800})
+    _settle(page)
+    seen = page.evaluate("""() => { const r = document.getElementById("report-reason"), b = r.getBoundingClientRect(),
+        s = document.getElementById("report-strip").getBoundingClientRect();
+      return {text: r.textContent, title: r.title, cut: r.scrollHeight > r.clientHeight + 1 || r.scrollWidth > r.clientWidth + 1,
+        inside: b.top >= s.top && b.bottom <= s.bottom && b.right <= document.getElementById("report-save").getBoundingClientRect().left,
+        name: document.getElementById("report-name").getBoundingClientRect().width,
+        save: document.getElementById("report-save").disabled}; }""")
+    assert seen["text"] == "The reports file was written by a newer Factcat."
+    assert seen["title"].endswith(str(reports.reports_path())) and seen["save"] is True
+    assert seen["cut"] is False and seen["inside"] is True and seen["name"] >= 90, seen
+    assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
 
 
 def test_the_strip_lines_up_with_the_toolbar_and_stays_in_sight(new_page, base_url):
@@ -790,6 +840,94 @@ def test_focus_is_shown_and_comes_back_to_what_asked(new_page, base_url):
         assert page.is_hidden("#report-ask .callout"), leave
         assert page.evaluate("document.activeElement.id") == "report-menu-btn", leave
     assert load()["chart_type"] == "bar" and ev.errors == [] and ev.dialogs == []
+
+
+def test_the_question_is_ringed_for_a_keyboard_and_not_for_a_pointer(new_page, base_url):
+    """As the menu: a pointer has its own mark, a keyboard needs one."""
+    ev = _events(new_page, base_url)
+    page = ev.page
+    page.select_option("#chart_type", "bar")
+    _settle(page)
+    ring = "(() => { const e = document.activeElement; return [e.textContent, getComputedStyle(e).outlineStyle]; })()"
+    page.click("#report-menu-btn")
+    page.click('#report-menu [data-action="new"]')
+    page.wait_for_selector("#report-ask .callout:not([hidden])")
+    assert page.evaluate(ring) == ["Save, then start new", "none"]
+    page.keyboard.press("Escape")
+    page.focus("#report-menu-btn")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#report-ask .callout:not([hidden])")
+    assert page.evaluate(ring) == ["Save, then start new", "solid"]
+    page.keyboard.press("Tab")
+    assert page.evaluate(ring) == ["Start new without saving", "solid"]
+
+
+CONTROLS = [
+    ("date range", lambda p: p.select_option("#range_choice", "last:14:day")),
+    ("last N", lambda p: (p.select_option("#range_choice", "last:n"), p.fill("#range_n", "45"))),
+    ("custom dates", lambda p: (p.select_option("#range_choice", "custom"), p.fill("#start_date", START), p.fill("#end_date", END))),
+    ("custom, relative", lambda p: (p.select_option("#custom_kind", "relative"), p.fill("#rel_start_n", "9"))),
+    ("compare", lambda p: (p.click("#compare_choice"), p.click('#compare-list [data-value="previous"]'))),
+    ("exact", lambda p: p.check("#exact")),
+    ("chart type", lambda p: p.select_option("#chart_type", "area")),
+    ("value format", lambda p: (p.click("#format-pop > summary"), p.select_option("#chart_value_format", "compact"))),
+    ("data labels", lambda p: (p.click("#format-pop > summary"), p.check("#chart_labels"))),
+    ("grid", lambda p: (p.click("#format-pop > summary"), p.select_option("#chart_grid", "minor"))),
+    ("chart title", lambda p: (p.fill("#chart-title", "Typed"), p.press("#chart-title", "Tab"))),
+    ("reset title", lambda p: p.click("#reset-title")),
+    ("measure", lambda p: p.select_option(".event-card .series-measure", "total")),
+    ("event", lambda p: p.select_option(".event-card .event-card-name", "invoice_paid")),
+    ("add filter", lambda p: (p.click(".event-card .add-card-filter"), p.select_option(".filter-line .filter-column", "plan"), p.fill(".filter-line .filter-value", "pro"), p.press(".filter-line .filter-value", "Tab"))),
+    ("filter value", lambda p: (p.fill(".filter-line .filter-value", "team"), p.press(".filter-line .filter-value", "Tab"))),
+    ("filter operator", lambda p: p.select_option(".filter-line .filter-op", index=1)),
+    ("add series", lambda p: p.click("#add-event")),
+    ("remove series", lambda p: p.click(".event-card:last-child .event-card-remove")),
+    ("break down by", lambda p: p.select_option("#breakdown_column", "plan")),
+    ("value at", lambda p: p.select_option('.breakdown-slot[data-slot="0"] .bd-value-at', "range_end")),
+    ("top N", lambda p: (p.fill("#top_n", "5"), p.press("#top_n", "Tab"))),
+    ("show other", lambda p: p.uncheck("#include_other")),
+    ("break down each series", lambda p: p.check("#breakdown_by_series")),
+    ("time grain", lambda p: p.select_option("#grain", "week")),
+]
+
+
+def test_every_kind_of_control_on_events_marks_the_report_changed(new_page, base_url):
+    """Walk each control once from "Saved": each must read "Unsaved changes"."""
+    mapping = {**MAPPING, "event_names": ["signup_completed", "invoice_paid"],
+               "columns": [{"name": "plan", "type": "STRING"}, {"name": "amount", "type": "FLOAT64"}]}
+    ev = _open(new_page, base_url, mapping)
+    page = ev.page
+    page.route("**/api/event_values", lambda r: r.fulfill(
+        status=200, content_type="application/json",
+        body=json.dumps({"ok": True, "values": mapping["event_names"]})))
+    page.route("**/api/columns", lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps({"ok": True, "columns": mapping["columns"]})))
+    page.route("**/api/compare_options", lambda r: r.fallback())
+    page.reload()
+    page.wait_for_load_state("load")
+    _settle(page)
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    page.set_default_timeout(5000)
+    missed, broken = [], []
+    for name, act in CONTROLS:
+        try:
+            act(page)
+        except Exception as exc:  # noqa: BLE001 - a control the walk could not reach is reported, not skipped
+            broken.append((name, str(exc).splitlines()[0]))
+            continue
+        try:
+            page.wait_for_function(
+                "document.getElementById('report-state').textContent === 'Unsaved changes'", timeout=3000)
+        except Exception:  # noqa: BLE001
+            missed.append(name)
+            continue
+        page.click("#report-save")
+        _wait_state(page, "Saved ")
+    assert broken == [] and missed == [], (broken, missed)
+    assert ev.run_calls == [] and ev.errors == []
 
 
 def test_save_as_new_is_named_as_the_copy_and_ready_to_rename(new_page, base_url):
@@ -943,12 +1081,14 @@ def test_the_list_fits_a_narrow_window(new_page, base_url):
     assert stacked == sorted(stacked) and len(set(stacked)) == 4
     page.click(_row(page, "Trial to paid") + " .report-menu-btn")
     assert page.evaluate(fits) == [True, True, True]
-    page.click(_row(page, "Trial to paid") + ' [data-action="delete"]')
+    page.click(_row(page, LONG) + " .report-menu-btn")
+    page.click(_row(page, LONG) + ' [data-action="delete"]')
     page.wait_for_selector("#status button")
-    # The offer sits clear of the rail and does not take its clicks.
+    # The offer, however long, sits clear of the rail and of the window's edge, and does not take the rail's clicks.
     toast = page.evaluate("(() => { const b = document.getElementById('status').getBoundingClientRect(); return [b.left, b.right]; })()")
     rail = page.evaluate("document.querySelector('.rail').getBoundingClientRect().right")
-    assert toast[0] >= rail and toast[1] <= 390
+    assert toast[0] >= rail and toast[1] <= 390 - 20
+    assert page.is_visible("#status button")
     with page.expect_navigation():
         page.click('.rail a[href="/setup"]')
 
