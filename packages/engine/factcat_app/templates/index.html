@@ -4148,7 +4148,8 @@ compareChoiceEl.addEventListener("keydown", (e) => {
 compareChoiceEl.addEventListener("keyup", (e) => {
   const pressedHere = compareKeyHeld === e.key;
   compareKeyHeld = "";
-  if (!pressedHere && (e.key === "Escape" || e.key === "Enter" || e.key === " ")) syncCompareText(false);
+  // Escape closes the list however it was opened, wherever its press landed.
+  if (e.key === "Escape" || (!pressedHere && (e.key === "Enter" || e.key === " "))) syncCompareText(false);
 });
 compareChoiceEl.addEventListener("blur", () => syncCompareText(false));
 function scheduleEstimate() {

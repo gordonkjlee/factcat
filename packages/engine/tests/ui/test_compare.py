@@ -21,6 +21,8 @@ Mutations that must fail:
 - spell the chosen option in full when the list is closed, never spell it in
   full when it opens, or let the control size to its text (``syncCompareText``):
   ``test_the_closed_control_reads_the_name_and_the_list_carries_the_dates``;
+- skip the return to the name on Escape's release, or when the opening event
+  comes again: ``test_however_the_list_closes_the_control_reads_the_name``;
 - leave a refused choice enabled (``paintCompareOptions``):
   ``test_a_choice_the_server_refuses_is_disabled_with_its_sentence``.
 """
@@ -451,4 +453,42 @@ def test_the_closed_control_reads_the_name_and_the_list_carries_the_dates(new_pa
     sent = ev.run_calls[-1]
     assert (sent["compare"], sent["compare_n"], sent["compare_unit"]) == ("offset", "52", "week")
     assert ev.page.evaluate(read)["shown"] == "A year earlier"
+    assert ev.errors == []
+
+
+CLOSINGS = {
+    "click, Escape": ["click", "Escape"],
+    "click, click": ["click", "click"],
+    "click, click elsewhere": ["click", "elsewhere"],
+    "Space, Escape": ["focus", "Space", "Escape"],
+    "Space, Enter": ["focus", "Space", "Enter"],
+    "Alt+ArrowDown, Escape": ["focus", "Alt+ArrowDown", "Escape"],
+    "click, pick another option": ["click", "ArrowDown", "Enter"],
+    "click, pick the same option": ["click", "Enter"],
+    "Tab in, Tab out": ["before", "Tab", "Tab"],
+}
+
+
+@pytest.mark.parametrize("steps", CLOSINGS.values(), ids=CLOSINGS.keys())
+def test_however_the_list_closes_the_control_reads_the_name(new_page, base_url, steps):
+    ev = _open(new_page, base_url, COMPARED)
+    read = """() => { const el = document.getElementById("compare_choice");
+      return [el.selectedOptions[0].textContent, el.getBoundingClientRect().width, el.title]; }"""
+    assert ev.page.evaluate(read)[0] == "Previous period"
+    dated = ev.page.evaluate(read)[2]
+    assert dated.startswith("Previous period: ")
+    for step in steps:
+        if step == "click":
+            ev.page.click("#compare_choice")
+        elif step == "elsewhere":
+            ev.page.click("h1")
+        elif step == "focus":
+            ev.page.focus("#compare_choice")
+        elif step == "before":
+            ev.page.focus("#range_choice")
+        else:
+            ev.page.keyboard.press(step)
+        ev.page.wait_for_timeout(100)
+    shown, width, _title = ev.page.evaluate(read)
+    assert shown in ("Previous period", "A year earlier") and width == 152
     assert ev.errors == []
