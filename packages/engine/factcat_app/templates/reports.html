@@ -1,0 +1,221 @@
+{% extends "base.html" %}
+{% block title %}Factcat — Reports{% endblock %}
+{% block extra_head %}
+  <script src="/static/save.js"></script>
+  <script src="/static/reports.js"></script>
+{% endblock %}
+{% block extra_css %}
+{% include "_report_strip.css" %}
+    main.reports-page { flex: 1; min-height: 0; overflow-y: auto; padding: 1.25rem 1.5rem 4rem; }
+    .reports-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 0 0.75rem; }
+    .reports-head h1 { margin: 0; }
+    .reports-tools { margin-left: auto; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .reports-tools input { width: 14rem; max-width: 100%; font-size: 0.8rem; }
+    .reports-tools select { width: auto; font-size: 0.8rem; }
+    .reports-page .report-ask-region .callout { margin: 0 0 0.75rem; }
+    .reports-scroll { overflow-x: auto; }
+    table.reports-list { width: 100%; margin: 0; font-size: 0.8rem; }
+    .reports-list th { font-weight: 600; color: var(--fc-ink-soft); padding: 0.3rem 0.5rem; white-space: nowrap; }
+    .reports-list td { padding: 0.5rem; vertical-align: middle; }
+    .reports-list tr.asked td { background: var(--fc-ochre-wash); }
+    .reports-list tr[hidden] { display: none; }
+    .reports-list th button {
+      margin: 0; padding: 0; background: none; border: 0; border-radius: 0;
+      color: inherit; font: inherit; cursor: pointer;
+    }
+    .reports-list th[aria-sort="ascending"] button::after { content: " ▴"; }
+    .reports-list th[aria-sort="descending"] button::after { content: " ▾"; }
+    .reports-list .linkish { margin: 0; font-size: inherit; text-align: left; }
+    .reports-list .report-rename { width: 18rem; max-width: 100%; font-size: inherit; padding: 0.2rem 0.35rem; }
+    .reports-list td.menu-cell { width: 1.75rem; text-align: right; }
+    .report-chip {
+      display: inline-block; margin-left: 0.35rem; padding: 0.08rem 0.45rem; white-space: nowrap;
+      font-size: 0.7rem; border: 1px solid var(--fc-line); border-radius: 1rem; background: var(--fc-paper);
+    }
+    .report-chip.changed { border-color: var(--fc-ochre); background: var(--fc-ochre-wash); color: var(--fc-ochre-deep); }
+    .reports-fixed { color: var(--fc-slate); }
+    .reports-empty p { margin: 0 0 0.6rem; font-size: 0.84rem; }
+    .reports-empty p + p, #reports-none { font-size: 0.78rem; color: var(--fc-slate); }
+    .reports-empty .linkish { margin: 0; font-size: inherit; }
+    .reports-empty[hidden], #reports-none[hidden] { display: none; }
+{% endblock %}
+{% block body %}
+{% set rows = listing.rows %}
+<main class="reports-page">
+  <div class="reports-head">
+    <h1>Reports</h1>
+    {% if rows %}
+    <span class="reports-tools">
+      <input id="reports-search" type="search" placeholder="Search by name" aria-label="Search by name" autocomplete="off">
+      <select id="reports-kind" aria-label="Kind">
+        <option value="">All kinds</option>
+        {% for kind, label in kind_labels.items() %}<option value="{{ kind }}">{{ label }}</option>{% endfor %}
+      </select>
+    </span>
+    {% endif %}
+  </div>
+  <div id="report-ask" class="report-ask-region" role="status"><div class="callout report-ask" hidden></div></div>
+  {% if listing.error %}
+  <div id="reports-unreadable" class="callout">
+    <p>{{ listing.error }} Saved reports cannot be listed or saved until it is repaired or moved away. Factcat will not write over it.</p>
+  </div>
+  {% else %}
+  <div id="reports-empty" class="reports-empty"{% if rows %} hidden{% endif %}>
+    <p>No saved reports yet.</p>
+    <p>Build a chart on <a class="linkish" href="/events">Events</a> and press Save. It will be listed here.</p>
+  </div>
+  {% endif %}
+  {% if rows %}
+  <div class="reports-scroll">
+  <table id="reports-list" class="reports-list">
+    <thead>
+      <tr>
+        <th scope="col" data-sort="name" aria-sort="none"><button type="button">Name</button></th>
+        <th scope="col" data-sort="kind" aria-sort="none"><button type="button">Kind</button></th>
+        <th scope="col" data-sort="dates" aria-sort="none"><button type="button">Dates</button></th>
+        <th scope="col" data-sort="saved" aria-sort="descending"><button type="button">Last saved</button></th>
+        <th scope="col"><span hidden>Actions</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr data-id="{{ row.id }}" data-kind="{{ row.kind_label }}" data-kind-key="{{ row.kind }}" data-name="{{ row.name }}" data-dates="{{ row.dates }}" data-saved="{{ row.saved_at }}">
+        <td>
+          <button type="button" class="linkish report-open">{{ row.name }}</button>
+          {%- if row.open == "changed" %}<span class="report-chip changed">open · unsaved changes</span>
+          {%- elif row.open %}<span class="report-chip">open</span>{% endif %}
+        </td>
+        <td>{{ row.kind_label }}</td>
+        <td>{{ row.dates }}{% if row.fixed %} <span class="reports-fixed">· fixed dates</span>{% endif %}</td>
+        <td>{{ row.saved_label }}</td>
+        <td class="menu-cell">
+          <span class="report-menu-wrap">
+            <button type="button" class="report-menu-btn" title="Report actions" aria-label="Actions for {{ row.name }}" aria-haspopup="listbox" aria-expanded="false" aria-controls="row-menu-{{ loop.index }}">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+            </button>
+            <ul id="row-menu-{{ loop.index }}" class="report-menu" role="listbox" aria-label="Actions for {{ row.name }}" tabindex="-1" hidden>
+              <li role="option" aria-selected="false" data-action="rename"><span>Rename</span></li>
+              <li role="option" aria-selected="false" data-action="duplicate"><span>Duplicate</span></li>
+              <li role="option" aria-selected="false" data-action="delete" class="danger"><span>Delete</span></li>
+            </ul>
+          </span>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p id="reports-none" hidden>No report matches.</p>
+  {% endif %}
+  <div id="status" class="save-toast" role="status" aria-live="polite" hidden></div>
+</main>
+<script>
+const askBox = document.querySelector("#report-ask .callout");
+const listEl = document.getElementById("reports-list");
+const rowsOf = () => (listEl ? [...listEl.tBodies[0].rows] : []);
+
+async function openReport(tr) {
+  const data = await fcAskThenPost("/api/reports/open", { id: tr.dataset.id }, askBox, (asking) => {
+    tr.classList.toggle("asked", asking);
+  });
+  if (!data) return;
+  if (!data.ok) return fcReportFail(data);
+  location.assign(data.url);
+}
+function renameReport(tr) {
+  const link = tr.querySelector(".report-open");
+  const input = document.createElement("input");
+  input.className = "report-rename";
+  input.maxLength = 120;
+  input.value = tr.dataset.name;
+  input.setAttribute("aria-label", "Report name");
+  let done = false;
+  async function finish(commit) {
+    if (done) return;
+    done = true;
+    if (commit && input.value.trim() !== tr.dataset.name) {
+      const data = await post("/api/reports/rename", { id: tr.dataset.id, name: input.value });
+      if (data.ok) {
+        tr.dataset.name = data.name;
+        link.textContent = data.name;
+      } else {
+        fcReportFail(data);
+      }
+    }
+    input.replaceWith(link);
+    link.focus();
+  }
+  input.addEventListener("blur", () => finish(true));
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") finish(true);
+    else if (e.key === "Escape") finish(false);
+  });
+  link.replaceWith(input);
+  input.select();
+}
+async function duplicateReport(tr) {
+  const data = await post("/api/reports/duplicate", { id: tr.dataset.id });
+  if (!data.ok) return fcReportFail(data);
+  location.reload();
+}
+async function deleteReport(tr) {
+  const data = await post("/api/reports/delete", { id: tr.dataset.id });
+  if (!data.ok) return fcReportFail(data);
+  tr.remove();
+  applyFilter();
+  showToast('Deleted "' + data.name + '".', "saved", {
+    label: "Undo",
+    run: async () => {
+      const back = await post("/api/reports/undo", { id: data.id });
+      if (!back.ok) return fcReportFail(back);
+      // The server decides where the row sits and what it has open.
+      location.reload();
+    },
+  });
+}
+function applyFilter() {
+  const search = document.getElementById("reports-search");
+  const kind = document.getElementById("reports-kind");
+  const want = search ? search.value.trim().toLowerCase() : "";
+  let shown = 0;
+  for (const tr of rowsOf()) {
+    const hit = tr.dataset.name.toLowerCase().includes(want) && (!kind.value || tr.dataset.kindKey === kind.value);
+    tr.hidden = !hit;
+    if (hit) shown += 1;
+  }
+  const total = rowsOf().length;
+  if (!listEl) return;
+  listEl.hidden = !total;
+  document.getElementById("reports-none").hidden = !total || shown > 0;
+  document.getElementById("reports-empty").hidden = total > 0;
+}
+function sortBy(th) {
+  const key = th.dataset.sort;
+  // A first click on a heading reads forwards, except the newest save comes first.
+  const first = key === "saved" ? "descending" : "ascending";
+  const dir = th.getAttribute("aria-sort") === "none" ? first
+    : th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
+  for (const other of listEl.tHead.rows[0].cells) {
+    if (other.dataset.sort) other.setAttribute("aria-sort", other === th ? dir : "none");
+  }
+  const sign = dir === "ascending" ? 1 : -1;
+  const sorted = rowsOf().sort((a, b) => sign * a.dataset[key].localeCompare(b.dataset[key], undefined, { sensitivity: "base", numeric: true }));
+  listEl.tBodies[0].append(...sorted);
+}
+for (const tr of rowsOf()) {
+  tr.querySelector(".report-open").addEventListener("click", () => openReport(tr));
+  fcMenu(tr.querySelector(".report-menu-btn"), tr.querySelector(".report-menu"), (action) => {
+    if (action === "rename") renameReport(tr);
+    else if (action === "duplicate") duplicateReport(tr);
+    else if (action === "delete") deleteReport(tr);
+  });
+}
+if (listEl) {
+  for (const th of listEl.tHead.rows[0].cells) {
+    if (th.dataset.sort) th.querySelector("button").addEventListener("click", () => sortBy(th));
+  }
+  document.getElementById("reports-search").addEventListener("input", applyFilter);
+  document.getElementById("reports-kind").addEventListener("change", applyFilter);
+}
+</script>
+{% endblock %}

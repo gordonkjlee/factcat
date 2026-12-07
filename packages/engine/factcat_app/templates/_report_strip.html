@@ -1,0 +1,26 @@
+{# The saved-report strip: name, state, Save and a menu. fcReportStrip() repaints
+   the same branches after each change, so the two must stay in step. #}
+{% set off = 'true' if report.error or not report.id else 'false' %}
+    <div id="report-strip" class="report-strip" data-kind="{{ report.kind }}" data-id="{{ report.id }}" data-name="{{ report.name }}" data-state="{{ report.state }}">
+      <input id="report-name" class="report-name" type="text" aria-label="Report name" maxlength="120" autocomplete="off" spellcheck="false" value="{{ report.name }}" placeholder="{{ report_title }}">
+      <span id="report-state" class="report-state{% if report.state == 'changed' %} changed{% endif %}" role="status">{{ report.label }}</span>
+      <span id="report-reason" class="report-reason"{% if not report.error %} hidden{% endif %}>{{ report.error }}</span>
+      <span class="report-actions">
+        <button type="button" id="report-save"{% if report.error %} title="{{ report.error }}"{% endif %}{% if report.state == 'saved' or report.error %} disabled{% endif %}>Save</button>
+        <span class="report-menu-wrap">
+          <button type="button" id="report-menu-btn" class="report-menu-btn" title="Report actions" aria-label="Report actions" aria-haspopup="listbox" aria-expanded="false" aria-controls="report-menu">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+          </button>
+          <ul id="report-menu" class="report-menu" role="listbox" aria-label="Report actions" tabindex="-1" hidden>
+            <li role="option" aria-selected="false" data-action="save-as" aria-disabled="{{ off }}"><span>Save as new report</span></li>
+            <li role="option" aria-selected="false" data-action="revert" aria-disabled="{{ 'false' if report.state == 'changed' and not report.error else 'true' }}"><span>Revert to saved</span><small id="report-revert-when">{{ report.saved_label }}</small></li>
+            <li role="option" aria-selected="false" data-action="rename" aria-disabled="{{ off }}"><span>Rename</span></li>
+            <li role="option" aria-selected="false" data-action="duplicate" aria-disabled="{{ off }}"><span>Duplicate</span></li>
+            <li role="option" aria-selected="false" data-action="delete" class="danger" aria-disabled="{{ off }}"><span>Delete</span></li>
+            <li role="presentation" class="sep"></li>
+            <li role="option" aria-selected="false" data-action="new" aria-disabled="{{ 'true' if report.error else 'false' }}"><span>New report</span><small>blank form</small></li>
+          </ul>
+        </span>
+      </span>
+    </div>
+    <div id="report-ask" class="report-ask-region" role="status"><div class="callout report-ask" hidden></div></div>
