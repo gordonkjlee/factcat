@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import json
 import os
+import stat
+import sys
 import threading
 import time
 
@@ -130,3 +132,23 @@ def test_preferences_takes_its_keys_out_in_the_same_step():
     raw = json.loads(config_path().read_text(encoding="utf-8"))
     assert raw == {"table": "analytics.events"}
     assert [p.name for p in config_path().parent.iterdir() if ".tmp" in p.name] == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+def test_a_save_keeps_the_files_permissions():
+    """A mapping file its owner closed to others stays closed after a save."""
+    save({"table": "a.b.c"})
+    os.chmod(config_path(), 0o600)
+    save({"table": "a.b.d"})
+    assert stat.S_IMODE(config_path().stat().st_mode) == 0o600
+
+
+def test_the_swap_copies_the_old_files_mode_onto_the_new_one(monkeypatch):
+    """The same promise where the platform has no such bits to read back."""
+    save({"table": "a.b.c"})
+    copied = []
+    real = config.shutil.copymode
+    monkeypatch.setattr(config.shutil, "copymode", lambda a, b: (copied.append((a, b)), real(a, b))[1])
+    save({"table": "a.b.d"})
+    assert [a for a, _ in copied] == [config_path()]
+    assert load()["table"] == "a.b.d"

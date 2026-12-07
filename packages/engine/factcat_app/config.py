@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -271,6 +272,9 @@ def swap_file(path: Path, text: str) -> None:
     tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp{path.suffix}")
     try:
         tmp.write_text(text, encoding="utf-8")
+        if path.exists():
+            # The new file would otherwise take default permissions.
+            shutil.copymode(path, tmp)
         for attempt in range(5):
             try:
                 os.replace(tmp, path)
