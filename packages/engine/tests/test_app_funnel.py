@@ -749,6 +749,26 @@ def test_run_sends_the_day_it_asked_on_when_the_job_crosses_midnight(monkeypatch
     assert body["range_last"] == body["asked_on"]
 
 
+def test_run_takes_its_range_and_its_day_from_one_clock_reading(monkeypatch):
+    """Mutation that must fail: let the range take a reading of its own."""
+    start = datetime.combine(_UTC_TODAY, time(12), tzinfo=timezone.utc)
+    reads = {"n": 0}
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            reads["n"] += 1
+            return (start + timedelta(days=reads["n"])).astimezone(tz)
+
+    monkeypatch.setattr("factcat_app.query.datetime", Clock)
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(rows=[])
+    monkeypatch.setattr("factcat_app.main.connect", lambda *a, **kw: warehouse)
+    body = TestClient(app).post("/api/funnel/run", json=_form(funnel_range=_OPEN)).json()
+    assert body["ok"] is True, body
+    assert body["range_last"] == body["asked_on"]
+
+
 def test_run_sends_the_reporting_zones_day(monkeypatch):
     _freeze(monkeypatch, datetime.combine(_UTC_TODAY, time(23, 30), tzinfo=timezone.utc))
     warehouse = MagicMock()
