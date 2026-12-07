@@ -374,6 +374,17 @@ def format_hour(
     return f"{h12}{joiner}{pm if h >= 12 else am}"
 
 
+def format_clock(hour: int, minute: int, data: dict[str, Any] | None = None) -> str:
+    """A time of day with minutes, on the 12 or 24-hour clock of the hour style."""
+    prefs = data if data is not None else {}
+    sty = _canonical_hour_style(str(prefs.get("hour_style") or "3"))
+    h, m = int(hour) % 24, int(minute) % 60
+    if sty in _TWELVE:
+        joiner, am, pm = _TWELVE[sty]
+        return f"{h % 12 or 12}:{m:02d}{joiner}{pm if h >= 12 else am}"
+    return f"{h:02d}:{m:02d}" if sty == "03:00" else f"{h}:{m:02d}"
+
+
 def parse_hour(token: str) -> int:
     """Display or integer → 0–23."""
     raw = (token or "").strip()

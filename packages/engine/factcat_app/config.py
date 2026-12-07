@@ -159,8 +159,54 @@ DEFAULTS: dict[str, Any] = {
         "range_unit": "day",
         "include_current": True,
     },
+    # The saved report each screen's form came from, or empty.
+    "open_report_events": "",
+    "open_report_funnel": "",
+    "open_report_retention": "",
 }
 
+# What a saved Events report holds: the query, the range, the comparison and
+# the chart. Never a mapping, cache, pane or layout key.
+EVENTS_KEYS = (
+    "event_value",
+    "event_values",
+    "filters",
+    "series",
+    "measure",
+    "on",
+    "of_column",
+    "of_expr",
+    "of_json_key",
+    "window_days",
+    "grain",
+    "exact",
+    "range_mode",
+    "range_n",
+    "range_unit",
+    "exclude_current",
+    "include_current",
+    "compare",
+    "compare_n",
+    "compare_unit",
+    "start_date",
+    "end_date",
+    "custom_kind",
+    "rel_start_n",
+    "rel_end_n",
+    "chart_type",
+    "chart_labels",
+    "chart_value_format",
+    "chart_grid",
+    "chart_title",
+    "chart_title_locked",
+    "breakdown_by_series",
+    "breakdown_column",
+    "breakdown_expr",
+    "breakdown_json_key",
+    "breakdowns",
+    "top_n",
+    "include_other",
+)
 FUNNEL_KEYS = ("funnel_steps", "funnel_window_days", "funnel_no_limit", "funnel_range")
 RETENTION_KEYS = (
     "retention_source",
@@ -175,6 +221,8 @@ RETENTION_KEYS = (
 # Catalog calls the Retention screen makes about its own table carry this
 # scope, so their answers never land in Setup's mapping.
 RETENTION_SCOPE = "retention"
+REPORT_KEYS = {"events": EVENTS_KEYS, "funnel": FUNNEL_KEYS, "retention": RETENTION_KEYS}
+OPEN_REPORT_KEYS = {kind: "open_report_" + kind for kind in REPORT_KEYS}
 
 WAREHOUSE_KINDS = tuple(ADAPTERS)
 

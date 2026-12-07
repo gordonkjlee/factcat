@@ -65,6 +65,7 @@ from .filters import filter_ui
 from .sql_display import apply_sql_keyword_case, sql_chrome, sql_plain
 from . import managed as managed_mod
 from . import prefs as prefs_mod
+from . import reports as reports_mod
 from .query import (
     ACTIVE_GRAIN_REASON,
     ACTIVE_GRAIN_SNAP_NOTE,
@@ -213,6 +214,7 @@ def _page(request: Request, template: str, screen: str, cfg: dict) -> HTMLRespon
             "reporting_timezones": REPORTING_TIMEZONES,
             "table_steps": table_steps(kind),
             "retention_scope": RETENTION_SCOPE,
+            "report": reports_mod.state(screen, cfg, user=user),
         },
     )
 
@@ -243,6 +245,26 @@ def funnel(request: Request) -> HTMLResponse:
 def retention(request: Request) -> HTMLResponse:
     """Retention report on Setup's table, or another table this screen picks."""
     return _page(request, "retention.html", "retention", load())
+
+
+@app.get("/reports", response_class=HTMLResponse)
+def reports(request: Request) -> HTMLResponse:
+    """Every saved report. Opening one never runs a query."""
+    cfg = load()
+    user = prefs_mod.load()
+    return templates.TemplateResponse(
+        request,
+        "reports.html",
+        {
+            "config": cfg,
+            "prefs": user,
+            "screen": "reports",
+            "mapping_ready": mapping_ready(cfg),
+            "listing": reports_mod.listing(cfg, user),
+            "kind_labels": reports_mod.KIND_LABELS,
+            "reports_file": reports_mod.reports_path().name,
+        },
+    )
 
 
 @app.get("/setup", response_class=HTMLResponse)
@@ -1316,6 +1338,126 @@ async def api_retention_run(request: Request) -> JSONResponse:
             "asked_on": asked_at.date().isoformat(),
         }
     )
+
+
+def _reports_fail(exc: reports_mod.ReportsError) -> JSONResponse:
+    if isinstance(exc, reports_mod.ReportsWriteError):
+        logger.exception("reports file not written: %s", exc)
+    else:
+        # A request the store refused is not an incident.
+        logger.info("report request refused: %s", exc)
+    return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+
+
+async def _reports_call(request: Request, action) -> JSONResponse:
+    """One funnel for every reports endpoint: the body is an object, and a
+    refusal is answered and logged in one place."""
+    body = await request.json()
+    if not isinstance(body, dict):
+        return JSONResponse({"ok": False, "error": "expected a JSON object"}, status_code=400)
+    try:
+        return JSONResponse({"ok": True, **action(body)})
+    except reports_mod.ReportsError as exc:
+        return _reports_fail(exc)
+
+
+def _report_form(body: dict[str, Any], key: str = "form") -> dict[str, Any] | None:
+    form = body.get(key)
+    return form if isinstance(form, dict) else None
+
+
+def _report_replace(body: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "form": _report_form(body),
+        "baseline": _report_form(body, "baseline"),
+        "name": body.get("name"),
+        "force": _bool(body, "force"),
+        "save_first": _bool(body, "save_first"),
+    }
+
+
+def _report_state(kind: str, form: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {"report": reports_mod.state(kind, form=form)}
+
+
+@app.post("/api/reports/state")
+async def api_reports_state(request: Request) -> JSONResponse:
+    """Whether the form in front of the user differs from its saved copy."""
+    return await _reports_call(
+        request, lambda body: _report_state(body.get("kind"), _report_form(body))
+    )
+
+
+@app.post("/api/reports/save")
+async def api_reports_save(request: Request) -> JSONResponse:
+    def action(body: dict[str, Any]) -> dict[str, Any]:
+        saved = reports_mod.save_current(
+            body.get("kind"), _report_form(body), body.get("name"), _bool(body, "as_new")
+        )
+        return _report_state(saved["kind"])
+
+    return await _reports_call(request, action)
+
+
+@app.post("/api/reports/rename")
+async def api_reports_rename(request: Request) -> JSONResponse:
+    def action(body: dict[str, Any]) -> dict[str, Any]:
+        renamed = reports_mod.rename(body.get("id"), body.get("name"))
+        return {"id": renamed["id"], "name": renamed["name"]}
+
+    return await _reports_call(request, action)
+
+
+@app.post("/api/reports/duplicate")
+async def api_reports_duplicate(request: Request) -> JSONResponse:
+    def action(body: dict[str, Any]) -> dict[str, Any]:
+        made = reports_mod.duplicate(body.get("id"))
+        return {"id": made["id"], "name": made["name"]}
+
+    return await _reports_call(request, action)
+
+
+@app.post("/api/reports/delete")
+async def api_reports_delete(request: Request) -> JSONResponse:
+    def action(body: dict[str, Any]) -> dict[str, Any]:
+        gone = reports_mod.delete(body.get("id"))
+        return {"id": gone["id"], "name": gone["name"], **_report_state(gone["kind"], _report_form(body))}
+
+    return await _reports_call(request, action)
+
+
+@app.post("/api/reports/undo")
+async def api_reports_undo(request: Request) -> JSONResponse:
+    def action(body: dict[str, Any]) -> dict[str, Any]:
+        back = reports_mod.undo_delete(body.get("id"))
+        return {"id": back["id"], "name": back["name"], **_report_state(back["kind"], _report_form(body))}
+
+    return await _reports_call(request, action)
+
+
+@app.post("/api/reports/open")
+async def api_reports_open(request: Request) -> JSONResponse:
+    """Put a saved form on its screen. Runs nothing: Run is still the user's."""
+    return await _reports_call(
+        request,
+        lambda body: reports_mod.open_report(body.get("id"), **_report_replace(body)),
+    )
+
+
+@app.post("/api/reports/new")
+async def api_reports_new(request: Request) -> JSONResponse:
+    return await _reports_call(
+        request,
+        lambda body: reports_mod.new_report(body.get("kind"), **_report_replace(body)),
+    )
+
+
+@app.post("/api/reports/revert")
+async def api_reports_revert(request: Request) -> JSONResponse:
+    def action(body: dict[str, Any]) -> dict[str, Any]:
+        return _report_state(reports_mod.revert(body.get("kind"))["kind"])
+
+    return await _reports_call(request, action)
 
 
 @app.post("/api/managed")
