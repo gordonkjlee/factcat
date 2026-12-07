@@ -22,7 +22,7 @@ Mutations that must fail:
   ``test_an_edit_is_kept_through_a_reload``;
 - a link away does not wait for the form to be kept (``leaveBy``):
   ``test_an_edit_left_by_the_rail_is_kept_and_asked_about``;
-- a reload inside the debounce loses the edit (the ``pagehide`` flush):
+- a reload while a field is still being typed in loses the edit (the ``pagehide`` flush):
   ``test_an_edit_reloaded_at_once_is_kept``;
 - Revert or New lets the page it is leaving write its old form back
   (``leaving``): ``test_revert_puts_the_saved_form_back``.
@@ -231,21 +231,22 @@ def test_an_edit_reloaded_at_once_is_kept(new_page, base_url):
     """The write races the reload's own request, so the file is what is promised."""
     ev = _events(new_page, base_url)
     page = ev.page
-    page.select_option("#grain", "month")
-    # No wait: the reload lands inside the page's debounce.
+    # Typed and not yet left: no change event, so only the page's going sends it.
+    page.type("#chart-title", "Typed and reloaded", delay=0)
     page.reload()
     page.wait_for_load_state("load")
     for _ in range(30):
-        if load()["grain"] == "month":
+        if load()["chart_title"].endswith("Typed and reloaded"):
             break
         page.wait_for_timeout(100)
-    assert load()["grain"] == "month" and load()["table"] == MAPPING["table"]
+    assert load()["chart_title"].endswith("Typed and reloaded") and load()["chart_title_locked"] is True
+    assert load()["table"] == MAPPING["table"]
     # A page that loaded before the write landed does not write its older form back.
     _settle(page)
-    assert load()["grain"] == "month"
+    assert load()["chart_title"].endswith("Typed and reloaded")
     page.reload()
     page.wait_for_load_state("load")
-    assert page.input_value("#grain") == "month" and ev.errors == []
+    assert page.input_value("#chart-title").endswith("Typed and reloaded") and ev.errors == []
 
 
 def test_saved_stays_saved_through_run_and_reload(new_page, base_url):
@@ -534,18 +535,18 @@ def test_an_edit_left_by_the_rail_is_kept_and_asked_about(new_page, base_url):
     page.wait_for_load_state("load")
     _settle(page)
     assert _strip(page)["state"].startswith("Saved ")
-    page.select_option("#range_choice", "last:4:week")
-    # No wait: the link is clicked inside the page's debounce.
+    # Typed, then the link at once: inside the page's debounce, and no change event before the click.
+    page.fill("#chart-title", "Typed, then left")
     with page.expect_navigation():
         page.click('.rail a[href="/reports"]')
     page.wait_for_load_state("load")
-    assert load()["range_n"] == "4" and load()["open_report_events"] == ids["weekly"]
+    assert load()["chart_title"] == "Typed, then left" and load()["open_report_events"] == ids["weekly"]
     assert _chips(page)["Weekly signups by plan"] == "open · unsaved changes"
     page.click(_row(page, "Black Friday week") + " .report-open")
     page.wait_for_selector("#report-ask .callout:not([hidden])")
     assert '"Weekly signups by plan" has unsaved changes.' in page.inner_text("#report-ask .callout")
-    assert page.url == base_url + "/reports" and load()["range_n"] == "4"
-    assert next(r for r in _stored() if r["id"] == ids["weekly"])["form"]["range_n"] == 12
+    assert page.url == base_url + "/reports" and load()["chart_title"] == "Typed, then left"
+    assert next(r for r in _stored() if r["id"] == ids["weekly"])["form"]["chart_title"] == "Weekly"
     assert page.fc_runs == [] and page.fc_errors == [] and page.fc_dialogs == []
 
 
