@@ -4508,8 +4508,11 @@ function formatValue(v) {
 }
 // One chart line per series and group together: two events split by the
 // same country are two lines, and a missing group reads (null) on each.
+// A run that carries a comparison adds these keys to each row; without one
+// a column of the same name is the caller's own group.
+let compareKeys = [];
 function seriesFromRow(row) {
-  const skip = new Set(["bucket", "value", "incomplete", "fc_prev", "fc_prev_bucket"]);
+  const skip = new Set(["bucket", "value", "incomplete", ...compareKeys]);
   const keys = Object.keys(row).filter((k) => !skip.has(k));
   return keys.map((k) => labelText(row[k])).join(" · ");
 }
@@ -5064,10 +5067,11 @@ form.addEventListener("submit", async (e) => {
     setTableActions("table");
     snapshotLastRun(body);
     seriesOrder = Array.isArray(data.series_order) ? data.series_order : [];
+    compareKeys = data.compare ? ["fc_prev", "fc_prev_bucket"] : [];
     tableRows = orderRowsByCard((data.rows || []).map((row) => {
       const dims = {};
       Object.keys(row).forEach((k) => {
-        if (k !== "bucket" && k !== "value" && k !== "incomplete" && k !== "series" && k !== "fc_prev" && k !== "fc_prev_bucket") dims[k] = row[k];
+        if (k !== "bucket" && k !== "value" && k !== "incomplete" && k !== "series" && !compareKeys.includes(k)) dims[k] = row[k];
       });
       return {
         bucket: bucketLabel(row.bucket),

@@ -1314,8 +1314,12 @@ def test_a_saved_comparison_is_inert_on_the_page(api):
     config.save({**BODY, "compare": "previous"})
     html = client.get("/events").text
     assert 'name="compare"' not in html and 'id="compare"' not in html
-    assert 'new Set(["bucket", "value", "incomplete", "fc_prev", "fc_prev_bucket"])' in html
-    assert 'k !== "fc_prev" && k !== "fc_prev_bucket"' in html
+    # The two keys are skipped only on a run that carries a comparison, so a
+    # column of that name is still a group without one.
+    assert 'compareKeys = data.compare ? ["fc_prev", "fc_prev_bucket"] : [];' in html
+    assert 'new Set(["bucket", "value", "incomplete", ...compareKeys])' in html
+    assert "!compareKeys.includes(k)" in html
+    assert html.count('"fc_prev"') == 1
     # A caller's own column called prev is a group to the page, as it always was.
     assert '"prev"' not in html and '"prev_bucket"' not in html
 
