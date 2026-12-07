@@ -229,6 +229,8 @@
     }
     @media (max-width: 56rem) {
       .save-toast { left: 1.25rem; }
+      /* One that takes clicks stays off the rail, whose entries it would cover. */
+      .save-toast.has-action { left: calc(4.5rem + 0.75rem); max-width: calc(100vw - 6rem); }
     }
     @media (prefers-reduced-motion: reduce) {
       /* Progress spinners are status, not decoration: keep turning, slowly.

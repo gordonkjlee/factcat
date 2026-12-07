@@ -1,24 +1,55 @@
-    .report-strip {
-      display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.7rem;
-      margin: 0 -0.5rem; padding: 0.5rem 0.85rem;
-      border-bottom: 1px solid var(--fc-line); background: var(--fc-paper);
+    /* Text colours of the saved-report chrome that the theme tokens do not
+       reach at small sizes: a warning that reads on paper and on the wash,
+       and a disabled label that is still legible. */
+    :root { --fc-report-warn: #8A5C0F; --fc-report-off: #7F898F; }
+    html[data-theme="dark"] { --fc-report-warn: #E0B35C; --fc-report-off: #70797E; }
+    /* The strip, the question and the toolbar pin together: Save and the
+       state stay in sight while the results scroll under them. */
+    .results-head {
+      position: sticky; top: 0; z-index: 20; margin: 0 -0.5rem 0.5rem;
+      background: var(--fc-paper); container-type: inline-size;
     }
-    /* A name that reads as text until it is pointed at. */
+    .results-head .results-toolbar { position: static; margin: 0; }
+    /* One row of a fixed height: no text in it can move what is below. */
+    .report-strip {
+      display: flex; flex-wrap: nowrap; align-items: center; gap: 0 0.7rem;
+      box-sizing: border-box; height: 2.75rem; padding: 0 0.5rem;
+      border-bottom: 1px solid var(--fc-line);
+    }
+    /* A name that reads as text until it is pointed at. It gives way first
+       when the row is short of room; the reason beside the state goes next. */
     .report-name {
-      flex: 0 1 auto; width: auto; min-width: 6rem; max-width: 100%; margin: 0; padding: 0.15rem 0.1rem;
+      flex: 0 1000 auto; width: auto; min-width: 6rem; max-width: 100%; margin: 0; padding: 0.15rem 0.1rem;
       border: 0; border-bottom: 1px dashed transparent; background: transparent;
       font-size: 0.95rem; font-weight: 600; color: var(--fc-ink);
-      text-overflow: ellipsis; field-sizing: content;
+      overflow: hidden; text-overflow: ellipsis; field-sizing: content;
     }
     .report-name::placeholder { color: var(--fc-slate); font-weight: 500; opacity: 1; }
     .report-name:placeholder-shown, .report-name:hover { border-bottom-color: var(--fc-line); }
-    .report-name:focus { border-bottom-color: var(--fc-ochre); outline: none; }
-    .report-state { font-size: 0.74rem; color: var(--fc-slate); white-space: nowrap; }
-    .report-state.changed { color: var(--fc-ochre-deep); font-weight: 600; }
-    .report-reason { font-size: 0.74rem; color: var(--fc-ochre-deep); }
+    .report-name:focus { border-bottom-color: var(--fc-ochre); }
+    .report-name:focus-visible,
+    .report-actions button:focus-visible,
+    .report-ask-actions button:focus-visible,
+    .reports-page button:focus-visible { outline: 2px solid var(--fc-ochre); outline-offset: 2px; }
+    /* With the query panel folded away its divider lies over this corner. */
+    form.config-collapsed .report-name { margin-left: 1rem; }
+    .report-status { display: flex; align-items: baseline; gap: 0.5rem; flex: 0 1 auto; min-width: 0; }
+    .report-state { flex: none; font-size: 0.74rem; color: var(--fc-slate); white-space: nowrap; }
+    .report-state.changed { color: var(--fc-report-warn); font-weight: 600; }
+    .report-reason {
+      flex: 0 1 auto; min-width: 0; font-size: 0.74rem; color: var(--fc-report-warn);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
     .report-reason[hidden] { display: none; }
-    .report-actions { margin-left: auto; display: flex; align-items: center; gap: 0.4rem; }
-    .report-actions > button { margin: 0; padding: 0.3rem 0.8rem; font-size: 0.78rem; font-weight: 600; }
+    .report-actions { flex: none; margin-left: auto; display: flex; align-items: center; gap: 0.4rem; }
+    .report-actions > button, .report-ask-actions button {
+      box-sizing: border-box; height: 1.75rem; margin: 0; padding: 0 0.8rem;
+      border: 1px solid var(--fc-ink); font-size: 0.78rem; font-weight: 600; line-height: 1;
+    }
+    /* Nothing to save: an outline, not a darker button seen through a haze. */
+    .report-actions > button:disabled {
+      background: transparent; color: var(--fc-report-off); border-color: var(--fc-line); opacity: 1;
+    }
     .report-menu-wrap { position: relative; display: inline-flex; }
     button.report-menu-btn {
       display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
@@ -47,10 +78,22 @@
     .report-menu li.danger { color: var(--fc-alert); }
     .report-menu li.sep { height: 1px; margin: 0.25rem 0; background: var(--fc-line); }
     .report-menu small { color: var(--fc-slate); font-size: 0.72rem; }
-    .report-menu li[aria-disabled="true"] { color: var(--fc-slate); opacity: 0.55; cursor: not-allowed; }
+    .report-menu li[aria-disabled="true"], .report-menu li[aria-disabled="true"] small {
+      color: var(--fc-report-off); cursor: not-allowed;
+    }
     .report-menu li[aria-disabled="true"]:hover { background: none; }
-    .report-ask-region .callout { margin: 0.5rem 0 0; }
+    .report-ask-region .callout { margin: 0.5rem; }
     .report-ask[hidden] { display: none; }
     .report-ask-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; margin-top: 0.5rem; }
-    .report-ask-actions button { margin: 0; padding: 0.3rem 0.8rem; font-size: 0.78rem; font-weight: 600; }
-    .report-ask-actions button.linkish { padding: 0; font-weight: 400; }
+    .report-ask-actions button.secondary { border-color: var(--fc-line); }
+    .report-ask-actions button.linkish { padding: 0; border: 0; font-weight: 400; color: var(--fc-ink); }
+    /* Too narrow for one row: two, of the same fixed height in every state. */
+    @container (max-width: 26rem) {
+      .report-strip {
+        display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 2rem 2rem;
+        height: 4.5rem; padding: 0.25rem 0.5rem;
+      }
+      .report-name { grid-column: 1 / -1; width: 100%; }
+      .report-status { grid-column: 1; grid-row: 2; }
+      .report-actions { grid-column: 2; grid-row: 2; }
+    }

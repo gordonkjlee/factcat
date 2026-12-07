@@ -20,7 +20,14 @@ from typing import Any
 
 from . import prefs as prefs_mod
 from .config import DEFAULTS, OPEN_REPORT_KEYS, REPORT_KEYS, config_path, load, save
-from .query import _caption_day, _case_sensitive, _now_in_zone, range_words
+from .query import (
+    _caption_day,
+    _case_sensitive,
+    _now_in_zone,
+    _report_range_form,
+    range_words,
+    window_days,
+)
 
 REPORTS_ENV = "FACTCAT_REPORTS"
 REPORTS_FILE = ".factcat.reports.json"
@@ -40,7 +47,15 @@ class ReportsError(ValueError):
 
 
 class ReportsUnreadable(ReportsError):
-    """The file is there and is not ours to rewrite."""
+    """The file is there and is not ours to rewrite. ``advice`` says what
+    the person can do about it."""
+
+    def __init__(self, message: str, advice: str = "") -> None:
+        super().__init__(message)
+        self.advice = advice or (
+            "Saved reports cannot be listed or saved until it is repaired or moved away. "
+            "Factcat will not write over it."
+        )
 
 
 class ReportsWriteError(ReportsError):
@@ -49,8 +64,9 @@ class ReportsWriteError(ReportsError):
 
 # One writer at a time: a save reads the whole list and swaps the whole file.
 _lock = threading.RLock()
-# Deleted reports, for Undo. Gone when the process ends, on purpose.
-_deleted: dict[str, tuple[int, dict[str, Any], bool]] = {}
+# Deleted reports, for Undo, each with the form its screen showed if it was
+# open there. Gone when the process ends, on purpose.
+_deleted: dict[str, tuple[int, dict[str, Any], Any]] = {}
 
 
 def reports_path() -> Path:
@@ -77,18 +93,21 @@ def _read() -> list[dict[str, Any]]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise ReportsUnreadable(f"{path.name} could not be read as JSON.") from exc
+        raise ReportsUnreadable(f"{path} could not be read as JSON.") from exc
     version = data.get("version") if isinstance(data, dict) else None
     if isinstance(version, bool) or not isinstance(version, int):
-        raise ReportsUnreadable(f"{path.name} is not a Factcat reports file.")
+        raise ReportsUnreadable(f"{path} is not a Factcat reports file.")
     if version > VERSION:
-        raise ReportsUnreadable(f"{path.name} was written by a newer Factcat.")
+        raise ReportsUnreadable(
+            f"{path} was written by a newer Factcat.",
+            "Update Factcat to list and save reports. This version will not write over the file.",
+        )
     if version != VERSION:
-        raise ReportsUnreadable(f"{path.name} is not a reports file this Factcat reads.")
+        raise ReportsUnreadable(f"{path} is not a reports file this Factcat reads.")
     reports = data.get("reports")
     # A row we cannot place is refused whole: writing without it would lose it.
     if not isinstance(reports, list) or not all(_valid(r) for r in reports):
-        raise ReportsUnreadable(f"{path.name} is not a Factcat reports file.")
+        raise ReportsUnreadable(f"{path} is not a Factcat reports file.")
     return reports
 
 
@@ -344,6 +363,10 @@ def clean_name(raw: Any) -> str:
     return " ".join(str(raw or "").split())[:NAME_MAX].strip()
 
 
+def _copy_name(name: str) -> str:
+    return (name[: NAME_MAX - len(COPY_SUFFIX)].rstrip() + COPY_SUFFIX).strip()
+
+
 def default_name(kind: str, form: dict[str, Any]) -> str:
     if kind == "events":
         return clean_name(form.get("chart_title")) or KIND_LABELS[kind]
@@ -422,12 +445,14 @@ def listing(cfg: dict[str, Any] | None = None, user: dict[str, Any] | None = Non
     try:
         reports = _read()
     except ReportsUnreadable as exc:
-        return {"error": str(exc), "rows": []}
-    today = _now_in_zone(user).date()
+        return {"error": str(exc), "advice": exc.advice, "rows": []}
+    now = _now_in_zone(user)
+    today = now.date()
     rows = []
     for at, report in enumerate(reports):
         kind = report["kind"]
-        dates = range_words({**report["form"], **_calendar(user)}, _RANGE_KEYS[kind], today)
+        form = {**report["form"], **_calendar(user)}
+        dates = range_words(form, _RANGE_KEYS[kind], today)
         opened = ""
         if cfg.get(OPEN_REPORT_KEYS[kind]) == report["id"]:
             opened = "open" if same_form(kind, cfg, report["form"]) else "changed"
@@ -438,6 +463,7 @@ def listing(cfg: dict[str, Any] | None = None, user: dict[str, Any] | None = Non
                 "kind_label": KIND_LABELS[kind],
                 "name": _name(report),
                 "dates": dates["text"],
+                "dates_key": _dates_key(form, _RANGE_KEYS[kind], dates["fixed"], now),
                 "fixed": dates["fixed"],
                 "saved_at": str(report.get("saved_at") or ""),
                 "saved_label": saved_label(report.get("saved_at"), user),
@@ -447,7 +473,19 @@ def listing(cfg: dict[str, Any] | None = None, user: dict[str, Any] | None = Non
         )
     # Saves in the same second list the later one first.
     rows.sort(key=lambda row: (row["saved_at"], row.pop("at")), reverse=True)
-    return {"error": "", "rows": rows}
+    return {"error": "", "advice": "", "rows": rows}
+
+
+def _dates_key(form: dict[str, Any], key: str | None, fixed: bool, now: datetime) -> str:
+    """What the Dates column sorts by: ranges that move with today first,
+    shortest first, then typed dates by their first day."""
+    try:
+        first, last = window_days(_report_range_form(form, key) if key else form, now)
+    except (TypeError, ValueError, OverflowError):
+        return "2"
+    if fixed:
+        return "1:" + first.isoformat()
+    return f"0:{((last or now.date()) - first).days + 1:06d}"
 
 
 def _calendar(user: dict[str, Any]) -> dict[str, Any]:
@@ -468,10 +506,15 @@ def save_current(
         report = None if as_new else _open_report(reports, kind, cfg)
         now = _stamp()
         if report is None:
+            named = clean_name(name) or default_name(kind, clean)
+            source = _open_report(reports, kind, cfg)
+            # Made from a report and given no name of its own, it says it is the copy.
+            if as_new and source is not None and named == _name(source):
+                named = _copy_name(named)
             report = {
                 "id": _new_id(reports),
                 "kind": kind,
-                "name": clean_name(name) or default_name(kind, clean),
+                "name": named,
                 "form": clean,
                 "created_at": now,
                 "saved_at": now,
@@ -500,11 +543,10 @@ def duplicate(report_id: Any) -> dict[str, Any]:
         reports = _read()
         source = _need(reports, report_id)
         now = _stamp()
-        base = _name(source)[: NAME_MAX - len(COPY_SUFFIX)].rstrip()
         report = {
             **copy.deepcopy(source),
             "id": _new_id(reports),
-            "name": (base + COPY_SUFFIX).strip(),
+            "name": _copy_name(_name(source)),
             "created_at": now,
             "saved_at": now,
         }
@@ -528,7 +570,7 @@ def delete(report_id: Any) -> dict[str, Any]:
         _write(reports)
         if was_open:
             _save_mapping({key: ""}, undo=before)
-        _deleted[report["id"]] = (at, report, was_open)
+        _deleted[report["id"]] = (at, report, _essence(report["kind"], cfg) if was_open else None)
         return report
 
 
@@ -536,16 +578,16 @@ def undo_delete(report_id: Any) -> dict[str, Any]:
     with _lock:
         if report_id not in _deleted:
             raise ReportsError("That delete can no longer be undone.")
-        at, report, was_open = _deleted[report_id]
+        at, report, shown = _deleted[report_id]
         reports = _read()
         before = copy.deepcopy(reports)
         reports.insert(min(at, len(reports)), report)
         _write(reports)
         kind = report["kind"]
         cfg = load()
-        # Back on its screen only if that screen still shows this very form
-        # and has opened nothing since: never onto a form that is not its own.
-        if was_open and not cfg.get(OPEN_REPORT_KEYS[kind]) and same_form(kind, cfg, report["form"]):
+        # Back on its screen, unsaved changes and all, only if that screen has
+        # opened nothing since and still shows the form it showed at the delete.
+        if shown is not None and not cfg.get(OPEN_REPORT_KEYS[kind]) and _essence(kind, cfg) == shown:
             _save_mapping({OPEN_REPORT_KEYS[kind]: report["id"]}, undo=before)
         del _deleted[report_id]
         return report

@@ -13,13 +13,16 @@
     .reports-tools { margin-left: auto; display: flex; flex-wrap: wrap; gap: 0.5rem; }
     .reports-tools input { width: 14rem; max-width: 100%; font-size: 0.8rem; }
     .reports-tools select { width: auto; font-size: 0.8rem; }
+    .reports-tools input::placeholder { color: var(--fc-slate); opacity: 1; }
+    .reports-tools[hidden] { display: none; }
+    .reports-head h1:focus { outline: none; }
     .reports-page .report-ask-region .callout { margin: 0 0 0.75rem; }
     table.reports-list { width: 100%; min-width: 34rem; margin: 0; font-size: 0.8rem; }
     .reports-list td + td { white-space: nowrap; }
     .reports-list th { font-weight: 600; color: var(--fc-ink-soft); padding: 0.3rem 0.5rem; white-space: nowrap; }
     .reports-list td { padding: 0.5rem; vertical-align: middle; }
     .reports-list tr.asked td { background: var(--fc-ochre-wash); }
-    .reports-list tr[hidden] { display: none; }
+    .reports-list tr[hidden] { display: none !important; }
     .reports-list th button {
       margin: 0; padding: 0; background: none; border: 0; border-radius: 0;
       color: inherit; font: inherit; cursor: pointer;
@@ -33,18 +36,34 @@
       display: inline-block; margin-left: 0.35rem; padding: 0.08rem 0.45rem; white-space: nowrap;
       font-size: 0.7rem; border: 1px solid var(--fc-line); border-radius: 1rem; background: var(--fc-paper);
     }
-    .report-chip.changed { border-color: var(--fc-ochre); background: var(--fc-ochre-wash); color: var(--fc-ochre-deep); }
+    .report-chip.changed { border-color: var(--fc-ochre); background: var(--fc-ochre-wash); color: var(--fc-report-warn); }
     .reports-fixed { color: var(--fc-slate); }
     .reports-empty p { margin: 0 0 0.6rem; font-size: 0.84rem; }
     .reports-empty p + p, #reports-none { font-size: 0.78rem; color: var(--fc-slate); }
     .reports-empty .linkish { margin: 0; font-size: inherit; }
     .reports-empty[hidden], #reports-none[hidden] { display: none; }
+    /* No room for columns: each report is a block, its facts under its name. */
+    @media (max-width: 40rem) {
+      main.reports-page { padding: 1rem 0.75rem 6rem; }
+      table.reports-list, .reports-list thead, .reports-list tbody { display: block; min-width: 0; }
+      .reports-list thead tr { display: flex; flex-wrap: wrap; gap: 0 0.9rem; border-bottom: 1px solid var(--fc-line); }
+      .reports-list th { border: 0; padding: 0.3rem 0; }
+      .reports-list th:last-child { display: none; }
+      .reports-list tbody tr {
+        display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.5rem;
+        padding: 0.5rem 0; border-bottom: 1px solid var(--fc-line);
+      }
+      .reports-list td { grid-column: 1; padding: 0.1rem 0; border: 0; }
+      .reports-list td + td { white-space: normal; font-size: 0.74rem; color: var(--fc-ink-soft); }
+      .reports-list td.menu-cell { grid-column: 2; grid-row: 1; width: auto; }
+      .reports-tools, .reports-tools input { width: 100%; }
+    }
 {% endblock %}
 {% block body %}
 {% set rows = listing.rows %}
 <main class="reports-page">
   <div class="reports-head">
-    <h1>Reports</h1>
+    <h1 id="reports-title" tabindex="-1">Reports</h1>
     {% if rows %}
     <span class="reports-tools">
       <input id="reports-search" type="search" placeholder="Search by name" aria-label="Search by name" autocomplete="off">
@@ -58,7 +77,7 @@
   <div id="report-ask" class="report-ask-region" role="status"><div class="callout report-ask" hidden></div></div>
   {% if listing.error %}
   <div id="reports-unreadable" class="callout">
-    <p>{{ listing.error }} Saved reports cannot be listed or saved until it is repaired or moved away. Factcat will not write over it.</p>
+    <p>{{ listing.error }} {{ listing.advice }}</p>
   </div>
   {% else %}
   <div id="reports-empty" class="reports-empty"{% if rows %} hidden{% endif %}>
@@ -79,7 +98,7 @@
     </thead>
     <tbody>
       {% for row in rows %}
-      <tr data-id="{{ row.id }}" data-kind="{{ row.kind_label }}" data-kind-key="{{ row.kind }}" data-name="{{ row.name }}" data-dates="{{ row.dates }}" data-saved="{{ row.saved_at }}">
+      <tr data-id="{{ row.id }}" data-kind="{{ row.kind_label }}" data-kind-key="{{ row.kind }}" data-name="{{ row.name }}" data-dates="{{ row.dates_key }}" data-saved="{{ row.saved_at }}">
         <td>
           <button type="button" class="linkish report-open">{{ row.name }}</button>
           {% if row.open == "changed" %}<span class="report-chip changed">open · unsaved changes</span>
@@ -114,8 +133,9 @@ const listEl = document.getElementById("reports-list");
 const rowsOf = () => (listEl ? [...listEl.tBodies[0].rows] : []);
 
 async function openReport(tr) {
-  const data = await fcAskThenPost("/api/reports/open", { id: tr.dataset.id }, askBox, (asking) => {
-    tr.classList.toggle("asked", asking);
+  // One question at a time: asking about another report moves it and its mark.
+  const data = await fcAskThenPost("/api/reports/open", { id: tr.dataset.id }, askBox, tr.querySelector(".report-open"), (asking) => {
+    for (const row of rowsOf()) row.classList.toggle("asked", asking && row === tr);
   });
   if (!data) return;
   if (!data.ok) return fcReportFail(data);
@@ -160,16 +180,15 @@ async function duplicateReport(tr) {
 async function deleteReport(tr) {
   const data = await post("/api/reports/delete", { id: tr.dataset.id });
   if (!data.ok) return fcReportFail(data);
+  const shown = rowsOf().filter((row) => !row.hidden);
+  const next = shown[shown.indexOf(tr) + 1] || shown[shown.indexOf(tr) - 1];
   tr.remove();
   applyFilter();
-  showToast('Deleted "' + data.name + '".', "saved", {
-    label: "Undo",
-    run: async () => {
-      const back = await post("/api/reports/undo", { id: data.id });
-      if (!back.ok) return fcReportFail(back);
-      // The server decides where the row sits and what it has open.
-      location.reload();
-    },
+  (next ? next.querySelector(".report-open") : document.getElementById("reports-title")).focus();
+  fcOfferUndo({ id: data.id, name: data.name }, () => ({}), (back, text) => {
+    // The server decides where each row sits and what it has open; say so after the reload.
+    sessionStorage.setItem("fcToast", text);
+    location.reload();
   });
 }
 function applyFilter() {
@@ -185,6 +204,7 @@ function applyFilter() {
   const total = rowsOf().length;
   if (!listEl) return;
   listEl.hidden = !total;
+  document.querySelector(".reports-tools").hidden = !total;
   document.getElementById("reports-none").hidden = !total || shown > 0;
   document.getElementById("reports-empty").hidden = total > 0;
 }
@@ -208,6 +228,11 @@ for (const tr of rowsOf()) {
     else if (action === "duplicate") duplicateReport(tr);
     else if (action === "delete") deleteReport(tr);
   });
+}
+const said = sessionStorage.getItem("fcToast");
+if (said) {
+  sessionStorage.removeItem("fcToast");
+  showToast(said, "saved");
 }
 if (listEl) {
   for (const th of listEl.tHead.rows[0].cells) {

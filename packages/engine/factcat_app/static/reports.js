@@ -14,10 +14,11 @@ function fcMenu(btn, list, onPick) {
     else list.removeAttribute("aria-activedescendant");
   }
   const isOpen = () => !list.hidden;
-  function open() {
+  // Only a keyboard gets the mark on the first item: a pointer has its own.
+  function open(byKeyboard) {
     list.hidden = false;
     btn.setAttribute("aria-expanded", "true");
-    setActive(enabled()[0] || null);
+    setActive(byKeyboard ? enabled()[0] || null : null);
     list.focus();
   }
   function close(refocus) {
@@ -32,11 +33,12 @@ function fcMenu(btn, list, onPick) {
     close(true);
     onPick(opt.dataset.action, opt);
   }
-  btn.addEventListener("click", () => { if (isOpen()) close(true); else open(); });
+  // A click that Enter or Space made carries no pointer detail.
+  btn.addEventListener("click", (e) => { if (isOpen()) close(true); else open(e.detail === 0); });
   btn.addEventListener("keydown", (e) => {
     if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
     e.preventDefault();
-    open();
+    open(true);
   });
   list.addEventListener("click", (e) => pick(e.target.closest('[role="option"]')));
   list.addEventListener("keydown", (e) => {
@@ -58,14 +60,18 @@ function fcMenu(btn, list, onPick) {
     }
   });
   document.addEventListener("pointerdown", (e) => {
-    if (!btn.contains(e.target) && !list.contains(e.target)) close(false);
+    if (!isOpen() || btn.contains(e.target) || list.contains(e.target)) return;
+    close(false);
+    // The click may be landing on another control; only an orphaned focus comes back.
+    setTimeout(() => { if (document.activeElement === document.body) btn.focus(); }, 0);
   });
   return { open, close, isOpen };
 }
 
 // The one question the app asks before it replaces a form: in the page, never
 // a browser dialog. `answer` gets {save_first: true}, {force: true} or null.
-function fcAsk(box, ask, answer) {
+// Cancel and Escape hand focus back to `back`, the control that asked.
+function fcAsk(box, ask, answer, back) {
   box.textContent = "";
   const lead = document.createElement("b");
   lead.textContent = ask.lead;
@@ -76,7 +82,14 @@ function fcAsk(box, ask, answer) {
   const done = (choice) => () => {
     box.hidden = true;
     box.textContent = "";
+    box.onkeydown = null;
+    if (!choice && back) back.focus();
     answer(choice);
+  };
+  box.onkeydown = (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    done(null)();
   };
   const button = (label, cls, choice) => {
     const b = document.createElement("button");
@@ -97,7 +110,7 @@ function fcAsk(box, ask, answer) {
 
 // Posts an action that may come back with the question, and re-posts it with
 // the answer. Resolves with the final answer, or null when cancelled.
-function fcAskThenPost(url, body, box, onAsk) {
+function fcAskThenPost(url, body, box, back, onAsk) {
   return new Promise((resolve) => {
     post(url, body).then((data) => {
       if (!data.ok || !data.ask) return resolve(data);
@@ -106,9 +119,35 @@ function fcAskThenPost(url, body, box, onAsk) {
         if (onAsk) onAsk(false);
         if (!choice) return resolve(null);
         post(url, { ...body, ...choice }).then(resolve);
-      });
+      }, back);
     });
   });
+}
+
+// One Undo for every report deleted while its offer is still showing.
+const fcDeleted = { list: [], offer: null };
+function fcRestoredText(all) {
+  return all.length === 1 ? 'Restored "' + all[0].name + '"' : "Restored " + all.length + " reports";
+}
+function fcOfferUndo(entry, body, restored) {
+  const toast = document.getElementById("status");
+  if (!fcDeleted.offer || !toast.contains(fcDeleted.offer)) fcDeleted.list = [];
+  fcDeleted.list.push(entry);
+  const n = fcDeleted.list.length;
+  showToast(n === 1 ? 'Deleted "' + entry.name + '".' : "Deleted " + n + " reports.", "saved", {
+    label: "Undo",
+    run: async () => {
+      // Last out, first back: each returns to the place it was taken from.
+      const all = fcDeleted.list.splice(0).reverse();
+      let last = null;
+      for (const one of all) {
+        last = await post("/api/reports/undo", { ...body(), id: one.id });
+        if (!last.ok) return fcReportFail(last);
+      }
+      restored(last, fcRestoredText(all));
+    },
+  });
+  fcDeleted.offer = toast.querySelector("button");
 }
 
 function fcReportFail(data) {
@@ -139,8 +178,11 @@ function fcReportStrip(opts) {
     if (kept === null) kept = JSON.stringify(opts.form());
   }
 
+  // The field is as wide as its text up to a point, then cuts it; the title has it all.
   function sizeName() {
-    nameEl.size = Math.max(8, Math.min(60, (nameEl.value || nameEl.placeholder).length + 1));
+    const text = nameEl.value || nameEl.placeholder;
+    nameEl.size = Math.max(8, Math.min(60, text.length + 1));
+    nameEl.title = text;
   }
   function paint(next) {
     const moved = next.id !== report.id || next.name !== report.name;
@@ -151,6 +193,7 @@ function fcReportStrip(opts) {
     stateEl.textContent = next.label;
     stateEl.classList.toggle("changed", next.state === "changed");
     reasonEl.textContent = next.error || "";
+    reasonEl.title = next.error || "";
     reasonEl.hidden = !next.error;
     saveBtn.disabled = next.state === "saved" || !!next.error;
     saveBtn.title = next.error || "";
@@ -244,12 +287,6 @@ function fcReportStrip(opts) {
     nameEl.value = data.name;
     sizeName();
   }
-  async function undo(id) {
-    const data = await post("/api/reports/undo", body({ id: id }));
-    if (!data.ok) return fcReportFail(data);
-    paint(data.report);
-    showToast("Restored", "saved");
-  }
   async function act(action) {
     if (action === "save-as") return save(true);
     if (action === "rename") return nameEl.select();
@@ -268,10 +305,15 @@ function fcReportStrip(opts) {
       const data = await post("/api/reports/delete", body({ id: report.id }));
       if (!data.ok) return fcReportFail(data);
       paint(data.report);
-      return showToast('Deleted "' + data.name + '".', "saved", { label: "Undo", run: () => undo(data.id) });
+      return fcOfferUndo({ id: data.id, name: data.name }, body, (back, text) => {
+        paint(back.report);
+        showToast(text, "saved");
+      });
     }
     if (action === "new") {
-      const data = await fcAskThenPost("/api/reports/new", body({ name: nameEl.value }), askBox);
+      const data = await fcAskThenPost(
+        "/api/reports/new", body({ name: nameEl.value }), askBox, document.getElementById("report-menu-btn")
+      );
       if (!data) return;
       if (!data.ok) return fcReportFail(data);
       location.assign(data.url);
