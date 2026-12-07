@@ -18,6 +18,9 @@ Mutations that must fail:
 - post a leftover offset instead of the menu's (``applyCompareChoice``), or
   run without waiting for the menu:
   ``test_a_year_earlier_posts_the_offset_the_menu_names``;
+- spell the chosen option in full when the list is closed, never spell it in
+  full when it opens, or let the control size to its text (``syncCompareText``):
+  ``test_the_closed_control_reads_the_name_and_the_list_carries_the_dates``;
 - leave a refused choice enabled (``paintCompareOptions``):
   ``test_a_choice_the_server_refuses_is_disabled_with_its_sentence``.
 """
@@ -37,7 +40,8 @@ pytestmark = pytest.mark.ui
 pytest.importorskip("playwright.sync_api")
 
 NBSP = " "
-MINUS = "−"
+# The page's own number formatting writes a negative with this sign.
+MINUS = "-"
 BEFORE = [(date.fromisoformat(d) - timedelta(days=8)).isoformat() for d in DAYS]
 SENTENCE = "Compared with the 8 days before."
 OPTIONS = [
@@ -330,7 +334,8 @@ def test_a_year_earlier_posts_the_offset_the_menu_names(new_page, base_url):
     ev.page.select_option("#compare_choice", "year")
     # The dates in the chosen option do not resize the control or move its neighbours.
     assert ev.page.evaluate(width) == closed
-    assert closed == ev.page.evaluate("() => document.getElementById('range_choice').getBoundingClientRect().width")
+    ev.page.dispatch_event("#compare_choice", "pointerdown")
+    assert ev.page.evaluate(width) == closed
     ev.run_query()
     sent = ev.run_calls[-1]
     assert (sent["compare"], sent["compare_n"], sent["compare_unit"]) == ("offset", "52", "week")
@@ -388,4 +393,47 @@ def test_a_choice_the_server_refuses_is_disabled_with_its_sentence(new_page, bas
         ["previous", True, why, "Previous period"],
         ["year", True, why, "A year earlier"],
     ]
+    assert ev.errors == []
+
+
+def test_the_closed_control_reads_the_name_and_the_list_carries_the_dates(new_page, base_url):
+    ev = _open(new_page, base_url, {**COMPARED, "compare": ""}, run=_answer(_rows()))
+    read = """() => { const el = document.getElementById("compare_choice"); return {
+      shown: el.selectedOptions[0].textContent, title: el.title,
+      texts: [...el.options].map((o) => o.textContent), width: el.getBoundingClientRect().width,
+      keys: ["compare", "compare_n", "compare_unit"].map((k) => payload()[k]) }; }"""
+    start = ev.page.evaluate(read)
+    assert (start["shown"], start["title"], start["width"]) == ("No comparison", "", 152)
+    assert start["texts"][1].startswith("Previous period: ")
+    full = start["texts"][1:]
+
+    # A pick: the name alone when closed, its dates one hover away.
+    ev.page.select_option("#compare_choice", "previous")
+    picked = ev.page.evaluate(read)
+    assert (picked["shown"], picked["title"], picked["width"]) == ("Previous period", full[0], 152)
+    assert picked["texts"] == ["No comparison", "Previous period", full[1]]
+    assert picked["keys"][0] == "previous"
+
+    # About to open: every choice carries its dates, and the control does not grow.
+    ev.page.dispatch_event("#compare_choice", "pointerdown")
+    opened = ev.page.evaluate(read)
+    assert (opened["texts"], opened["width"]) == (["No comparison", *full], 152)
+    ev.page.focus("#compare_choice")
+    ev.page.evaluate("() => document.getElementById('compare_choice').blur()")
+    assert ev.page.evaluate(read)["shown"] == "Previous period"
+
+    # The keyboard: an arrow on the focused control picks the next choice.
+    ev.page.focus("#compare_choice")
+    ev.page.keyboard.press("ArrowDown")
+    keyed = ev.page.evaluate(read)
+    assert (keyed["shown"], keyed["title"]) == ("A year earlier", full[1])
+    assert keyed["texts"] == ["No comparison", full[0], "A year earlier"]
+    assert keyed["keys"] == ["offset", "52", "week"]
+    ev.page.keyboard.press("Alt+ArrowDown")
+    assert ev.page.evaluate(read)["texts"] == ["No comparison", *full]
+    ev.page.keyboard.press("Escape")
+    ev.run_query()
+    sent = ev.run_calls[-1]
+    assert (sent["compare"], sent["compare_n"], sent["compare_unit"]) == ("offset", "52", "week")
+    assert ev.page.evaluate(read)["shown"] == "A year earlier"
     assert ev.errors == []

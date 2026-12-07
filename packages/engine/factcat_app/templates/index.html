@@ -151,8 +151,8 @@
     }
     .results-toolbar #grain { min-width: 9.75rem; }
     .results-toolbar #range_choice { min-width: 11.5rem; }
-    /* One width whatever is chosen: the dates in an option must not move the toolbar. */
-    .results-toolbar #compare_choice { width: 11.5rem; }
+    /* Sized for the longest name, whatever is chosen or listed: the dates in an option must not move the toolbar. */
+    .results-toolbar #compare_choice { width: 9.5rem; }
     .results-toolbar .toolbar-extras {
       display: flex;
       flex-wrap: nowrap;
@@ -4072,14 +4072,24 @@ function applyCompareChoice() {
     document.getElementById("compare_n").value = opt.dataset.n;
     document.getElementById("compare_unit").value = opt.dataset.unit;
   }
-  // A closed select shows no option tooltip, so the chosen one's reason rides the control.
-  compareChoiceEl.title = (opt && opt.title) || "";
+  // Closed, the control shows a name only: its dates, or the reason it is refused, ride the title.
+  compareChoiceEl.title = (opt && (opt.title || (opt.value && opt.dataset.label))) || "";
+  syncCompareText(false);
+}
+// The list shows each choice with its dates; the closed control has room for
+// the chosen one's name only, so that option is spelled in full just while
+// the list may be open.
+function syncCompareText(listOpen) {
+  for (const opt of compareChoiceEl.options) {
+    const name = COMPARE_NAMES[opt.value];
+    opt.textContent = opt.selected && !listOpen ? name : (opt.dataset.label || name);
+  }
 }
 function paintCompareOptions(options, refusal) {
   for (const opt of compareChoiceEl.options) {
     if (!opt.value) continue;
     const told = (options || []).find((o) => o.value === opt.value);
-    opt.textContent = told ? told.label : COMPARE_NAMES[opt.value];
+    opt.dataset.label = told ? told.label : COMPARE_NAMES[opt.value];
     opt.disabled = told ? !!told.disabled : true;
     opt.title = told ? (told.reason || "") : (refusal || "");
     if (told && told.compare_n != null) {
@@ -4111,6 +4121,13 @@ function refreshCompareOptions() {
   return compareReady;
 }
 compareChoiceEl.addEventListener("change", applyCompareChoice);
+compareChoiceEl.addEventListener("pointerdown", () => syncCompareText(true));
+compareChoiceEl.addEventListener("keydown", (e) => {
+  // The keys that open the list; an arrow alone changes the choice and fires change.
+  if (e.key === " " || e.key === "F4" || (e.altKey && e.key.startsWith("Arrow"))) syncCompareText(true);
+  if (e.key === "Escape") syncCompareText(false);
+});
+compareChoiceEl.addEventListener("blur", () => syncCompareText(false));
 function scheduleEstimate() {
   clearTimeout(estimateTimer);
   estimateTimer = setTimeout(() => {
@@ -4426,7 +4443,7 @@ function changeText(row) {
   const change = changeOf(row);
   if (typeof change !== "number") return change;
   const pct = Math.round(change * 100);
-  return (pct > 0 ? "+" : pct < 0 ? "−" : "") + applySeps(String(Math.abs(pct))) + " %";
+  return (pct > 0 ? "+" : pct < 0 ? "-" : "") + applySeps(String(Math.abs(pct))) + " %";
 }
 // Raw exports keep the column numeric: the incomplete flag and the earlier
 // value already say why a change is missing.
