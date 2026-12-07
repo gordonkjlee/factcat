@@ -8,7 +8,7 @@ Mutations that must fail:
 - the strip stops asking the server after a change (``reportStrip.check()``
   dropped from ``scheduleEstimate``):
   ``test_the_strip_says_not_saved_then_saved_then_unsaved_changes``;
-- Enter in the name field is left to the form (``preventDefault`` dropped):
+- Enter in the name field is left to the form (its ``keydown`` branch dropped):
   ``test_the_name_is_typed_before_the_first_save_and_renames_at_once_after``;
 - a disabled action can be picked (``fcMenu`` ``pick``):
   ``test_the_menu_by_mouse_disables_what_cannot_apply``;

@@ -133,8 +133,8 @@ function fcReportStrip(opts) {
   let gen = 0;
   // The form the page loaded with: what "nothing to lose" is measured from.
   let baseline = null;
-  // The page's own spelling of the saved form: its load when that was the
-  // report unchanged, or the form it last saved. The server compares against it.
+  // The page's own spelling of the saved form: its load, when that was the
+  // report unchanged. The server measures from it until the report is saved again.
   let anchor = report.state === "saved" ? { id: report.id, saved_at: strip.dataset.savedAt, form: null } : null;
   function loaded() {
     if (baseline) return;
@@ -181,10 +181,8 @@ function fcReportStrip(opts) {
   }
   async function save(asNew) {
     ++gen;
-    const sent = body({ name: nameEl.value, as_new: !!asNew });
-    const data = await post("/api/reports/save", sent);
+    const data = await post("/api/reports/save", body({ name: nameEl.value, as_new: !!asNew }));
     if (!data.ok) return fcReportFail(data);
-    anchor = { id: data.report.id, saved_at: data.report.saved_at, form: sent.form };
     nameEl.value = data.report.name;
     paint(data.report);
     showToast("Saved", "saved");
