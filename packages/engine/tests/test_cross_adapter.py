@@ -775,6 +775,11 @@ def test_values_table_compiles_through_the_form_on_every_adapter(kind, sqlglot_w
     assert "fc_column_index" in sql and "fc_values" in sql
     assert "'login'" in sql  # the charted narrowing is baked into the relation
     assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
+    # With a comparison the index is read by each window and by the named pick.
+    both = events_sql_from_form({**form, "compare": "previous"}, managed=plan)
+    assert both.count("fc_column_index") == 3 * sql.count("fc_column_index")
+    assert both.count(" AS fc_cmp") == 2
+    assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
     # the index's own statements compile on this kind too
     for stmt in (
         managed.ensure_table_sql(form),
