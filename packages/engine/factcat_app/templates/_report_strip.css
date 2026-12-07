@@ -44,7 +44,9 @@
     }
     .report-reason[hidden] { display: none; }
     .report-actions { flex: none; margin-left: auto; display: flex; align-items: center; gap: 0.4rem; }
-    .report-actions > button, .report-ask-actions button {
+    /* Two classes: these must beat button.secondary and button.linkish on
+       weight, not on which stylesheet comes last. */
+    .report-strip .report-actions > button, .report-ask .report-ask-actions button {
       box-sizing: border-box; height: 1.75rem; margin: 0; padding: 0 0.8rem;
       border: 1px solid var(--fc-ink); font-size: 0.78rem; font-weight: 600; line-height: 1;
     }

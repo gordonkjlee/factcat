@@ -152,3 +152,36 @@ def test_the_swap_copies_the_old_files_mode_onto_the_new_one(monkeypatch):
     save({"table": "a.b.d"})
     assert [a for a, _ in copied] == [config_path()]
     assert load()["table"] == "a.b.d"
+
+
+def _temp_files():
+    return [p.name for p in config_path().parent.iterdir() if ".tmp" in p.name]
+
+
+def test_a_refused_write_to_a_read_only_file_leaves_no_temp_file_and_the_next_save_works(monkeypatch):
+    """The temp file takes the target's read-only bit; it must still be removed."""
+    save({"table": "a.b.c"})
+    os.chmod(config_path(), stat.S_IREAD)
+    real = os.replace
+
+    def refuse(src, dst):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(PermissionError):
+        save({"table": "a.b.d"})
+    assert _temp_files() == []
+    monkeypatch.setattr(os, "replace", real)
+    os.chmod(config_path(), stat.S_IREAD | stat.S_IWRITE)
+    save({"table": "a.b.e"})
+    assert load()["table"] == "a.b.e" and _temp_files() == []
+
+
+def test_a_read_only_temp_file_left_behind_does_not_refuse_the_next_save():
+    save({"table": "a.b.c"})
+    path = config_path()
+    stale = path.with_name(f"{path.stem}.{os.getpid()}.tmp{path.suffix}")
+    stale.write_text("{}", encoding="utf-8")
+    os.chmod(stale, stat.S_IREAD)
+    save({"table": "a.b.d"})
+    assert load()["table"] == "a.b.d" and _temp_files() == []

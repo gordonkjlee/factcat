@@ -6,6 +6,7 @@ import copy
 import json
 import os
 import shutil
+import stat
 import threading
 import time
 from pathlib import Path
@@ -265,11 +266,22 @@ def config_path() -> Path:
 MAPPING_LOCK = threading.RLock()
 
 
+def _discard(tmp: Path) -> None:
+    """Remove a temp file, read-only or not; a missing one is fine."""
+    try:
+        os.chmod(tmp, stat.S_IREAD | stat.S_IWRITE)
+        tmp.unlink()
+    except OSError:
+        pass
+
+
 def swap_file(path: Path, text: str) -> None:
     """Replace ``path`` with ``text`` whole: a temp file beside it, then a
     swap, so no reader meets half a file and a failed write leaves the old
     one. The temp name is this process's own."""
     tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp{path.suffix}")
+    # One left by a refused write must not refuse the next.
+    _discard(tmp)
     try:
         tmp.write_text(text, encoding="utf-8")
         if path.exists():
@@ -285,10 +297,7 @@ def swap_file(path: Path, text: str) -> None:
                     raise
                 time.sleep(0.02)
     except OSError:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
+        _discard(tmp)
         raise
 
 
