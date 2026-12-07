@@ -16,7 +16,13 @@ Mutations that must fail:
   ``test_earlier_window_at_a_fixed_clock`` and
   ``test_earlier_rows_stop_where_the_chart_window_starts``;
 - put both windows under one row limit:
-  ``test_the_row_limit_applies_to_each_window``.
+  ``test_the_row_limit_applies_to_each_window``;
+- drop the ``fc_roll`` flag from a comparison's arms (``roll=None``):
+  ``test_a_volume_card_beside_an_active_card_keeps_its_weeks``;
+- reduce the earlier window's Active days on the chart's form instead of
+  its own: ``test_active_weeks_of_a_month_stop_at_each_months_last_day``;
+- drop the ``i < len(old_grid)`` guard:
+  ``test_a_longer_month_has_nothing_under_its_last_days``.
 """
 
 from __future__ import annotations
@@ -36,6 +42,7 @@ from factcat_app import config
 from factcat_app.main import app
 from factcat_app.query import (
     COMPARE_CUT_NOTE,
+    COMPARE_RANGE_REASON,
     ROW_CAP_NOTE,
     WAREHOUSE_KINDS,
     _period_grid,
@@ -216,6 +223,11 @@ def test_earlier_hours_agree_with_the_sql_bounds_on_duckdb():
         ({"grain": "month", "range_mode": "this", "range_unit": "month"}, 3, "week"),
         ({"grain": "week", "range_mode": "custom", "custom_kind": "absolute",
           "start_date": "2026-10-07", "end_date": "2026-10-20"}, 1, "month"),
+        # custom days a calendar year back would put 1 March over 29 February
+        ({"range_mode": "custom", "custom_kind": "absolute",
+          "start_date": "2025-02-27", "end_date": "2025-03-03"}, 1, "year"),
+        ({"range_mode": "custom", "custom_kind": "absolute",
+          "start_date": "2024-03-15", "end_date": "2024-03-30"}, 1, "month"),
     ],
 )
 def test_an_offset_the_window_cannot_take_is_refused_in_a_sentence(form, n, unit):
@@ -232,10 +244,42 @@ def test_a_general_offset_moves_the_window_by_whole_units():
     months = {"grain": "month", "range_mode": "this", "range_unit": "month",
               "compare": "offset", "compare_n": 1, "compare_unit": "quarter"}
     assert window_days(earlier_form(months), NOW) == (d("2026-08-01"), d("2026-08-31"))
-    # Custom dates a month back keep their days; a day its month lacks is the last one.
-    custom = {"range_mode": "custom", "custom_kind": "absolute", "start_date": "2024-03-15",
-              "end_date": "2024-03-30", "compare": "offset", "compare_n": 1, "compare_unit": "month"}
-    assert window_days(earlier_form(custom), NOW) == (d("2024-02-15"), d("2024-02-28"))
+    # Custom whole months move by months, whatever their lengths.
+    custom = {"grain": "month", "range_mode": "custom", "custom_kind": "absolute",
+              "start_date": "2024-03-01", "end_date": "2024-05-31",
+              "compare": "offset", "compare_n": 1, "compare_unit": "quarter"}
+    assert window_days(earlier_form(custom), NOW) == (d("2023-12-01"), d("2024-02-29"))
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        # the days before the first date there is
+        {"range_mode": "custom", "custom_kind": "absolute", "start_date": "0001-01-01",
+         "end_date": "0001-01-05", "compare": "previous"},
+        {"range_mode": "custom", "custom_kind": "absolute", "start_date": "0001-01-01",
+         "end_date": "0001-01-05", "compare": "offset", "compare_n": 52, "compare_unit": "week"},
+        {"grain": "month", "range_mode": "custom", "custom_kind": "absolute",
+         "start_date": "0001-01-01", "end_date": "0001-03-31", "compare": "previous"},
+        # further back than any year
+        {"grain": "month", "range_mode": "this", "range_unit": "year",
+         "compare": "offset", "compare_n": 3650, "compare_unit": "year"},
+    ],
+)
+def test_an_earlier_window_no_date_can_hold_is_refused_before_any_job(api, con, form):
+    client, warehouse = api
+    with pytest.raises(ValueError) as caught:
+        events_sql_from_form(_form(**form))
+    assert str(caught.value) == COMPARE_RANGE_REASON
+    paths = ["/api/run", "/api/sql", "/api/estimate"]
+    if form["compare"] == "previous":
+        # The menu dates its own two choices, whatever offset is posted.
+        paths.append("/api/compare_options")
+    for path in paths:
+        res = client.post(path, json={**BODY, **form})
+        assert res.status_code == 400, path
+        assert res.json()["error"] == COMPARE_RANGE_REASON, path
+    assert not warehouse.run.called
 
 
 @pytest.mark.parametrize(
@@ -333,7 +377,7 @@ def _paired(form, current, earlier, now):
 
 
 def _cells(rows, *keys):
-    keys = keys or ("bucket", "value", "prev", "prev_bucket")
+    keys = keys or ("bucket", "value", "fc_prev", "fc_prev_bucket")
     return [tuple(row.get(k) for k in keys) for row in rows]
 
 
@@ -431,7 +475,7 @@ def test_hours_pair_and_only_the_current_hour_is_partial():
         [{"bucket": "2026-11-18 04:00:00", "value": 1}, {"bucket": "2026-11-18 07:00:00", "value": 2}],
         NOW,
     )
-    assert _cells(rows, "bucket", "value", "prev", "prev_bucket", "incomplete") == [
+    assert _cells(rows, "bucket", "value", "fc_prev", "fc_prev_bucket", "incomplete") == [
         ("2026-11-18 07:00:00", 5, 1, "2026-11-18 04:00:00", False),
         ("2026-11-18 08:00:00", 0, 0, "2026-11-18 05:00:00", False),
         ("2026-11-18 09:00:00", 0, 0, "2026-11-18 06:00:00", False),
@@ -460,7 +504,7 @@ def test_hours_pair_across_a_clock_change():
     assert cells[1] == ("2026-03-29 02:00:00", 3, 8, "2026-03-28 01:00:00")
     assert cells[-1] == ("2026-03-29 23:00:00", 0, 0, "2026-03-28 22:00:00")
     # The earlier day's last hour is past the current axis: not returned.
-    assert 99 not in [row["prev"] for row in rows]
+    assert 99 not in [row["fc_prev"] for row in rows]
 
 
 @pytest.mark.parametrize(
@@ -508,10 +552,10 @@ def test_a_range_in_progress_is_compared_point_for_point():
         NOW,
     )
     assert len(rows) == 18
-    assert _cells(rows, "bucket", "value", "prev", "prev_bucket", "incomplete")[-1] == (
+    assert _cells(rows, "bucket", "value", "fc_prev", "fc_prev_bucket", "incomplete")[-1] == (
         "2026-11-18", 2, 7, "2026-10-18", True,
     )
-    assert 9 not in [row["prev"] for row in rows]
+    assert 9 not in [row["fc_prev"] for row in rows]
 
 
 def test_a_line_with_no_earlier_rows_has_no_earlier_value():
@@ -525,7 +569,7 @@ def test_a_line_with_no_earlier_rows_has_no_earlier_value():
          {"bucket": "2024-02-28", "country": "DE", "value": 50}],
         datetime(2024, 6, 1, tzinfo=timezone.utc),
     )
-    assert _cells(rows, "bucket", "country", "value", "prev", "prev_bucket") == [
+    assert _cells(rows, "bucket", "country", "value", "fc_prev", "fc_prev_bucket") == [
         ("2024-03-01", "UK", 5, 4, "2024-02-28"),
         ("2024-03-01", "US", 6, None, "2024-02-28"),
         ("2024-03-02", "UK", 0, 0, "2024-02-29"),
@@ -559,21 +603,26 @@ def test_an_empty_earlier_window_still_names_its_dates():
     assert meta["sentence"] == "Compared with 28 Feb to 29 Feb, the 2 days before."
 
 
-def test_an_earlier_period_is_never_marked_partial():
-    """A custom range that reaches into the future is compared with a window
-    holding today; today is partial on the chart, never under it."""
-    form = _previous(_custom("2026-11-19", "2026-11-20"))
-    old = earlier_form(form)
-    assert window_days(old, NOW) == (d("2026-11-17"), d("2026-11-18"))
-    today = [{"bucket": "2026-11-18", "value": 1}]
-    assert annotate_incomplete(today, old, now=NOW) == [dict(today[0], incomplete=False)]
-    assert annotate_incomplete(today, {**form, "start_date": "2026-11-17"}, now=NOW) == [
-        dict(today[0], incomplete=True)
+def test_a_longer_month_has_nothing_under_its_last_days():
+    """March over February: 31 points over 28. The last three have no
+    earlier period at all, which is not the same as an earlier 0."""
+    form = _previous({"measure": "total", "range_mode": "previous", "range_unit": "month"})
+    rows, meta = _paired(
+        form,
+        [{"bucket": "2026-03-01", "value": 1}, {"bucket": "2026-03-31", "value": 2}],
+        [{"bucket": "2026-02-01", "value": 5}, {"bucket": "2026-02-28", "value": 6}],
+        datetime(2026, 4, 10, 9, tzinfo=timezone.utc),
+    )
+    cells = _cells(rows)
+    assert len(cells) == 31
+    assert cells[0] == ("2026-03-01", 1, 5, "2026-02-01")
+    assert cells[27] == ("2026-03-28", 0, 6, "2026-02-28")
+    assert cells[28:] == [
+        ("2026-03-29", 0, None, None),
+        ("2026-03-30", 0, None, None),
+        ("2026-03-31", 2, None, None),
     ]
-    hours = _previous({"grain": "hour", "range_mode": "last", "range_unit": "hour", "range_n": 3})
-    hour = [{"bucket": "2026-11-18 10:00:00", "value": 1}]
-    assert annotate_incomplete(hour, earlier_form(hours), now=NOW)[0]["incomplete"] is False
-    assert annotate_incomplete(hour, hours, now=NOW)[0]["incomplete"] is True
+    assert meta["sentence"] == "Compared with 1 Feb to 28 Feb, the month before."
 
 
 def test_a_cut_earlier_window_is_not_shown():
@@ -591,7 +640,7 @@ def test_a_cut_earlier_window_is_not_shown():
     assert meta["sentence"] == "Compared with 27 Feb to 29 Feb, the 3 days before."
     rows, meta = pair_compare(current, [{"bucket": "2024-02-28", "value": 4}], form, now=now)
     assert (meta["shown"], meta["truncated"]) == (True, False)
-    assert rows[0]["prev_bucket"] == "2024-02-27"
+    assert rows[0]["fc_prev_bucket"] == "2024-02-27"
 
 
 def test_the_flag_column_is_split_off_and_dropped():
@@ -699,7 +748,7 @@ def _chart(con, form, now=LATER):
 
 def _own(rows) -> list[dict]:
     """The chart's own cells, in an order that does not depend on arrival."""
-    own = [{k: v for k, v in r.items() if k not in ("prev", "prev_bucket")} for r in rows]
+    own = [{k: v for k, v in r.items() if k not in ("fc_prev", "fc_prev_bucket")} for r in rows]
     return sorted(own, key=lambda r: sorted((k, str(v)) for k, v in r.items()))
 
 
@@ -719,7 +768,7 @@ def test_one_card_gains_the_earlier_value_and_no_series_column(con):
         ("2026-11-03", 2, 1, "2026-10-30"),
         ("2026-11-04", 1, 1, "2026-10-31"),
     ]
-    assert all(set(row) == {"bucket", "value", "incomplete", "prev", "prev_bucket"} for row in rows)
+    assert all(set(row) == {"bucket", "value", "incomplete", "fc_prev", "fc_prev_bucket"} for row in rows)
     assert meta["sentence"] == "Compared with 28 Oct to 31 Oct, the 4 days before."
 
 
@@ -752,9 +801,9 @@ def test_the_earlier_values_are_that_windows_own_chart(con, extra):
     )
     assert before, "the earlier window has rows in this fixture"
     for series in {r.get("series") for r in rows}:
-        assert _line(rows, "prev", series=series) == _line(before, series=series)
+        assert _line(rows, "fc_prev", series=series) == _line(before, series=series)
         if plain.get("grain") != "day_of_week":
-            assert _line(rows, "prev_bucket", series=series) == _line(before, "bucket", series=series)
+            assert _line(rows, "fc_prev_bucket", series=series) == _line(before, "bucket", series=series)
 
 
 def test_the_pick_reads_the_chart_window_only(con):
@@ -769,9 +818,9 @@ def test_the_pick_reads_the_chart_window_only(con):
     rows, _meta = _chart(con, shared)
     assert {r["country"] for r in rows} == {"UK", "(other)"}
     assert _line(rows, series="signup", country="UK") == [2, 1, 0, 1]
-    assert _line(rows, "prev", series="signup", country="UK") == [0, 0, 1, 0]
-    assert _line(rows, "prev", series="signup", country="(other)") == [4, 2, 0, 0]
-    assert _line(rows, "prev", series="purchase", country="(other)") == [0, 0, 0, 1]
+    assert _line(rows, "fc_prev", series="signup", country="UK") == [0, 0, 1, 0]
+    assert _line(rows, "fc_prev", series="signup", country="(other)") == [4, 2, 0, 0]
+    assert _line(rows, "fc_prev", series="purchase", country="(other)") == [0, 0, 0, 1]
 
     one_card = _form(
         compare="previous", breakdowns=[{"breakdown_column": "country"}], top_n=1,
@@ -781,9 +830,9 @@ def test_the_pick_reads_the_chart_window_only(con):
     rows, _meta = _chart(con, one_card)
     assert "series" not in rows[0]
     assert _line(rows, country="UK") == [2, 1, 0, 1]
-    assert _line(rows, "prev", country="UK") == [0, 0, 1, 0]
+    assert _line(rows, "fc_prev", country="UK") == [0, 0, 1, 0]
     assert _line(rows, country="(other)") == [0, 0, 1, 0]
-    assert _line(rows, "prev", country="(other)") == [4, 2, 0, 0]
+    assert _line(rows, "fc_prev", country="(other)") == [4, 2, 0, 0]
 
     per_card = _form(
         compare="previous", top_n=1, breakdown_by_series=True,
@@ -795,10 +844,10 @@ def test_the_pick_reads_the_chart_window_only(con):
     assert "fc_shared_top" not in sql
     rows, _meta = _chart(con, per_card)
     assert {r["country"] for r in rows if r["series"] == "signup"} == {"UK", "(other)"}
-    assert _line(rows, "prev", series="signup", country="UK") == [0, 0, 1, 0]
-    assert _line(rows, "prev", series="signup", country="(other)") == [4, 2, 0, 0]
+    assert _line(rows, "fc_prev", series="signup", country="UK") == [0, 0, 1, 0]
+    assert _line(rows, "fc_prev", series="signup", country="(other)") == [4, 2, 0, 0]
     assert _line(rows, series="purchase", country="US") == [1, 0, 1, 0]
-    assert _line(rows, "prev", series="purchase", country="US") == [0, 0, 0, 1]
+    assert _line(rows, "fc_prev", series="purchase", country="US") == [0, 0, 0, 1]
 
 
 @pytest.mark.parametrize(
@@ -842,7 +891,7 @@ def test_the_row_limit_applies_to_each_window(con):
     assert [r["bucket"][:10] for r in earlier] == OCT[1:]
     rows, meta = _chart(con, form)
     assert (meta["shown"], meta["truncated"], meta["note"]) == (False, True, COMPARE_CUT_NOTE)
-    assert all("prev" not in row for row in rows)
+    assert all("fc_prev" not in row for row in rows)
     # A limit only the chart's window reaches cuts the chart, not the comparison.
     form = _form(compare="offset", compare_n=1, compare_unit="week", query_row_limit_run="4")
     rows, meta = _chart(con, form)
@@ -876,6 +925,74 @@ def test_the_fuse_without_a_comparison_is_spelled_as_before(con):
         plain = events_sql_from_form(_form(**extra))
         assert "fc_cmp" not in plain
         assert events_sql_from_form(_form(compare="", compare_n=3, compare_unit="week", **extra)) == plain
+
+
+def _prev_table(con) -> dict:
+    """A table whose own column is called ``prev``: 1 November over 31 October."""
+    con.execute("CREATE TABLE main.steps (account_id VARCHAR, occurred_at TIMESTAMP, prev VARCHAR)")
+    con.executemany(
+        "INSERT INTO main.steps VALUES (?, ?, ?)",
+        [("a1", "2026-10-31 09:00:00", "cart"),
+         ("a1", "2026-11-01 09:00:00", "cart"),
+         ("a2", "2026-11-01 10:00:00", "cart"),
+         ("a3", "2026-11-01 11:00:00", "home")],
+    )
+    return _form(table="memory.main.steps", start_date="2026-11-01", end_date="2026-11-01",
+                 breakdowns=[{"breakdown_column": "prev"}])
+
+
+def test_a_callers_column_called_prev_stays_a_group(con):
+    """The earlier value travels under our own prefix, so a group column a
+    caller named ``prev`` is two lines with or without a comparison."""
+    plain = _prev_table(con)
+    want = [{"bucket": "2026-11-01", "prev": "cart", "value": 2, "incomplete": False},
+            {"bucket": "2026-11-01", "prev": "home", "value": 1, "incomplete": False}]
+    assert _own(_chart(con, plain)[0]) == want
+    rows, _meta = _chart(con, {**plain, "compare": "previous"})
+    assert sorted(rows, key=lambda r: r["prev"]) == [
+        {**want[0], "fc_prev": 1, "fc_prev_bucket": "2026-10-31"},
+        {**want[1], "fc_prev": None, "fc_prev_bucket": "2026-10-31"},
+    ]
+
+
+@pytest.mark.parametrize("name", ["fc_prev", "fc_prev_bucket", "fc_cmp", "fc_roll", "FC_PREV"])
+def test_a_group_column_with_a_name_the_comparison_uses_is_refused(con, name):
+    grouped = _form(breakdowns=[{"breakdown_column": name}])
+    assert f"AS {name}" in events_sql_from_form(grouped)
+    with pytest.raises(ValueError) as caught:
+        events_sql_from_form({**grouped, "compare": "previous"})
+    assert str(caught.value) == (
+        f'A chart grouped by a column named "{name}" cannot carry a comparison: '
+        "the comparison uses that name."
+    )
+    per_card = _form(compare="previous", breakdown_by_series=True,
+                     series=[{"event": "signup"}, {"event": "purchase", "breakdown_column": name}])
+    with pytest.raises(ValueError, match="cannot carry a comparison"):
+        events_sql_from_form(per_card)
+
+
+def test_a_volume_card_beside_an_active_card_keeps_its_weeks(con):
+    """Two weeks from 26 October over the two from 12 October. Signups are
+    counted per week (9 and 3, over 0 and 1); only the Active card's days
+    are reduced to a week's last day."""
+    form = _form(
+        grain="week", start_date="2026-10-26", end_date="2026-11-08", compare="previous",
+        series=[{"event": "purchase", "measure": "active", "window_days": 7},
+                {"event": "signup", "measure": "total"}],
+    )
+    assert events_sql_from_form(form).count(" AS fc_roll") == 4
+    rows, meta = _chart(con, form)
+    assert meta["sentence"] == "Compared with 12 Oct to 25 Oct, the 14 days before."
+    assert all("fc_roll" not in row and "fc_cmp" not in row for row in rows)
+    assert _cells([r for r in rows if r["series"] == "signup"]) == [
+        ("2026-10-26", 9, 0, "2026-10-12"),
+        ("2026-11-02", 3, 1, "2026-10-19"),
+    ]
+    # Purchasers in the 7 days to each Sunday: a1 to 1 November, a3 to the 8th.
+    active = "purchase · Weekly active users (7 days)"
+    assert _line(rows, series=active) == [1, 1]
+    # No purchase in the earlier weeks or the 6 days before them: no earlier line.
+    assert _line(rows, "fc_prev", series=active) == [None, None]
 
 
 def test_the_event_volume_panel_keeps_to_the_chart_window(con):
@@ -943,6 +1060,62 @@ def test_active_weeks_match_brute_force_in_both_windows(monkeypatch, window, wee
     assert meta["last"] == (weeks[0] - timedelta(days=1)).isoformat()
 
 
+def _month_before(first: date) -> tuple[date, date]:
+    last = first - timedelta(days=1)
+    return last.replace(day=1), last
+
+
+@pytest.mark.parametrize("window", [1, 7])
+@pytest.mark.parametrize("week_start", ["monday", "sunday"])
+def test_active_weeks_of_a_month_stop_at_each_months_last_day(monkeypatch, window, week_start):
+    """Last month by week over the month before it. A month rarely ends on a
+    week's last day, so each month's final week reads the value on that
+    month's own last day, never on a day of the next month."""
+    monkeypatch.setattr("factcat_app.query.WAREHOUSE_KINDS", (*WAREHOUSE_KINDS, "duckdb"))
+    rng = random.Random(58)
+    seen = [
+        (f"u{i}", TODAY - timedelta(days=rng.randint(0, 110)))
+        for i in range(12)
+        for _ in range(rng.randint(2, 9))
+    ]
+    con = duckdb.connect()
+    con.execute("CREATE TABLE main.events (user_id VARCHAR, occurred_at TIMESTAMP)")
+    con.executemany(
+        "INSERT INTO main.events VALUES (?, ?)", [(u, f"{at} 12:00:00") for u, at in seen]
+    )
+
+    def truth(day: date) -> int:
+        return len({u for u, at in seen if day - timedelta(days=window - 1) <= at <= day})
+
+    def week_of(day: date) -> date:
+        back = (day.weekday() + 1) % 7 if week_start == "sunday" else day.weekday()
+        return day - timedelta(days=back)
+
+    def points(first: date, last: date) -> list[tuple[str, int]]:
+        out, week = [], week_of(first)
+        while week <= last:
+            out.append((week.isoformat(), truth(min(week + timedelta(days=6), last))))
+            week += timedelta(days=7)
+        return out
+
+    form = {
+        "kind": "duckdb", "table": "memory.main.events", "entity": "user_id",
+        "event_time": "occurred_at", "event_time_tz": "reporting", "measure": "active",
+        "window_days": window, "grain": "week", "week_start": week_start,
+        "range_mode": "previous", "range_unit": "month", "exact": True, "compare": "previous",
+    }
+    now = datetime.combine(TODAY, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=12)
+    rows, meta = _chart(con, form, now=now)
+    this = _month_before(TODAY.replace(day=1))
+    before = _month_before(this[0])
+    assert (meta["first"], meta["last"]) == (before[0].isoformat(), before[1].isoformat())
+    now_points, old_points = points(*this), points(*before)
+    under = old_points + [(None, None)] * len(now_points)
+    assert _cells(rows) == [
+        (week, value, under[i][1], under[i][0]) for i, (week, value) in enumerate(now_points)
+    ]
+
+
 # ---- the endpoints -----------------------------------------------------------
 
 BODY = {
@@ -978,10 +1151,10 @@ def test_run_pairs_the_windows_and_says_what_it_compared(api):
     body = client.post("/api/run", json=form).json()
     assert body["ok"] is True
     assert body["rows"] == [
-        {"bucket": "2026-11-01", "value": 3, "incomplete": False, "prev": 7,
-         "prev_bucket": "2026-10-30"},
-        {"bucket": "2026-11-02", "value": 1, "incomplete": False, "prev": 9,
-         "prev_bucket": "2026-10-31"},
+        {"bucket": "2026-11-01", "value": 3, "incomplete": False, "fc_prev": 7,
+         "fc_prev_bucket": "2026-10-30"},
+        {"bucket": "2026-11-02", "value": 1, "incomplete": False, "fc_prev": 9,
+         "fc_prev_bucket": "2026-10-31"},
     ]
     assert "fc_cmp" not in str(body["rows"])
     assert body["series_order"] == []
@@ -1013,13 +1186,13 @@ def test_run_keeps_an_overlays_series_and_strips_the_flags(api):
     ).json()
     assert body["ok"] is True, body
     assert body["series_order"] == [name, "purchase"]
-    assert [(r["bucket"], r["series"], r["value"], r["prev"]) for r in body["rows"]] == [
+    assert [(r["bucket"], r["series"], r["value"], r["fc_prev"]) for r in body["rows"]] == [
         ("2026-11-01", name, 2, 4),
         ("2026-11-01", "purchase", 5, None),
         ("2026-11-02", name, 0, 0),
         ("2026-11-02", "purchase", 0, None),
     ]
-    assert all(set(r) == {"bucket", "series", "value", "incomplete", "prev", "prev_bucket"}
+    assert all(set(r) == {"bucket", "series", "value", "incomplete", "fc_prev", "fc_prev_bucket"}
                for r in body["rows"])
     # The pane names both captions; each is one comment line.
     head = body["sql"].split("\n")[:2]
@@ -1141,5 +1314,17 @@ def test_a_saved_comparison_is_inert_on_the_page(api):
     config.save({**BODY, "compare": "previous"})
     html = client.get("/events").text
     assert 'name="compare"' not in html and 'id="compare"' not in html
-    assert 'new Set(["bucket", "value", "incomplete", "prev", "prev_bucket"])' in html
-    assert 'k !== "prev" && k !== "prev_bucket"' in html
+    assert 'new Set(["bucket", "value", "incomplete", "fc_prev", "fc_prev_bucket"])' in html
+    assert 'k !== "fc_prev" && k !== "fc_prev_bucket"' in html
+    # A caller's own column called prev is a group to the page, as it always was.
+    assert '"prev"' not in html and '"prev_bucket"' not in html
+
+
+def test_without_a_comparison_a_column_called_prev_reaches_the_page(api):
+    client, warehouse = api
+    rows = [{"bucket": "2026-11-01", "prev": "cart", "prev_bucket": "x", "value": 2}]
+    warehouse.run.return_value = QueryResult(rows=rows)
+    form = {**BODY, "breakdowns": [{"breakdown_column": "prev"}, {"breakdown_column": "prev_bucket"}]}
+    body = client.post("/api/run", json=form).json()
+    assert body["rows"][0] == {**rows[0], "incomplete": False}
+    assert "compare" not in body

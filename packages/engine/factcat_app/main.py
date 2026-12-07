@@ -1079,7 +1079,10 @@ async def api_run(request: Request) -> JSONResponse:
     note = active_caption(form, asked_at)
     compared = None
     if earlier_rows is not None:
-        rows, compared = pair_compare(rows, earlier_rows, form, now=asked_at)
+        try:
+            rows, compared = pair_compare(rows, earlier_rows, form, now=asked_at)
+        except (ValueError, OverflowError) as exc:
+            return _fail(exc, sql)
     body: dict[str, Any] = {
         "ok": True,
         "sql": _pane_sql(sql, note, compared and compared["sentence"]),

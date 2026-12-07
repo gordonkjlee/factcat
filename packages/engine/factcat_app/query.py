@@ -651,11 +651,22 @@ def earlier_form(form: dict[str, Any]) -> dict[str, Any]:
     return {**form, _WINDOW_KEY: _EARLIER}
 
 
-def _add_months(d: date, months: int) -> date:
-    """``d`` moved by whole months; a day its new month lacks becomes that month's last."""
-    index = d.year * 12 + d.month - 1 + months
-    first = date(index // 12, index % 12 + 1, 1)
-    return first + timedelta(days=min(d.day, (_grain_next(first, "month", "") - first).days) - 1)
+COMPARE_RANGE_REASON = "The earlier period falls outside the dates a chart can show."
+
+
+def _days_back(d: date, days: int) -> date:
+    try:
+        return d - timedelta(days=days)
+    except OverflowError:
+        raise ValueError(COMPARE_RANGE_REASON) from None
+
+
+def _months_back(first: date, months: int) -> date:
+    """A month's first day, moved back by whole months."""
+    try:
+        return _period_start_shifted(first, "month", "", -months)
+    except ValueError:
+        raise ValueError(COMPARE_RANGE_REASON) from None
 
 
 def _offset_in(n: int, unit: str, into: str) -> int | None:
@@ -712,8 +723,8 @@ def _compare_bounds(
             first, stop = start[1], end[1]
             if counted == "month":
                 months = (stop.year - first.year) * 12 + stop.month - first.month
-                return ("day", _add_months(first, -months)), start
-            return ("day", first - (stop - first)), start
+                return ("day", _months_back(first, months)), start
+            return ("day", _days_back(first, (stop - first).days)), start
         return ("hours_ago", 2 * start[1]), start
     n, unit = _compare_offset(form)
     refused = ValueError(
@@ -730,13 +741,13 @@ def _compare_bounds(
         )
     if start[0] == "day":
         if unit in _DAYS_IN:
-            days = timedelta(days=n * _DAYS_IN[unit])
-            return ("day", start[1] - days), ("day", end[1] - days)
-        if counted == "week":
+            days = n * _DAYS_IN[unit]
+            return ("day", _days_back(start[1], days)), ("day", _days_back(end[1], days))
+        # Only whole months move by months: days would pair with other dates.
+        if counted != "month":
             raise refused
-        first = _add_months(start[1], -n * _MONTHS_IN[unit])
-        stop = _add_months(end[1], -n * _MONTHS_IN[unit])
-        return ("day", first), ("day", max(stop, first + timedelta(days=1)))
+        months = n * _MONTHS_IN[unit]
+        return ("day", _months_back(start[1], months)), ("day", _months_back(end[1], months))
     if unit not in _DAYS_IN:
         raise refused
     hours = 24 * n * _DAYS_IN[unit]
@@ -925,8 +936,7 @@ def annotate_incomplete(
         form_grain = "day"
     if grain is None:
         grain = form_grain
-    # An earlier window is whole periods; today's rule does not reach it.
-    if grain in _CYCLIC_GRAINS or form.get(_WINDOW_KEY) == _EARLIER:
+    if grain in _CYCLIC_GRAINS:
         return [dict(row, incomplete=False) for row in rows]
     if now is None:
         now = _now_in_zone(form)
@@ -1214,6 +1224,9 @@ def fill_periods(
 
 
 COMPARE_FLAG = "fc_cmp"
+COMPARE_PREV = "fc_prev"
+COMPARE_PREV_BUCKET = "fc_prev_bucket"
+_COMPARE_RESERVED = frozenset({COMPARE_FLAG, COMPARE_PREV, COMPARE_PREV_BUCKET, "fc_roll"})
 COMPARE_CUT_NOTE = (
     "The earlier period returned more rows than the result row limit, "
     "so the comparison is not shown."
@@ -1245,7 +1258,13 @@ def _span_text(first: date, last: date, today: date) -> str:
 
 
 def _compare_span(form: dict[str, Any], now: datetime) -> tuple[date, date]:
-    first, last = window_days(earlier_form(form), now)
+    """The earlier window's first and last day; refused when no date can hold them."""
+    old = earlier_form(form)
+    _window_bounds(old)
+    try:
+        first, last = window_days(old, now)
+    except (ValueError, OverflowError):
+        raise ValueError(COMPARE_RANGE_REASON) from None
     return first, first if last is None else max(first, last)
 
 
@@ -1299,13 +1318,15 @@ def pair_compare(
     *,
     now: datetime,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """The chart's rows with ``prev`` and ``prev_bucket``, and the ``compare`` object.
+    """The chart's rows with ``fc_prev`` and ``fc_prev_bucket``, and the ``compare`` object.
 
     ``rows`` are the finished current rows; ``earlier_rows`` come straight
     from the query. A period is paired with the one at its own position in
-    the earlier window's grid, never by date arithmetic, so month lengths,
-    leap days and clock changes cannot move a pair. A cyclic grain pairs
-    slot with slot. Earlier periods past the current axis are dropped.
+    the earlier window's grid, never by date arithmetic, so a month sits
+    over a month whatever their lengths and a clock change cannot move a
+    pair. A cyclic grain pairs slot with slot. Earlier periods past the
+    current axis are dropped; a current period past the earlier grid has
+    nothing under it.
     """
     old = earlier_form(form)
     first, last = _compare_span(form, now)
@@ -1333,10 +1354,10 @@ def pair_compare(
     out: list[dict[str, Any]] = []
     for row in rows:
         i = position.get(_period_key(row.get("bucket"), grain))
-        item = dict(row, prev=None, prev_bucket=None)
+        item = {**row, COMPARE_PREV: None, COMPARE_PREV_BUCKET: None}
         if i is not None and i < len(old_grid):
-            item["prev"] = values.get((_line_of(row), old_grid[i]))
-            item["prev_bucket"] = _bucket_text(old_grid[i])
+            item[COMPARE_PREV] = values.get((_line_of(row), old_grid[i]))
+            item[COMPARE_PREV_BUCKET] = _bucket_text(old_grid[i])
         out.append(item)
     return out, meta
 
@@ -2887,12 +2908,22 @@ def _compare_sql(form: dict[str, Any], dialect: str, managed: Any) -> str:
     now_specs = [spec_from_form(form, unit=unit, managed=managed) for unit in units]
     old = earlier_form(form)
     old_specs = [spec_from_form(old, unit=unit, managed=managed) for unit in units]
+    _compare_span(form, _now_in_zone(form))
     label_sets = [spec.bd_labels() for spec in now_specs]
+    for label in (lab for labels in label_sets for lab in labels):
+        if label.lower() in _COMPARE_RESERVED:
+            raise ValueError(
+                f'A chart grouped by a column named "{label}" cannot carry a '
+                "comparison: the comparison uses that name."
+            )
     shared = (
         label_sets[0]
         if label_sets[0] and all(s == label_sets[0] for s in label_sets)
         else ()
     )
+    # Each arm reads its pick by name, as the chart-wide pick already is. A
+    # warehouse that evaluated an approximate pick again per reference could
+    # fold a borderline group differently in one arm; the exact pick cannot.
     picks: list[tuple[str, str]] = []
     tops: list[str | None]
     if overlay and now_specs[0].breakdowns and not _bool(form, "breakdown_by_series"):

@@ -229,7 +229,7 @@ def test_compare_runs_on_every_kind(kind, monkeypatch, tmp_path):
     body = client.post("/api/run", json=form).json()
     assert body["ok"] is True, body
     assert warehouse.run.call_count == 1
-    assert [(r["bucket"], r["value"], r["prev"], r["prev_bucket"]) for r in body["rows"]] == [
+    assert [(r["bucket"], r["value"], r["fc_prev"], r["fc_prev_bucket"]) for r in body["rows"]] == [
         ("2026-03-01", 2, 5, "2026-02-28")
     ]
     assert body["compare"]["sentence"].startswith("Compared with 28 Feb")

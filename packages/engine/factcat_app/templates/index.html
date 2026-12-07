@@ -4509,7 +4509,7 @@ function formatValue(v) {
 // One chart line per series and group together: two events split by the
 // same country are two lines, and a missing group reads (null) on each.
 function seriesFromRow(row) {
-  const skip = new Set(["bucket", "value", "incomplete", "prev", "prev_bucket"]);
+  const skip = new Set(["bucket", "value", "incomplete", "fc_prev", "fc_prev_bucket"]);
   const keys = Object.keys(row).filter((k) => !skip.has(k));
   return keys.map((k) => labelText(row[k])).join(" · ");
 }
@@ -5067,7 +5067,7 @@ form.addEventListener("submit", async (e) => {
     tableRows = orderRowsByCard((data.rows || []).map((row) => {
       const dims = {};
       Object.keys(row).forEach((k) => {
-        if (k !== "bucket" && k !== "value" && k !== "incomplete" && k !== "series" && k !== "prev" && k !== "prev_bucket") dims[k] = row[k];
+        if (k !== "bucket" && k !== "value" && k !== "incomplete" && k !== "series" && k !== "fc_prev" && k !== "fc_prev_bucket") dims[k] = row[k];
       });
       return {
         bucket: bucketLabel(row.bucket),
