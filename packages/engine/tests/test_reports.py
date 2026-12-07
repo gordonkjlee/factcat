@@ -217,7 +217,7 @@ def test_a_failed_write_leaves_the_old_file_and_the_working_copy(client, monkeyp
     assert "Access is denied" in res.json()["error"] and "Nothing was changed" in res.json()["error"]
     assert reports.reports_path().read_bytes() == before
     assert config_path().read_bytes() == mapping
-    assert [p.name for p in reports.reports_path().parent.glob("*.tmp")] == []
+    assert [p.name for p in reports.reports_path().parent.iterdir() if ".tmp" in p.name] == []
     assert _stored(saved["id"])["form"]["grain"] == "week"
 
 

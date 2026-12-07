@@ -92,7 +92,8 @@ def _read() -> list[dict[str, Any]]:
 
 def _write(reports: list[dict[str, Any]]) -> None:
     path = reports_path()
-    tmp = path.with_name(path.name + ".tmp")
+    # Named so the ignore rule that covers the file covers a stray one of these.
+    tmp = path.with_name(f"{path.stem}.tmp{path.suffix}")
     try:
         tmp.write_text(
             json.dumps({"version": VERSION, "reports": reports}, indent=2) + "\n",

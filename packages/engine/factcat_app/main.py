@@ -262,7 +262,6 @@ def reports(request: Request) -> HTMLResponse:
             "mapping_ready": mapping_ready(cfg),
             "listing": reports_mod.listing(cfg, user),
             "kind_labels": reports_mod.KIND_LABELS,
-            "reports_file": reports_mod.reports_path().name,
         },
     )
 
