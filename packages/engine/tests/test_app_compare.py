@@ -1339,8 +1339,7 @@ def _between(html: str, start: str, end: str) -> str:
 
 
 def test_a_saved_comparison_comes_back_on_the_page(api):
-    """Mutations: drop ``compareKeyPart(body)`` from either key -> red;
-    write the option names into the template instead of the server's -> red."""
+    """Mutation: drop ``compareKeyPart(body)`` from either key -> red."""
     client, _warehouse = api
     config.save({**BODY, "compare": "offset", "compare_n": 52, "compare_unit": "week"})
     html = client.get("/events").text

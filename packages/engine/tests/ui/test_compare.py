@@ -13,7 +13,8 @@ Mutations that must fail:
 - compute a percentage for a partial period or a zero base (``changeOf``):
   ``test_a_line_chart_draws_the_earlier_period_fainter_and_under``;
 - drop the earlier bars' ``order``: ``test_bars_put_the_earlier_bar_beside_its_own``;
-- post a leftover offset instead of the menu's (``applyCompareChoice``):
+- post a leftover offset instead of the menu's (``applyCompareChoice``), or
+  run without waiting for the menu:
   ``test_a_year_earlier_posts_the_offset_the_menu_names``;
 - leave a refused choice enabled (``paintCompareOptions``):
   ``test_a_choice_the_server_refuses_is_disabled_with_its_sentence``.
@@ -311,9 +312,17 @@ def test_a_year_earlier_posts_the_offset_the_menu_names(new_page, base_url):
     assert ev.page.evaluate("() => chart.legend.legendItems.map((i) => i.text).pop()") == (
         "fainter line: previous period")
     # A range counted in months moves back by months: the menu says which, and Run waits for it.
+    held = []
+    ev.page.route("**/api/compare_options", lambda route: held.append(route))
     ev.page.select_option("#grain", "month")
     ev.page.click("#run")
-    ev.page.wait_for_function("document.getElementById('run').textContent === 'Run'")
+    ev.page.wait_for_timeout(400)
+    assert len(ev.run_calls) == 1 and held
+    for route in held:
+        route.continue_()
+    ev.page.wait_for_function("document.getElementById('compare_n').value === '12'")
+    ev.page.wait_for_timeout(400)
+    assert len(ev.run_calls) == 2
     sent = ev.run_calls[-1]
     assert (sent["grain"], sent["compare"], sent["compare_n"], sent["compare_unit"]) == (
         "month", "offset", "12", "month")

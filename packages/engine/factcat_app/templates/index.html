@@ -4989,9 +4989,8 @@ function drawChart() {
     });
   }
   const compared = datasets.length > current;
-  const twinOf = (ds) => (ds.fcEarlierOf != null ? datasets[ds.fcEarlierOf] : ds);
   const comparedLine = (ctx) => {
-    const ds = twinOf(ctx.dataset);
+    const ds = ctx.dataset;
     const row = ds.fcRows[ctx.dataIndex];
     const parts = [(multi ? ds.label + ": " : "") + formatValue(row ? row.value : null)];
     if (row && row.before != null) parts.push("before " + formatValue(row.before));
@@ -5081,7 +5080,7 @@ function drawChart() {
           callbacks: {
             title: (items) => {
               if (!items.length) return "";
-              const row = compareShown() ? twinOf(items[0].dataset).fcRows[items[0].dataIndex] : null;
+              const row = compareShown() ? items[0].dataset.fcRows[items[0].dataIndex] : null;
               // A cycle pairs a slot with itself: the sentence under the chart names the periods.
               return row && row.beforeBucket && row.beforeBucket !== items[0].label
                 ? items[0].label + " · compared with " + row.beforeBucket
