@@ -469,8 +469,10 @@ CLOSINGS = {
 }
 
 
+# With no pause a key can land on the control before its list has opened.
+@pytest.mark.parametrize("pause_ms", [0, 100])
 @pytest.mark.parametrize("steps", CLOSINGS.values(), ids=CLOSINGS.keys())
-def test_however_the_list_closes_the_control_reads_the_name(new_page, base_url, steps):
+def test_however_the_list_closes_the_control_reads_the_name(new_page, base_url, steps, pause_ms):
     ev = _open(new_page, base_url, COMPARED)
     read = """() => { const el = document.getElementById("compare_choice");
       return [el.selectedOptions[0].textContent, el.getBoundingClientRect().width, el.title]; }"""
@@ -488,7 +490,8 @@ def test_however_the_list_closes_the_control_reads_the_name(new_page, base_url, 
             ev.page.focus("#range_choice")
         else:
             ev.page.keyboard.press(step)
-        ev.page.wait_for_timeout(100)
+        ev.page.wait_for_timeout(pause_ms)
+    ev.page.wait_for_timeout(100)
     shown, width, _title = ev.page.evaluate(read)
     assert shown in ("Previous period", "A year earlier") and width == 152
     assert ev.errors == []
