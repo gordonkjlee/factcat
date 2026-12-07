@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import errno
 import json
 import os
 import shutil
@@ -279,6 +280,9 @@ def swap_file(path: Path, text: str) -> None:
     """Replace ``path`` with ``text`` whole: a temp file beside it, then a
     swap, so no reader meets half a file and a failed write leaves the old
     one. The temp name is this process's own."""
+    if path.exists() and not os.access(path, os.W_OK):
+        # A swap needs only the directory; a file closed to writing stays closed.
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
     tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp{path.suffix}")
     # One left by a refused write must not refuse the next.
     _discard(tmp)

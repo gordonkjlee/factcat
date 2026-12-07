@@ -185,3 +185,18 @@ def test_a_read_only_temp_file_left_behind_does_not_refuse_the_next_save():
     os.chmod(stale, stat.S_IREAD)
     save({"table": "a.b.d"})
     assert load()["table"] == "a.b.d" and _temp_files() == []
+
+
+def test_a_file_closed_to_writing_is_not_swapped_over(monkeypatch):
+    """A swap could replace a read-only file; the old in-place write could not."""
+    save({"table": "a.b.c"})
+    before = config_path().read_bytes()
+    os.chmod(config_path(), stat.S_IREAD)
+    tried = []
+    monkeypatch.setattr(os, "replace", lambda src, dst: tried.append(dst))
+    try:
+        with pytest.raises(PermissionError):
+            save({"table": "a.b.d"})
+        assert tried == [] and config_path().read_bytes() == before and _temp_files() == []
+    finally:
+        os.chmod(config_path(), stat.S_IREAD | stat.S_IWRITE)
