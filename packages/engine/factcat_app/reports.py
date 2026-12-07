@@ -135,7 +135,7 @@ def _open_report(reports: list[dict[str, Any]], kind: str, cfg: dict[str, Any]) 
 
 
 def _stamp() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(timezone.utc).isoformat()
 
 
 def _new_id(reports: list[dict[str, Any]]) -> str:
@@ -201,6 +201,7 @@ def _describe(kind: str, report: dict[str, Any] | None, changed: bool, user: dic
         "name": "",
         "state": "unsaved",
         "label": NOT_SAVED,
+        "saved_at": "",
         "saved_label": "",
         "error": "",
     }
@@ -211,9 +212,26 @@ def _describe(kind: str, report: dict[str, Any] | None, changed: bool, user: dic
             name=str(report.get("name") or ""),
             state="changed" if changed else "saved",
             label=UNSAVED_CHANGES if changed else ("Saved " + when).strip(),
+            saved_at=str(report.get("saved_at") or ""),
             saved_label=when,
         )
     return out
+
+
+def _changed(
+    kind: str, report: dict[str, Any], working: dict[str, Any], anchor: dict[str, Any] | None
+) -> bool:
+    """Whether a form differs from its saved copy. A page that loaded this
+    save unchanged posts that load as its anchor: the page's own spelling of
+    the saved form, so a key the page derives is never read as a change."""
+    if (
+        isinstance(anchor, dict)
+        and isinstance(anchor.get("form"), dict)
+        and anchor.get("id") == report["id"]
+        and anchor.get("saved_at") == report.get("saved_at")
+    ):
+        return not same_form(kind, working, anchor["form"])
+    return not same_form(kind, working, report["form"])
 
 
 def state(
@@ -221,6 +239,7 @@ def state(
     cfg: dict[str, Any] | None = None,
     form: dict[str, Any] | None = None,
     user: dict[str, Any] | None = None,
+    anchor: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """What the strip says: not saved, saved, or changed since. ``form`` is
     the form in front of the user where the page has not written it yet."""
@@ -234,7 +253,7 @@ def state(
         out["error"] = str(exc)
         return out
     working = cfg if form is None else form
-    changed = report is not None and not same_form(kind, working, report["form"])
+    changed = report is not None and _changed(kind, report, working, anchor)
     return _describe(kind, report, changed, user)
 
 
@@ -248,7 +267,7 @@ def listing(cfg: dict[str, Any] | None = None, user: dict[str, Any] | None = Non
         return {"error": str(exc), "rows": []}
     today = _now_in_zone(user).date()
     rows = []
-    for report in reports:
+    for at, report in enumerate(reports):
         kind = report["kind"]
         dates = range_words({**report["form"], **_calendar(user)}, _RANGE_KEYS[kind], today)
         opened = ""
@@ -265,9 +284,11 @@ def listing(cfg: dict[str, Any] | None = None, user: dict[str, Any] | None = Non
                 "saved_at": str(report.get("saved_at") or ""),
                 "saved_label": saved_label(report.get("saved_at"), user),
                 "open": opened,
+                "at": at,
             }
         )
-    rows.sort(key=lambda row: row["saved_at"], reverse=True)
+    # Saves in the same second list the later one first.
+    rows.sort(key=lambda row: (row["saved_at"], row.pop("at")), reverse=True)
     return {"error": "", "rows": rows}
 
 
@@ -373,6 +394,7 @@ def _question(
     reports: list[dict[str, Any]],
     form: dict[str, Any] | None,
     baseline: dict[str, Any] | None,
+    anchor: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
     """What replacing this screen's form would lose, or None when nothing.
     ``baseline`` is the form the page loaded with: a blank page posts more
@@ -381,7 +403,7 @@ def _question(
     working = cfg if form is None else form
     report = _open_report(reports, kind, cfg)
     if report is not None:
-        if same_form(kind, working, report["form"]):
+        if not _changed(kind, report, working, anchor):
             return None
         return {"kind": kind, "saved": True, "name": str(report.get("name") or "")}
     moved = form is not None and not same_form(kind, form, DEFAULTS if baseline is None else baseline)
@@ -420,12 +442,13 @@ def _replace(
     target: dict[str, Any] | None,
     form: dict[str, Any] | None,
     baseline: dict[str, Any] | None,
+    anchor: dict[str, Any] | None,
     name: Any,
     force: bool,
     save_first: bool,
 ) -> dict[str, Any]:
     cfg = load()
-    question = _question(kind, cfg, _read(), form, baseline)
+    question = _question(kind, cfg, _read(), form, baseline, anchor)
     if question and save_first:
         save_current(kind, form, name)
     elif question and not force:
@@ -439,6 +462,7 @@ def open_report(
     report_id: Any,
     form: dict[str, Any] | None = None,
     baseline: dict[str, Any] | None = None,
+    anchor: dict[str, Any] | None = None,
     name: Any = "",
     force: bool = False,
     save_first: bool = False,
@@ -451,13 +475,14 @@ def open_report(
         if load().get(OPEN_REPORT_KEYS[kind]) == target["id"]:
             # Already there: going to it must not discard its changes.
             return {"url": KIND_URLS[kind]}
-        return _replace(kind, target, form, baseline, name, force, save_first)
+        return _replace(kind, target, form, baseline, anchor, name, force, save_first)
 
 
 def new_report(
     kind: str,
     form: dict[str, Any] | None = None,
     baseline: dict[str, Any] | None = None,
+    anchor: dict[str, Any] | None = None,
     name: Any = "",
     force: bool = False,
     save_first: bool = False,
@@ -465,7 +490,7 @@ def new_report(
     """A blank form on that screen, with the same question first."""
     kind = _kind(kind)
     with _lock:
-        return _replace(kind, None, form, baseline, name, force, save_first)
+        return _replace(kind, None, form, baseline, anchor, name, force, save_first)
 
 
 def revert(kind: str) -> dict[str, Any]:

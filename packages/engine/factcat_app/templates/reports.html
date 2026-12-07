@@ -6,15 +6,16 @@
 {% endblock %}
 {% block extra_css %}
 {% include "_report_strip.css" %}
-    main.reports-page { flex: 1; min-height: 0; overflow-y: auto; padding: 1.25rem 1.5rem 4rem; }
+    /* The page scrolls, not a box round the table: a row's menu must not be clipped by one. */
+    main.reports-page { flex: 1; min-height: 0; overflow: auto; padding: 1.25rem 1.5rem 6rem; }
     .reports-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 0 0.75rem; }
     .reports-head h1 { margin: 0; }
     .reports-tools { margin-left: auto; display: flex; flex-wrap: wrap; gap: 0.5rem; }
     .reports-tools input { width: 14rem; max-width: 100%; font-size: 0.8rem; }
     .reports-tools select { width: auto; font-size: 0.8rem; }
     .reports-page .report-ask-region .callout { margin: 0 0 0.75rem; }
-    .reports-scroll { overflow-x: auto; }
-    table.reports-list { width: 100%; margin: 0; font-size: 0.8rem; }
+    table.reports-list { width: 100%; min-width: 34rem; margin: 0; font-size: 0.8rem; }
+    .reports-list td + td { white-space: nowrap; }
     .reports-list th { font-weight: 600; color: var(--fc-ink-soft); padding: 0.3rem 0.5rem; white-space: nowrap; }
     .reports-list td { padding: 0.5rem; vertical-align: middle; }
     .reports-list tr.asked td { background: var(--fc-ochre-wash); }
@@ -66,7 +67,6 @@
   </div>
   {% endif %}
   {% if rows %}
-  <div class="reports-scroll">
   <table id="reports-list" class="reports-list">
     <thead>
       <tr>
@@ -82,8 +82,8 @@
       <tr data-id="{{ row.id }}" data-kind="{{ row.kind_label }}" data-kind-key="{{ row.kind }}" data-name="{{ row.name }}" data-dates="{{ row.dates }}" data-saved="{{ row.saved_at }}">
         <td>
           <button type="button" class="linkish report-open">{{ row.name }}</button>
-          {%- if row.open == "changed" %}<span class="report-chip changed">open · unsaved changes</span>
-          {%- elif row.open %}<span class="report-chip">open</span>{% endif %}
+          {% if row.open == "changed" %}<span class="report-chip changed">open · unsaved changes</span>
+          {% elif row.open %}<span class="report-chip">open</span>{% endif %}
         </td>
         <td>{{ row.kind_label }}</td>
         <td>{{ row.dates }}{% if row.fixed %} <span class="reports-fixed">· fixed dates</span>{% endif %}</td>
@@ -104,7 +104,6 @@
       {% endfor %}
     </tbody>
   </table>
-  </div>
   <p id="reports-none" hidden>No report matches.</p>
   {% endif %}
   <div id="status" class="save-toast" role="status" aria-live="polite" hidden></div>

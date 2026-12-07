@@ -1,7 +1,7 @@
 {# The saved-report strip: name, state, Save and a menu. fcReportStrip() repaints
    the same branches after each change, so the two must stay in step. #}
 {% set off = 'true' if report.error or not report.id else 'false' %}
-    <div id="report-strip" class="report-strip" data-kind="{{ report.kind }}" data-id="{{ report.id }}" data-name="{{ report.name }}" data-state="{{ report.state }}">
+    <div id="report-strip" class="report-strip" data-kind="{{ report.kind }}" data-id="{{ report.id }}" data-name="{{ report.name }}" data-state="{{ report.state }}" data-saved-at="{{ report.saved_at }}">
       <input id="report-name" class="report-name" type="text" aria-label="Report name" maxlength="120" autocomplete="off" spellcheck="false" value="{{ report.name }}" placeholder="{{ report_title }}">
       <span id="report-state" class="report-state{% if report.state == 'changed' %} changed{% endif %}" role="status">{{ report.label }}</span>
       <span id="report-reason" class="report-reason"{% if not report.error %} hidden{% endif %}>{{ report.error }}</span>

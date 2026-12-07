@@ -5656,6 +5656,7 @@ document.querySelectorAll(".pane-head").forEach((head) => {
 });
 refreshCompareOptions();
 scheduleEstimate();
+reportStrip.loaded();
 prefetchCat();
 if (!tableRows.length) {
   if (catKind !== "fail" && catKind !== "running") setChartEmpty("wait");

@@ -133,6 +133,14 @@ function fcReportStrip(opts) {
   let gen = 0;
   // The form the page loaded with: what "nothing to lose" is measured from.
   let baseline = null;
+  // The page's own spelling of the saved form: its load when that was the
+  // report unchanged, or the form it last saved. The server compares against it.
+  let anchor = report.state === "saved" ? { id: report.id, saved_at: strip.dataset.savedAt, form: null } : null;
+  function loaded() {
+    if (baseline) return;
+    baseline = opts.form();
+    if (anchor) anchor.form = baseline;
+  }
 
   function sizeName() {
     nameEl.size = Math.max(8, Math.min(60, (nameEl.value || nameEl.placeholder).length + 1));
@@ -161,20 +169,22 @@ function fcReportStrip(opts) {
     sizeName();
   }
   function body(extra) {
-    return { kind: kind, form: opts.form(), ...(extra || {}) };
+    return { kind: kind, form: opts.form(), anchor: anchor, ...(extra || {}) };
   }
   async function check() {
     nameEl.placeholder = opts.title() || nameEl.placeholder;
     sizeName();
     const mine = ++gen;
-    if (!baseline) baseline = opts.form();
+    loaded();
     const data = await post("/api/reports/state", body());
     if (mine === gen && data.ok) paint(data.report);
   }
   async function save(asNew) {
     ++gen;
-    const data = await post("/api/reports/save", body({ name: nameEl.value, as_new: !!asNew }));
+    const sent = body({ name: nameEl.value, as_new: !!asNew });
+    const data = await post("/api/reports/save", sent);
     if (!data.ok) return fcReportFail(data);
+    anchor = { id: data.report.id, saved_at: data.report.saved_at, form: sent.form };
     nameEl.value = data.report.name;
     paint(data.report);
     showToast("Saved", "saved");
@@ -194,7 +204,7 @@ function fcReportStrip(opts) {
     sizeName();
   }
   async function undo(id) {
-    const data = await post("/api/reports/undo", { id: id, form: opts.form() });
+    const data = await post("/api/reports/undo", body({ id: id }));
     if (!data.ok) return fcReportFail(data);
     paint(data.report);
     showToast("Restored", "saved");
@@ -214,7 +224,7 @@ function fcReportStrip(opts) {
     }
     if (action === "delete") {
       ++gen;
-      const data = await post("/api/reports/delete", { id: report.id, form: opts.form() });
+      const data = await post("/api/reports/delete", body({ id: report.id }));
       if (!data.ok) return fcReportFail(data);
       paint(data.report);
       return showToast('Deleted "' + data.name + '".', "saved", { label: "Undo", run: () => undo(data.id) });
@@ -244,5 +254,5 @@ function fcReportStrip(opts) {
   // The name is not part of the form: typing it must not price or mark the query.
   for (const type of ["input", "change"]) strip.addEventListener(type, (e) => e.stopPropagation());
   sizeName();
-  return { check, state: () => report };
+  return { check, loaded, state: () => report };
 }

@@ -1370,21 +1370,27 @@ def _report_replace(body: dict[str, Any]) -> dict[str, Any]:
     return {
         "form": _report_form(body),
         "baseline": _report_form(body, "baseline"),
+        "anchor": _report_form(body, "anchor"),
         "name": body.get("name"),
         "force": _bool(body, "force"),
         "save_first": _bool(body, "save_first"),
     }
 
 
-def _report_state(kind: str, form: dict[str, Any] | None = None) -> dict[str, Any]:
-    return {"report": reports_mod.state(kind, form=form)}
+def _report_state(kind: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    body = body or {}
+    return {
+        "report": reports_mod.state(
+            kind, form=_report_form(body), anchor=_report_form(body, "anchor")
+        )
+    }
 
 
 @app.post("/api/reports/state")
 async def api_reports_state(request: Request) -> JSONResponse:
     """Whether the form in front of the user differs from its saved copy."""
     return await _reports_call(
-        request, lambda body: _report_state(body.get("kind"), _report_form(body))
+        request, lambda body: _report_state(body.get("kind"), body)
     )
 
 
@@ -1421,7 +1427,7 @@ async def api_reports_duplicate(request: Request) -> JSONResponse:
 async def api_reports_delete(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         gone = reports_mod.delete(body.get("id"))
-        return {"id": gone["id"], "name": gone["name"], **_report_state(gone["kind"], _report_form(body))}
+        return {"id": gone["id"], "name": gone["name"], **_report_state(gone["kind"], body)}
 
     return await _reports_call(request, action)
 
@@ -1430,7 +1436,7 @@ async def api_reports_delete(request: Request) -> JSONResponse:
 async def api_reports_undo(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         back = reports_mod.undo_delete(body.get("id"))
-        return {"id": back["id"], "name": back["name"], **_report_state(back["kind"], _report_form(body))}
+        return {"id": back["id"], "name": back["name"], **_report_state(back["kind"], body)}
 
     return await _reports_call(request, action)
 

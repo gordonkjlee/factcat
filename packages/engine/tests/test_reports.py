@@ -21,7 +21,10 @@ Mutations that must fail:
 - the file is written in place, not swapped in (``_write``):
   ``test_a_failed_write_leaves_the_old_file_and_the_working_copy``;
 - a form key leaves ``EVENTS_KEYS``:
+  ``test_form_key_lists_are_disjoint_and_every_mapping_key_is_placed`` and
   ``test_every_key_the_events_page_posts_is_placed``;
+- a page's anchor is trusted after the report was saved again (``_changed``):
+  ``test_a_page_compares_against_its_own_load_of_the_saved_form``;
 - a rename counts as a save (``rename``): ``test_rename_is_immediate_and_not_a_change``;
 - the write failure is not logged (``_reports_fail``):
   ``test_a_failed_write_is_logged_and_a_refusal_is_one_line``.
@@ -345,6 +348,31 @@ def test_the_state_of_a_posted_form_ignores_how_the_page_spells_numbers(client):
     other = {**same, "range_n": "13"}
     assert _post(client, "state", kind="events", form=other)["report"]["state"] == "changed"
     assert _stored(saved["id"])["form"]["range_n"] == 12
+
+
+def test_a_page_compares_against_its_own_load_of_the_saved_form(client):
+    """A page posts keys it derives; its load of the saved form is the yardstick."""
+    saved = _save(client, "events", {"grain": "week"})
+    page = {"grain": "week", "chart_title": "Derived by the page", "series": [{"event": "", "measure": "uniques"}]}
+
+    def state(form, anchor=None):
+        return _post(client, "state", kind="events", form=form, anchor=anchor)["report"]["state"]
+
+    assert saved["saved_at"] == _stored(saved["id"])["saved_at"]
+    assert state(page) == "changed"
+    anchor = {"id": saved["id"], "saved_at": saved["saved_at"], "form": page}
+    assert state(page, anchor) == "saved"
+    assert state({**page, "grain": "month"}, anchor) == "changed"
+    assert state(page, {**anchor, "id": "another"}) == "changed"
+    assert state(page, {**anchor, "form": None}) == "changed"
+    # Saved again since (another tab): the anchor is of a save that is gone.
+    again = _save(client, "events", {"grain": "day"})
+    assert again["saved_at"] != saved["saved_at"]
+    assert state(page, anchor) == "changed"
+    asked = _post(client, "new", kind="events", form=page, anchor=anchor)
+    assert asked["ask"]["saved"] is True
+    fresh = {"id": again["id"], "saved_at": again["saved_at"], "form": page}
+    assert _post(client, "new", kind="events", form=page, anchor=fresh) == {"ok": True, "url": "/events"}
 
 
 def test_revert_with_nothing_saved_is_refused(client):
@@ -736,6 +764,7 @@ def test_the_events_strip_is_rendered_with_its_state(client):
     saved = _save(client, "events", name="Weekly signups by plan")
     shown = strip()
     assert 'value="Weekly signups by plan"' in shown and 'placeholder="Weekly signups"' in shown
+    assert 'data-saved-at="' + saved["saved_at"] + '"' in shown
     assert ">" + saved["label"] + "<" in shown and re.search(r'id="report-save"[^>]*disabled', shown)
     assert re.search(r'data-action="revert"[^>]*aria-disabled="true"', shown)
     assert re.search(r'data-action="delete"[^>]*aria-disabled="false"', shown)
