@@ -2501,6 +2501,7 @@ def test_blocking_endpoints_use_threadpool():
         main_mod.api_event_values,
         main_mod.api_install_extra,
         main_mod.api_sql,
+        main_mod.api_compare_options,
         main_mod.api_estimate,
         main_mod.api_managed,
         main_mod.api_managed_action,

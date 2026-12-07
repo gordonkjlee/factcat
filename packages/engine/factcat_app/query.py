@@ -558,7 +558,17 @@ def _window_bounds(
     shifted ``shift`` units - ``("day", date)``, ``("hours_ago", n)`` or
     ``("hour_start", None)``; the end is ``None`` when the window runs to
     now. The SQL recipes and the calendar dates both evaluate these.
+
+    A form from ``earlier_form`` answers with the window it is compared to.
     """
+    if form.get(_WINDOW_KEY) == _EARLIER:
+        return _compare_bounds(form)
+    return _chart_bounds(form)
+
+
+def _chart_bounds(
+    form: dict[str, Any],
+) -> tuple[tuple[str, Any], tuple[str, Any] | None]:
     mode, unit, n = _normalize_range(form)
     if mode == "custom":
         kind = str(form.get("custom_kind") or "absolute").strip().lower()
@@ -597,6 +607,140 @@ def _window_bounds(
     if _exclude_current(form, unit):
         return ("period", (unit, -n)), ("period", (unit, 0))
     return ("period", (unit, -(n - 1))), None
+
+
+COMPARE_MODES = ("", "previous", "offset")
+COMPARE_UNITS = ("day", "week", "month", "quarter", "year")
+_WINDOW_KEY = "fc_window"
+# A tuple, which no posted JSON form can carry.
+_EARLIER = ("earlier",)
+_DAYS_IN = {"day": 1, "week": 7}
+_MONTHS_IN = {"month": 1, "quarter": 3, "year": 12}
+
+
+def compare_mode(form: dict[str, Any]) -> str:
+    """``""`` (no comparison), ``"previous"`` or ``"offset"``."""
+    raw = str(form.get("compare") or "").strip().lower()
+    if raw not in COMPARE_MODES:
+        raise ValueError('Compare must be "previous", "offset" or empty.')
+    return raw
+
+
+def _compare_offset(form: dict[str, Any]) -> tuple[int, str]:
+    unit = str(form.get("compare_unit") or "").strip().lower()
+    if unit not in COMPARE_UNITS:
+        raise ValueError("Compare unit must be day, week, month, quarter or year.")
+    raw = form.get("compare_n")
+    try:
+        if isinstance(raw, (bool, float)):
+            raise ValueError
+        n = int(str(raw).strip())
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Compare count must be a whole number.") from exc
+    if not 1 <= n <= 3650:
+        raise ValueError("Compare count must be between 1 and 3650.")
+    return n, unit
+
+
+def earlier_form(form: dict[str, Any]) -> dict[str, Any]:
+    """The form whose window is the one ``form`` is compared with.
+
+    Everything that reads ``_window_bounds`` follows it there: the time
+    clauses, the breakdown anchors, the Active look-back, the grid.
+    """
+    return {**form, _WINDOW_KEY: _EARLIER}
+
+
+def _add_months(d: date, months: int) -> date:
+    """``d`` moved by whole months; a day its new month lacks becomes that month's last."""
+    index = d.year * 12 + d.month - 1 + months
+    first = date(index // 12, index % 12 + 1, 1)
+    return first + timedelta(days=min(d.day, (_grain_next(first, "month", "") - first).days) - 1)
+
+
+def _offset_in(n: int, unit: str, into: str) -> int | None:
+    """``n`` units as a whole count of ``into``, or None when it is not one."""
+    for sizes in (_DAYS_IN, _MONTHS_IN):
+        if unit in sizes and into in sizes:
+            whole, rest = divmod(n * sizes[unit], sizes[into])
+            return None if rest else whole
+    return None
+
+
+def _closed_bounds(form: dict[str, Any]) -> tuple[tuple[str, Any], tuple[str, Any]]:
+    """The chart's own window with an open end closed after the current unit."""
+    start, end = _chart_bounds(form)
+    if end is None:
+        end = ("period", (start[1][0], 1)) if start[0] == "period" else ("hours_ago", 0)
+    return start, end
+
+
+def _window_counted_in(form: dict[str, Any]) -> str:
+    """The unit the chart's window is counted in: a calendar unit or ``hour``."""
+    start, _end = _chart_bounds(form)
+    if start[0] == "period":
+        return start[1][0]
+    return _normalize_range(form)[1] if start[0] == "day" else "hour"
+
+
+def year_earlier_offset(form: dict[str, Any]) -> tuple[int, str]:
+    """The offset "a year earlier" means for this window, as (count, unit).
+
+    Whole weeks for a window counted in days, weeks or hours, so weekdays
+    line up; calendar units for one counted in months, quarters or years.
+    """
+    unit = _window_counted_in(form)
+    if unit in _MONTHS_IN:
+        return 12 // _MONTHS_IN[unit], unit
+    return 52, "week"
+
+
+def _compare_bounds(
+    form: dict[str, Any],
+) -> tuple[tuple[str, Any], tuple[str, Any]]:
+    """The earlier window, as ``_window_bounds`` spells one. Always closed."""
+    mode = compare_mode(form)
+    if not mode:
+        raise ValueError("This chart has no comparison.")
+    start, end = _closed_bounds(form)
+    counted = _window_counted_in(form)
+    if mode == "previous":
+        if start[0] == "period":
+            unit, first = start[1]
+            return ("period", (unit, 2 * first - end[1][1])), start
+        if start[0] == "day":
+            first, stop = start[1], end[1]
+            if counted == "month":
+                months = (stop.year - first.year) * 12 + stop.month - first.month
+                return ("day", _add_months(first, -months)), start
+            return ("day", first - (stop - first)), start
+        return ("hours_ago", 2 * start[1]), start
+    n, unit = _compare_offset(form)
+    refused = ValueError(
+        f"A range counted in {counted}s cannot be compared "
+        f"{n} {unit}{'' if n == 1 else 's'} back."
+    )
+    if start[0] == "period":
+        back = _offset_in(n, unit, counted)
+        if back is None:
+            raise refused
+        return (
+            ("period", (counted, start[1][1] - back)),
+            ("period", (counted, end[1][1] - back)),
+        )
+    if start[0] == "day":
+        if unit in _DAYS_IN:
+            days = timedelta(days=n * _DAYS_IN[unit])
+            return ("day", start[1] - days), ("day", end[1] - days)
+        if counted == "week":
+            raise refused
+        first = _add_months(start[1], -n * _MONTHS_IN[unit])
+        stop = _add_months(end[1], -n * _MONTHS_IN[unit])
+        return ("day", first), ("day", max(stop, first + timedelta(days=1)))
+    if unit not in _DAYS_IN:
+        raise refused
+    hours = 24 * n * _DAYS_IN[unit]
+    return ("hours_ago", start[1] + hours), ("hours_ago", hours)
 
 
 def _bound_recipe(bound: tuple[str, Any], form: dict[str, Any]) -> tuple[str, Any]:
@@ -781,7 +925,8 @@ def annotate_incomplete(
         form_grain = "day"
     if grain is None:
         grain = form_grain
-    if grain in _CYCLIC_GRAINS:
+    # An earlier window is whole periods; today's rule does not reach it.
+    if grain in _CYCLIC_GRAINS or form.get(_WINDOW_KEY) == _EARLIER:
         return [dict(row, incomplete=False) for row in rows]
     if now is None:
         now = _now_in_zone(form)
@@ -989,6 +1134,24 @@ def _period_key(value: Any, grain: str) -> date | datetime | str | None:
     return _parse_bucket(value)
 
 
+_NOT_A_LINE = frozenset({"bucket", "value", "incomplete"})
+
+
+def _line_of(row: dict[str, Any]) -> str:
+    # A line is its series AND its groups, never either alone.
+    extras = {k: row[k] for k in row if k not in _NOT_A_LINE}
+    return json.dumps(extras, default=str, sort_keys=True) if extras else ""
+
+
+def _bucket_text(key: date | datetime | str) -> str:
+    """A grid period as the ``bucket`` a row carries."""
+    if isinstance(key, datetime):
+        return key.strftime("%Y-%m-%d %H:%M:%S")
+    if isinstance(key, date):
+        return key.isoformat()
+    return key
+
+
 def fill_periods(
     rows: list[dict[str, Any]],
     form: dict[str, Any],
@@ -1023,16 +1186,9 @@ def fill_periods(
     if truncated:
         earliest = min(key for key, _row in keyed)
         grid = [key for key in grid if key > earliest]
-    skip = frozenset({"bucket", "value", "incomplete"})
-
-    def line_of(row: dict[str, Any]) -> str:
-        # A line is its series AND its groups, never either alone.
-        extras = {k: row[k] for k in row if k not in skip}
-        return json.dumps(extras, default=str, sort_keys=True) if extras else ""
-
     lines: dict[str, dict[Any, dict[str, Any]]] = {}
     for key, row in keyed:
-        lines.setdefault(line_of(row), {})[key] = row
+        lines.setdefault(_line_of(row), {})[key] = row
     empty_value = _empty_value(form)
     if grain in _CYCLIC_GRAINS:
         order = grid
@@ -1051,16 +1207,138 @@ def fill_periods(
             if key not in in_grid:
                 continue
             template = next(iter(got.values()))
-            filled = {k: v for k, v in template.items() if k not in skip}
-            if isinstance(key, datetime):
-                bucket = key.strftime("%Y-%m-%d %H:%M:%S")
-            elif isinstance(key, date):
-                bucket = key.isoformat()
-            else:
-                bucket = key
-            filled.update({"bucket": bucket, "value": empty_value(template)})
+            filled = {k: v for k, v in template.items() if k not in _NOT_A_LINE}
+            filled.update({"bucket": _bucket_text(key), "value": empty_value(template)})
             out.append(filled)
     return out
+
+
+COMPARE_FLAG = "fc_cmp"
+COMPARE_CUT_NOTE = (
+    "The earlier period returned more rows than the result row limit, "
+    "so the comparison is not shown."
+)
+
+
+def split_compare_rows(
+    rows: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """A compare run's rows as (current, earlier), without the flag column."""
+    current: list[dict[str, Any]] = []
+    earlier: list[dict[str, Any]] = []
+    for row in rows:
+        item = {k: v for k, v in row.items() if k != COMPARE_FLAG}
+        (earlier if row.get(COMPARE_FLAG) in (1, "1", True) else current).append(item)
+    return current, earlier
+
+
+def _plural(n: int, unit: str) -> str:
+    return f"{n} {unit}" + ("" if n == 1 else "s")
+
+
+def _span_text(first: date, last: date, today: date) -> str:
+    tail = _caption_day(last, today)
+    if first == last:
+        return tail
+    head = _caption_day(first, first if first.year == last.year else today)
+    return f"{head} to {tail}"
+
+
+def _compare_span(form: dict[str, Any], now: datetime) -> tuple[date, date]:
+    first, last = window_days(earlier_form(form), now)
+    return first, first if last is None else max(first, last)
+
+
+def compare_sentence(form: dict[str, Any], now: datetime | None = None) -> str | None:
+    """Which earlier window the chart is compared with, or None without one.
+
+    The one definition: the run and the SQL pane header both show it.
+    """
+    mode = compare_mode(form)
+    if not mode:
+        return None
+    if now is None:
+        now = _now_in_zone(form)
+    span = _span_text(*_compare_span(form, now), now.date())
+    if mode == "offset":
+        return f"Compared with {span}, {_plural(*_compare_offset(form))} earlier."
+    start, end = _closed_bounds(form)
+    counted = _window_counted_in(form)
+    if start[0] == "period":
+        size = end[1][1] - start[1][1]
+    elif start[0] == "hours_ago":
+        size = start[1]
+    elif counted == "month":
+        size = (end[1].year - start[1].year) * 12 + end[1].month - start[1].month
+    else:
+        counted, size = "day", (end[1] - start[1]).days
+    length = counted if size == 1 else _plural(size, counted)
+    return f"Compared with {span}, the {length} before."
+
+
+def compare_options(form: dict[str, Any], now: datetime | None = None) -> list[dict[str, Any]]:
+    """The Compare menu for this form: each choice, the keys it posts, its dates."""
+    if now is None:
+        now = _now_in_zone(form)
+    n, unit = year_earlier_offset(form)
+    choices = (
+        ("previous", "Previous period", {"compare": "previous"}),
+        ("year", "A year earlier", {"compare": "offset", "compare_n": n, "compare_unit": unit}),
+    )
+    out: list[dict[str, Any]] = [{"value": "", "label": "No comparison", "compare": ""}]
+    for value, name, keys in choices:
+        span = _span_text(*_compare_span({**form, **keys}, now), now.date())
+        out.append({"value": value, "label": f"{name}: {span}", **keys})
+    return out
+
+
+def pair_compare(
+    rows: list[dict[str, Any]],
+    earlier_rows: list[dict[str, Any]],
+    form: dict[str, Any],
+    *,
+    now: datetime,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The chart's rows with ``prev`` and ``prev_bucket``, and the ``compare`` object.
+
+    ``rows`` are the finished current rows; ``earlier_rows`` come straight
+    from the query. A period is paired with the one at its own position in
+    the earlier window's grid, never by date arithmetic, so month lengths,
+    leap days and clock changes cannot move a pair. A cyclic grain pairs
+    slot with slot. Earlier periods past the current axis are dropped.
+    """
+    old = earlier_form(form)
+    first, last = _compare_span(form, now)
+    meta: dict[str, Any] = {
+        "mode": compare_mode(form),
+        "sentence": compare_sentence(form, now),
+        "first": first.isoformat(),
+        "last": last.isoformat(),
+        "shown": True,
+        "truncated": False,
+        "options": compare_options(form, now),
+    }
+    if len(earlier_rows) >= query_row_limit(form):
+        # A cut earlier window would pair real values with made-up gaps.
+        meta.update(shown=False, truncated=True, note=COMPARE_CUT_NOTE)
+        return rows, meta
+    grain = _grain(form)
+    before = fill_periods(collapse_active_rows(earlier_rows, old, now=now), old, now=now)
+    old_grid = _period_grid(old, grain, now)
+    position = {key: i for i, key in enumerate(_period_grid(form, grain, now))}
+    values = {
+        (_line_of(row), _period_key(row.get("bucket"), grain)): row.get("value")
+        for row in before
+    }
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        i = position.get(_period_key(row.get("bucket"), grain))
+        item = dict(row, prev=None, prev_bucket=None)
+        if i is not None and i < len(old_grid):
+            item["prev"] = values.get((_line_of(row), old_grid[i]))
+            item["prev_bucket"] = _bucket_text(old_grid[i])
+        out.append(item)
+    return out, meta
 
 
 def _bool(form: dict[str, Any], key: str, default: bool = False) -> bool:
@@ -2437,12 +2715,18 @@ def _series_arm_sql(
     dialect: str,
     extra_cols: tuple[str, ...] = (),
     roll: int | None = None,
+    cmp: int | None = None,
+    named: bool = True,
 ) -> str:
     """Wrap one Events aggregation so overlay UNION ALL has bucket, series, value.
 
     ``roll`` (0 or 1) adds the ``fc_roll`` flag column: 1 marks an Active
     users arm, whose daily rows ``collapse_active_rows`` reduces at Week
     and Month grain. None leaves the SQL as it was.
+
+    ``cmp`` (0 or 1) adds the ``fc_cmp`` flag column: 1 marks an arm over
+    the earlier window of a comparison. ``named=False`` leaves ``series``
+    out, for a chart of one card.
 
     With ``extra_cols`` the groups stay their own columns and ``series`` is the
     event label; without them the groups are joined into ``series``.
@@ -2461,6 +2745,15 @@ def _series_arm_sql(
     extra = "".join(f", {col}" for col in extra_cols)
     if roll is not None:
         extra = f", {int(roll)} AS fc_roll" + extra
+    if cmp is not None:
+        extra = f", {int(cmp)} AS {COMPARE_FLAG}" + extra
+    if not named:
+        return (
+            f"SELECT\n"
+            f"  bucket{extra},\n"
+            f"  value\n"
+            f"FROM (\n{body}\n) AS {alias}"
+        )
     return (
         f"SELECT\n"
         f"  bucket,\n"
@@ -2531,6 +2824,8 @@ def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
     for read their recorded values from ``fc_column_index``.
     """
     dialect = form_kind(form)
+    if compare_mode(form):
+        return _compare_sql(form, dialect, managed)
     units = _series_units(form)
     if len(units) > 1:
         specs = [spec_from_form(form, unit=unit, managed=managed) for unit in units]
@@ -2579,34 +2874,104 @@ def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
     return _row_fused(sql, form, grain)
 
 
-def _row_fused(sql: str, form: dict[str, Any], grain: str) -> str:
-    """``sql`` under the result-row crash fuse, keeping the most recent rows.
+def _compare_sql(form: dict[str, Any], dialect: str, managed: Any) -> str:
+    """One statement over both windows of a comparison, each under its own fuse.
+
+    Every card is an arm twice, flagged ``fc_cmp`` 0 (the chart's window)
+    and 1 (the earlier one). Each top-N pick reads the chart's window only
+    and both windows fold against it, so a line means the same groups in both.
+    """
+    grain = _grain(form)
+    units: list[dict[str, Any] | None] = list(_series_units(form)) or [None]
+    overlay = len(units) > 1
+    now_specs = [spec_from_form(form, unit=unit, managed=managed) for unit in units]
+    old = earlier_form(form)
+    old_specs = [spec_from_form(old, unit=unit, managed=managed) for unit in units]
+    label_sets = [spec.bd_labels() for spec in now_specs]
+    shared = (
+        label_sets[0]
+        if label_sets[0] and all(s == label_sets[0] for s in label_sets)
+        else ()
+    )
+    picks: list[tuple[str, str]] = []
+    tops: list[str | None]
+    if overlay and now_specs[0].breakdowns and not _bool(form, "breakdown_by_series"):
+        picks.append((SHARED_TOP, _shared_pick_sql(form, now_specs, dialect)))
+        tops = [SHARED_TOP] * len(units)
+    else:
+        tops = []
+        for i, spec in enumerate(now_specs):
+            name = f"fc_pick_{i}" if spec.breakdowns else None
+            if name:
+                # A one-spec shared pick is the card's own pick, given a name.
+                picks.append((name, shared_top_labels_sql([spec], dialect)))
+            tops.append(name)
+    labels = series_labels(form) if overlay else [""]
+    any_active = overlay and any(spec.measure == "active" for spec in now_specs)
+
+    def window(specs: list[EventsSpec], cmp: int, tag: str) -> str:
+        arms = []
+        for i, (spec, label) in enumerate(zip(specs, labels)):
+            inner = events_sql(
+                spec,
+                dialect=dialect,
+                top_labels_sql=f"SELECT * FROM {tops[i]}" if tops[i] else None,
+            )
+            arms.append(
+                _series_arm_sql(
+                    inner,
+                    spec,
+                    label,
+                    f"_fc_{tag}_arm_{i}",
+                    dialect,
+                    extra_cols=shared if overlay else spec.bd_labels(),
+                    roll=(1 if spec.measure == "active" else 0) if any_active else None,
+                    cmp=cmp,
+                    named=overlay,
+                )
+            )
+        limited = _row_limited("\nUNION ALL\n".join(arms), form, grain)
+        return f"SELECT * FROM (\n{limited}\n) AS _fc_{tag}"
+
+    both = f"{window(now_specs, 0, 'now')}\nUNION ALL\n{window(old_specs, 1, 'before')}"
+    sql = (
+        f"SELECT * FROM (\n{_indent_sql(both, 2)}\n) AS _fc_windows\n"
+        f"ORDER BY {COMPARE_FLAG}, {_fuse_order(grain)}"
+    )
+    if picks:
+        ctes = ",\n".join(f"{name} AS (\n{_indent_sql(body, 4)}\n)" for name, body in picks)
+        sql = f"WITH {ctes}\n{sql}"
+    return sql
+
+
+def _fuse_order(grain: str) -> str:
+    return (
+        "bucket"
+        if grain == "hour" or grain in _CYCLIC_GRAINS
+        else "CAST(bucket AS DATE)"
+    )
+
+
+def _row_limited(sql: str, form: dict[str, Any], grain: str) -> str:
+    """The most recent rows of ``sql``, up to the result-row limit.
 
     A cyclic grain has no most recent: which of its rows are kept is arbitrary.
     """
     n = query_row_limit(form)
     inner = _indent_sql(sql.rstrip(), 4)
-    order = (
-        "bucket"
-        if grain == "hour" or grain in _CYCLIC_GRAINS
-        else "CAST(bucket AS DATE)"
-    )
-    cap_note = ROW_CAP_NOTE
-    if grain in _CYCLIC_GRAINS:
-        return (
-            f"SELECT * FROM (\n"
-            f"  SELECT * FROM (\n{inner}\n  ) AS _fc_inner\n"
-            f"  LIMIT {n} {cap_note}\n"
-            f") AS _fc_recent\n"
-            f"ORDER BY {order}"
-        )
+    recent = "" if grain in _CYCLIC_GRAINS else f"  ORDER BY {_fuse_order(grain)} DESC\n"
     return (
-        f"SELECT * FROM (\n"
         f"  SELECT * FROM (\n{inner}\n  ) AS _fc_inner\n"
-        f"  ORDER BY {order} DESC\n"
-        f"  LIMIT {n} {cap_note}\n"
-        f") AS _fc_recent\n"
-        f"ORDER BY {order}"
+        f"{recent}"
+        f"  LIMIT {n} {ROW_CAP_NOTE}"
+    )
+
+
+def _row_fused(sql: str, form: dict[str, Any], grain: str) -> str:
+    """``sql`` under the result-row crash fuse, keeping the most recent rows."""
+    return (
+        f"SELECT * FROM (\n{_row_limited(sql, form, grain)}\n) AS _fc_recent\n"
+        f"ORDER BY {_fuse_order(grain)}"
     )
 
 

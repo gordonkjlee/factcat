@@ -53,6 +53,11 @@ DEFAULTS: dict[str, Any] = {
     "range_unit": "day",
     "exclude_current": False,
     "include_current": False,
+    # An earlier window laid under the chart: "previous", or "offset" by
+    # compare_n whole compare_unit.
+    "compare": "",
+    "compare_n": 1,
+    "compare_unit": "year",
     "week_start": "monday",
     "reporting_timezone": "UTC",
     "event_time_tz": "utc",
