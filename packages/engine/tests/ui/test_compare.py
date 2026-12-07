@@ -325,7 +325,12 @@ def test_a_year_earlier_posts_the_offset_the_menu_names(new_page, base_url):
     assert labels[0] == "No comparison"
     # Each choice carries the dates it would compare with.
     assert labels[1].startswith("Previous period: ") and labels[2].startswith("A year earlier: ")
+    width = "() => document.getElementById('compare_choice').getBoundingClientRect().width"
+    closed = ev.page.evaluate(width)
     ev.page.select_option("#compare_choice", "year")
+    # The dates in the chosen option do not resize the control or move its neighbours.
+    assert ev.page.evaluate(width) == closed
+    assert closed == ev.page.evaluate("() => document.getElementById('range_choice').getBoundingClientRect().width")
     ev.run_query()
     sent = ev.run_calls[-1]
     assert (sent["compare"], sent["compare_n"], sent["compare_unit"]) == ("offset", "52", "week")
