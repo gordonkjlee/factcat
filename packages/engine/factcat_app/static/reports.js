@@ -234,15 +234,7 @@ function fcReportStrip(opts) {
     const form = opts.form();
     return JSON.stringify(form) === kept ? null : form;
   }
-  // The working copy follows the form shortly after each change, ahead of
-  // the slower work a change sets off.
-  let keepTimer = 0;
-  function keep(ms) {
-    if (!opts.saveUrl) return;
-    clearTimeout(keepTimer);
-    keepTimer = setTimeout(() => { if (unkept()) check(); }, ms);
-  }
-  // Closing or reloading inside that wait: only a keepalive post outlives the page.
+  // Closing or reloading before the next check: only a keepalive post outlives the page.
   function flush() {
     const form = unkept();
     if (form) post(opts.saveUrl, form, { keepalive: true });
@@ -339,5 +331,5 @@ function fcReportStrip(opts) {
   window.addEventListener("pagehide", flush);
   document.addEventListener("click", leaveBy);
   sizeName();
-  return { check, keep, loaded, state: () => report };
+  return { check, loaded, state: () => report };
 }

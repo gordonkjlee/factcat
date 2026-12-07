@@ -4244,7 +4244,6 @@ document.addEventListener("pointerdown", (e) => {
   if (!e.target.closest(".compare-field")) closeCompareList(true);
 });
 function scheduleEstimate() {
-  reportStrip.keep(150);
   clearTimeout(estimateTimer);
   estimateTimer = setTimeout(() => {
     // A year earlier posts the offset the server names for this range, so

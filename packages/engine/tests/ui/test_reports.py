@@ -337,14 +337,17 @@ def test_the_menu_by_keyboard(new_page, base_url):
     page = ev.page
     page.click("#report-save")
     _wait_state(page, "Saved ")
-    toolbar = page.evaluate("document.querySelector('.results-toolbar').getBoundingClientRect().top")
+    places = """() => ["#report-save", "#report-menu-btn", ".results-toolbar"].map((s) => {
+      const b = document.querySelector(s).getBoundingClientRect(); return [b.left, b.top, b.bottom]; })"""
+    before = page.evaluate(places)
 
     page.focus("#report-menu-btn")
     page.keyboard.press("ArrowDown")
     opened = _strip(page)
     assert opened["open"] is True and opened["focus"] == "report-menu" and opened["active"] == "save-as"
-    # Over the page, not in it: the toolbar has not moved.
-    assert page.evaluate("document.querySelector('.results-toolbar').getBoundingClientRect().top") == toolbar
+    # Over the page, not in it: under its button, and nothing beside or below it has moved.
+    assert page.evaluate(places) == before
+    assert page.evaluate("document.getElementById('report-menu').getBoundingClientRect().top") >= before[1][2]
     page.keyboard.press("ArrowDown")
     # Revert cannot apply to an unchanged report, so the arrows pass over it.
     assert _strip(page)["active"] == "rename"
