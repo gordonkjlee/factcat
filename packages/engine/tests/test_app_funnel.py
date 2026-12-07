@@ -658,7 +658,7 @@ def test_sql_endpoint_returns_the_range_days(monkeypatch):
 
 
 def test_run_returns_the_range_days(monkeypatch):
-    monkeypatch.setattr("factcat_app.query._now_in_zone", lambda form: _CLOCK)
+    _freeze(monkeypatch, _CLOCK)
     warehouse = MagicMock()
     warehouse.run.return_value = QueryResult(rows=[])
     monkeypatch.setattr("factcat_app.main.connect", lambda *a, **kw: warehouse)
@@ -723,9 +723,45 @@ def test_a_closed_range_keeps_its_own_last_day(monkeypatch):
     assert funnel_range_days(form)["range_last"] == _UTC_TODAY.isoformat()
 
 
-def _caption_under_node(data: dict) -> subprocess.CompletedProcess:
-    """The page's own captionFor, with the browser's today set to a day no
-    range here contains."""
+def test_run_sends_the_day_it_asked_on_when_the_job_crosses_midnight(monkeypatch):
+    """Mutation that must fail: read the clock again after the job for the
+    day the page captions against."""
+    asked = datetime.combine(_UTC_TODAY, time.max, tzinfo=timezone.utc)
+    clock = {"now": asked}
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock["now"].astimezone(tz)
+
+    monkeypatch.setattr("factcat_app.query.datetime", Clock)
+
+    def run(sql, **kw):
+        clock["now"] = asked + timedelta(minutes=5)
+        return QueryResult(rows=[])
+
+    warehouse = MagicMock()
+    warehouse.run.side_effect = run
+    monkeypatch.setattr("factcat_app.main.connect", lambda *a, **kw: warehouse)
+    body = TestClient(app).post("/api/funnel/run", json=_form(funnel_range=_OPEN)).json()
+    assert body["ok"] is True, body
+    assert body["asked_on"] == _UTC_TODAY.isoformat()
+    assert body["range_last"] == body["asked_on"]
+
+
+def test_run_sends_the_reporting_zones_day(monkeypatch):
+    _freeze(monkeypatch, datetime.combine(_UTC_TODAY, time(23, 30), tzinfo=timezone.utc))
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(rows=[])
+    monkeypatch.setattr("factcat_app.main.connect", lambda *a, **kw: warehouse)
+    form = _form(funnel_range=_OPEN, reporting_timezone="Pacific/Auckland")
+    body = TestClient(app).post("/api/funnel/run", json=form).json()
+    assert body["asked_on"] == (_UTC_TODAY + timedelta(days=1)).isoformat()
+
+
+def _caption_under_node(data: dict, browser_today: str = "1999-01-01") -> subprocess.CompletedProcess:
+    """The page's own captionFor, run where the browser's clock reads
+    ``browser_today``."""
     from factcat_app.main import APP_DIR
 
     source = (Path(APP_DIR) / "templates" / "funnel.html").read_text(encoding="utf-8")
@@ -734,8 +770,13 @@ def _caption_under_node(data: dict) -> subprocess.CompletedProcess:
         for name in ("shiftIso", "dayLabel", "captionFor")
     )
     script = (
+        "const RealDate = Date;\n"
+        f'const NOW = RealDate.parse("{browser_today}T12:00:00Z");\n'
+        "globalThis.Date = class extends RealDate {\n"
+        "  constructor(...args) { if (args.length) super(...args); else super(NOW); }\n"
+        "  static now() { return NOW; }\n"
+        "};\n"
         'const ENTITIES = "Accounts";\n'
-        'function todayIso() { return "1999-01-01"; }\n'
         f"{functions}\n"
         f"process.stdout.write(captionFor({{funnel_window_days: 7}}, {json.dumps(data)}));"
     )
@@ -745,16 +786,79 @@ def _caption_under_node(data: dict) -> subprocess.CompletedProcess:
     )
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node runs the page's own functions")
+_NEEDS_NODE = pytest.mark.skipif(
+    shutil.which("node") is None, reason="node runs the page's own functions"
+)
+
+
+@_NEEDS_NODE
 def test_page_captions_the_last_day_the_server_sent():
     """Mutation that must fail: fall back to the browser's today when
     ``range_last`` is missing."""
-    sent = _caption_under_node({"range_first": "2026-11-12", "range_last": "2026-11-18"})
+    sent = _caption_under_node(
+        {"range_first": "2026-11-12", "range_last": "2026-11-18", "asked_on": "2027-01-02"}
+    )
     assert sent.returncode == 0, sent.stderr
     assert "between 12 Nov 2026 and 18 Nov 2026" in sent.stdout
     # No server path omits the last day; if one did, the page fails rather than guesses.
-    missing = _caption_under_node({"range_first": "2026-11-12", "range_last": None})
+    missing = _caption_under_node(
+        {"range_first": "2026-11-12", "range_last": None, "asked_on": "2027-01-02"}
+    )
     assert missing.returncode != 0 and missing.stdout == ""
+
+
+_MAY = "may still convert"
+
+
+@_NEEDS_NODE
+@pytest.mark.parametrize(
+    ("range_last", "asked_on", "browser_today", "provisional"),
+    [
+        # The range ends exactly a window before the server's today: still open.
+        ("2026-11-11", "2026-11-18", "2026-11-19", True),
+        ("2026-11-11", "2026-11-18", "2026-11-18", True),
+        # One day earlier and every window has closed, whatever the browser says.
+        ("2026-11-10", "2026-11-18", "2026-11-17", False),
+        ("2026-11-10", "2026-11-18", "2026-11-18", False),
+    ],
+)
+def test_page_decides_may_still_convert_from_the_servers_day(
+    range_last, asked_on, browser_today, provisional
+):
+    """Mutation that must fail: compare the range with the browser's today."""
+    data = {"range_first": "2026-11-01", "range_last": range_last, "asked_on": asked_on}
+    got = _caption_under_node(data, browser_today)
+    assert got.returncode == 0, got.stderr
+    assert (_MAY in got.stdout) is provisional, got.stdout
+
+
+@_NEEDS_NODE
+@pytest.mark.parametrize(
+    ("asked_on", "browser_today", "when"),
+    [
+        ("2026-12-31", "2027-01-01", "between 20 Dec and 31 Dec"),
+        ("2027-01-01", "2026-12-31", "between 20 Dec 2026 and 31 Dec 2026"),
+    ],
+)
+def test_page_prints_the_year_against_the_servers_day(asked_on, browser_today, when):
+    """Mutation that must fail: take the current year from the browser."""
+    data = {"range_first": "2026-12-20", "range_last": "2026-12-31", "asked_on": asked_on}
+    got = _caption_under_node(data, browser_today)
+    assert got.returncode == 0, got.stderr
+    assert f"{when};" in got.stdout, got.stdout
+
+
+@_NEEDS_NODE
+def test_page_does_not_caption_without_the_servers_day():
+    got = _caption_under_node({"range_first": "2026-11-12", "range_last": "2026-11-18"})
+    assert got.returncode != 0 and got.stdout == ""
+
+
+def test_page_never_reads_its_own_clock_for_the_caption():
+    from factcat_app.main import APP_DIR
+
+    text = (Path(APP_DIR) / "templates" / "funnel.html").read_text(encoding="utf-8")
+    assert "new Date()" not in text and "Date.now" not in text
 
 
 def test_page_has_no_clock_fallback_for_the_last_day():

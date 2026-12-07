@@ -1206,7 +1206,9 @@ async def api_funnel_run(request: Request) -> JSONResponse:
         form = await run_in_threadpool(ensure_epoch, form)
         conn = connection_from_form(form)
         sql = funnel_sql_from_form(form)
-        days = funnel_range_days(form)
+        # One reading before the job, so the caption names the days it asked about.
+        asked_at = _now_in_zone(form)
+        days = funnel_range_days(form, asked_at)
         save({key: form[key] for key in FUNNEL_KEYS if key in form})
         warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
         result = await run_in_threadpool(warehouse.run, sql)
@@ -1223,6 +1225,7 @@ async def api_funnel_run(request: Request) -> JSONResponse:
             "truncated": len(result.rows) >= limit,
             "limit": limit,
             **days,
+            "asked_on": asked_at.date().isoformat(),
         }
     )
 
@@ -1310,6 +1313,7 @@ async def api_retention_run(request: Request) -> JSONResponse:
             "truncated": len(result.rows) >= limit,
             "limit": limit,
             **days,
+            "asked_on": asked_at.date().isoformat(),
         }
     )
 

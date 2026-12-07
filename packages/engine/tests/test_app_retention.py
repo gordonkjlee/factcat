@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -916,6 +918,55 @@ def test_run_captions_the_day_it_asked_about_when_the_job_crosses_midnight(monke
     assert f"{want}," in _plain(body["caption"])
     assert want in _plain(body["empty"])
     assert [r["state"] for r in body["rows"]] == ["in_progress"]
+    assert body["asked_on"] == asked.date().isoformat()
+
+
+def test_caption_has_no_clock_of_its_own():
+    """Mutation that must fail: give ``today`` a default that reads the clock."""
+    days = {"range_first": "2026-11-01", "range_last": "2026-11-30"}
+    with pytest.raises(TypeError):
+        retention_caption(_form(), days, [])
+
+
+def _cohort_label_under_node(iso: str, grouping: str, asked_on: str, browser_today: str):
+    """The page's own cohortLabel, run where the browser's clock reads
+    ``browser_today``."""
+    source = (Path(APP_DIR) / "templates" / "retention.html").read_text(encoding="utf-8")
+    functions = "\n".join(
+        re.search(rf"^function {name}\(.*?^}}$", source, re.S | re.M).group(0)
+        for name in ("dayLabel", "cohortLabel")
+    )
+    script = (
+        "const RealDate = Date;\n"
+        f'const NOW = RealDate.parse("{browser_today}T12:00:00Z");\n'
+        "globalThis.Date = class extends RealDate {\n"
+        "  constructor(...args) { if (args.length) super(...args); else super(NOW); }\n"
+        "  static now() { return NOW; }\n"
+        "};\n"
+        "const MONTH_NAMES = [];\n"
+        f"{functions}\n"
+        f"process.stdout.write(cohortLabel({json.dumps(iso)}, {json.dumps(grouping)}, {json.dumps(asked_on)}));"
+    )
+    return subprocess.run(
+        [shutil.which("node"), "-e", script],
+        capture_output=True, text=True, encoding="utf-8",
+    )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node runs the page's own functions")
+@pytest.mark.parametrize(
+    ("asked_on", "browser_today", "grouping", "want"),
+    [
+        ("2026-12-31", "2027-01-01", "day", "28 Dec"),
+        ("2027-01-01", "2026-12-31", "day", "28 Dec 2026"),
+        ("2027-01-01", "2026-12-31", "week", "Week of 28 Dec 2026"),
+    ],
+)
+def test_page_labels_a_cohorts_year_against_the_servers_day(asked_on, browser_today, grouping, want):
+    """Mutation that must fail: take the current year from the browser."""
+    got = _cohort_label_under_node("2026-12-28", grouping, asked_on, browser_today)
+    assert got.returncode == 0, got.stderr
+    assert got.stdout == want
 
 
 def test_run_takes_its_range_and_caption_from_one_clock_reading(monkeypatch):
