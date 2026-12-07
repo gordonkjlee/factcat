@@ -42,6 +42,7 @@ from factcat_app import config
 from factcat_app.main import app
 from factcat_app.query import (
     COMPARE_CUT_NOTE,
+    COMPARE_NAMES,
     COMPARE_RANGE_REASON,
     ROW_CAP_NOTE,
     WAREHOUSE_KINDS,
@@ -271,14 +272,18 @@ def test_an_earlier_window_no_date_can_hold_is_refused_before_any_job(api, con, 
     with pytest.raises(ValueError) as caught:
         events_sql_from_form(_form(**form))
     assert str(caught.value) == COMPARE_RANGE_REASON
-    paths = ["/api/run", "/api/sql", "/api/estimate"]
-    if form["compare"] == "previous":
-        # The menu dates its own two choices, whatever offset is posted.
-        paths.append("/api/compare_options")
-    for path in paths:
+    for path in ("/api/run", "/api/sql", "/api/estimate"):
         res = client.post(path, json={**BODY, **form})
         assert res.status_code == 400, path
         assert res.json()["error"] == COMPARE_RANGE_REASON, path
+    if form["compare"] == "previous":
+        # The menu dates its own two choices, whatever offset is posted, and
+        # carries the refusal on the choice it belongs to.
+        menu = client.post("/api/compare_options", json={**BODY, **form}).json()
+        assert menu["ok"] is True
+        assert menu["options"][1]["disabled"] is True
+        assert menu["options"][1]["reason"] == COMPARE_RANGE_REASON
+        assert menu["options"][1]["label"] == "Previous period"
     assert not warehouse.run.called
 
 
@@ -348,19 +353,43 @@ def test_no_comparison_has_no_sentence():
 def test_the_menu_carries_each_choices_dates_and_the_keys_it_posts():
     form = {"range_mode": "last", "range_unit": "day", "range_n": 30, "include_current": True}
     assert compare_options(form, NOW) == [
-        {"value": "", "label": "No comparison", "compare": ""},
-        {"value": "previous", "label": "Previous period: 18 Sep to 18 Oct", "compare": "previous"},
-        {"value": "year", "label": "A year earlier: 20 Oct to 19 Nov 2025",
-         "compare": "offset", "compare_n": 52, "compare_unit": "week"},
+        {"value": "", "name": "No comparison", "label": "No comparison", "compare": ""},
+        {"value": "previous", "name": "Previous period",
+         "label": "Previous period: 18 Sep to 18 Oct", "compare": "previous",
+         "dates": "18 Sep to 18 Oct"},
+        {"value": "year", "name": "A year earlier", "label": "A year earlier: 20 Oct to 19 Nov 2025",
+         "compare": "offset", "compare_n": 52, "compare_unit": "week",
+         "dates": "20 Oct to 19 Nov 2025"},
     ]
     months = {"grain": "month", "range_mode": "last", "range_unit": "month", "range_n": 3,
               "include_current": True}
     assert compare_options(months, NOW)[2] == {
-        "value": "year", "label": "A year earlier: 1 Sep to 30 Nov 2025",
+        "value": "year", "name": "A year earlier", "label": "A year earlier: 1 Sep to 30 Nov 2025",
         "compare": "offset", "compare_n": 12, "compare_unit": "month",
+        "dates": "1 Sep to 30 Nov 2025",
     }
     # The menu does not depend on which choice is already saved.
     assert compare_options(_year(form), NOW) == compare_options(form, NOW)
+
+
+def test_a_choice_no_date_can_hold_is_refused_on_its_own():
+    """Mutation: let one choice's refusal escape ``compare_options`` -> red
+    (the other choice is lost with it, and a run that compares with it fails)."""
+    # Previous period has ten days to fall back on; a year earlier does not.
+    form = _custom("0001-06-01", "0001-06-10")
+    none, previous, year = compare_options(form, NOW)
+    assert previous == {"value": "previous", "name": "Previous period",
+                        "label": "Previous period: 22 May to 31 May 1", "compare": "previous",
+                        "dates": "22 May to 31 May 1"}
+    assert year == {
+        "value": "year", "name": "A year earlier", "label": "A year earlier",
+        "compare": "offset", "compare_n": 52, "compare_unit": "week",
+        "disabled": True, "reason": COMPARE_RANGE_REASON,
+    }
+    current = [{"bucket": "0001-06-01", "value": 4}]
+    rows, meta = _paired({**form, "compare": "previous"}, current, [{"bucket": "0001-05-22", "value": 3}], NOW)
+    assert _cells(rows)[0] == ("0001-06-01", 4, 3, "0001-05-22")
+    assert meta["options"] == [none, previous, year]
 
 
 # ---- pairing: by position, worked by hand ------------------------------------
@@ -955,7 +984,9 @@ def test_a_callers_column_called_prev_stays_a_group(con):
     ]
 
 
-@pytest.mark.parametrize("name", ["fc_prev", "fc_prev_bucket", "fc_cmp", "fc_roll", "FC_PREV"])
+@pytest.mark.parametrize(
+    "name", ["fc_prev", "fc_prev_bucket", "fc_cmp", "fc_change", "fc_roll", "FC_PREV"]
+)
 def test_a_group_column_with_a_name_the_comparison_uses_is_refused(con, name):
     grouped = _form(breakdowns=[{"breakdown_column": name}])
     assert f"AS {name}" in events_sql_from_form(grouped)
@@ -1307,13 +1338,46 @@ def test_the_compare_keys_save_and_load(api):
     assert config.load()["compare"] == ""
 
 
-def test_a_saved_comparison_is_inert_on_the_page(api):
-    """The page has no Compare control yet: it posts no compare key, so a
-    saved one cannot reach a run, and it reads no earlier value as a group."""
+def _between(html: str, start: str, end: str) -> str:
+    return html.split(start, 1)[1].split(end, 1)[0]
+
+
+def test_a_saved_comparison_comes_back_on_the_page(api):
+    """Mutation: drop ``compareKeyPart(body)`` from either key -> red."""
     client, _warehouse = api
-    config.save({**BODY, "compare": "previous"})
+    config.save({**BODY, "compare": "offset", "compare_n": 52, "compare_unit": "week"})
     html = client.get("/events").text
-    assert 'name="compare"' not in html and 'id="compare"' not in html
+    assert '<input type="hidden" name="compare" id="compare" value="offset">' in html
+    assert '<input type="hidden" name="compare_n" id="compare_n" value="52">' in html
+    assert '<input type="hidden" name="compare_unit" id="compare_unit" value="week">' in html
+    # First paint carries the server's names and the saved choice; the dates arrive with the menu.
+    button = _between(html, '<button type="button" id="compare_choice"', "</button>")
+    assert 'aria-haspopup="listbox"' in button and 'aria-expanded="false"' in button
+    assert f'<span id="compare-chosen">{COMPARE_NAMES["year"]}</span>' in button
+    menu = _between(html, '<ul id="compare-list" role="listbox"', "</ul>")
+    options = [line.strip() for line in menu.splitlines() if "<li" in line]
+    for line, (value, name), chosen in zip(options, COMPARE_NAMES.items(), ("false", "false", "true")):
+        assert f'role="option"' in line and f'data-value="{value}"' in line
+        assert f'aria-selected="{chosen}"' in line
+        assert f'<span class="compare-name">{name}</span><span class="compare-dates"></span>' in line
+    assert len(options) == 3 and "<select id=\"compare_choice\"" not in html
+    assert [o["name"] for o in compare_options(BODY, LATER)] == list(COMPARE_NAMES.values())
+    # The stale note and the estimate chip follow the choice.
+    for fn in ("estimateKey", "resultKey"):
+        assert "compareKeyPart(body)," in _between(html, f"function {fn}(body) {{", "}")
+    # The compared columns' headings have one definition, in the page script.
+    assert html.count('"Compared "') == 1 and html.count('"Before"') == 1
+    # Its sentences are the server's: the page holds no copy of either.
+    assert '"Compared with ' not in html and COMPARE_CUT_NOTE not in html
+    # The estimate chip is the only cost statement, and it promises no multiple.
+    assert "Both periods are in this one query." in html
+    lowered = html.lower()
+    assert not any(word in lowered for word in ("doubles", "twice the", "two times", "2x the"))
+
+
+def test_the_page_skips_the_comparisons_keys_only_on_a_run_that_carries_one(api):
+    client, _warehouse = api
+    html = client.get("/events").text
     # The two keys are skipped only on a run that carries a comparison, so a
     # column of that name is still a group without one.
     assert 'compareKeys = data.compare ? ["fc_prev", "fc_prev_bucket"] : [];' in html

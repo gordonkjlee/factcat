@@ -1226,7 +1226,10 @@ def fill_periods(
 COMPARE_FLAG = "fc_cmp"
 COMPARE_PREV = "fc_prev"
 COMPARE_PREV_BUCKET = "fc_prev_bucket"
-_COMPARE_RESERVED = frozenset({COMPARE_FLAG, COMPARE_PREV, COMPARE_PREV_BUCKET, "fc_roll"})
+# fc_change is the key the page exports the change under.
+_COMPARE_RESERVED = frozenset(
+    {COMPARE_FLAG, COMPARE_PREV, COMPARE_PREV_BUCKET, "fc_change", "fc_roll"}
+)
 COMPARE_CUT_NOTE = (
     "The earlier period returned more rows than the result row limit, "
     "so the comparison is not shown."
@@ -1295,19 +1298,32 @@ def compare_sentence(form: dict[str, Any], now: datetime | None = None) -> str |
     return f"Compared with {span}, the {length} before."
 
 
+# The menu's choices by option value; the page's first paint uses the same names.
+COMPARE_NAMES = {"": "No comparison", "previous": "Previous period", "year": "A year earlier"}
+
+
 def compare_options(form: dict[str, Any], now: datetime | None = None) -> list[dict[str, Any]]:
     """The Compare menu for this form: each choice, the keys it posts, its dates."""
     if now is None:
         now = _now_in_zone(form)
     n, unit = year_earlier_offset(form)
     choices = (
-        ("previous", "Previous period", {"compare": "previous"}),
-        ("year", "A year earlier", {"compare": "offset", "compare_n": n, "compare_unit": unit}),
+        ("previous", COMPARE_NAMES["previous"], {"compare": "previous"}),
+        ("year", COMPARE_NAMES["year"],
+         {"compare": "offset", "compare_n": n, "compare_unit": unit}),
     )
-    out: list[dict[str, Any]] = [{"value": "", "label": "No comparison", "compare": ""}]
+    none = COMPARE_NAMES[""]
+    out: list[dict[str, Any]] = [{"value": "", "name": none, "label": none, "compare": ""}]
     for value, name, keys in choices:
-        span = _span_text(*_compare_span({**form, **keys}, now), now.date())
-        out.append({"value": value, "label": f"{name}: {span}", **keys})
+        item = {"value": value, "name": name, "label": name, **keys}
+        try:
+            span = _span_text(*_compare_span({**form, **keys}, now), now.date())
+        except ValueError as exc:
+            # One choice with no dates must not take the other one with it.
+            item.update(disabled=True, reason=str(exc))
+        else:
+            item.update(label=f"{name}: {span}", dates=span)
+        out.append(item)
     return out
 
 

@@ -605,7 +605,20 @@ filters. Day grain also offers This week / Last week / This month as
 first bar is a full week or month. Include this week/month is opt-in and the
 current bar is marked incomplete. Custom is specific dates (snapped to the
 grain) or relative (from 12 to 3 weeks ago; 0 = this period). Sugar on
-`event_time`, not a period enum. If a write destination is set, **Refresh event names**
+`event_time`, not a period enum. **Compare** lays the same chart over an
+earlier period: the previous period (the same length, immediately before) or a
+year earlier (52 weeks back for a range counted in days or weeks, so weekdays
+line up; a calendar year back for months, quarters and years). Each choice
+shows the dates it would compare with. The earlier values are drawn fainter in
+the series' own colour, and the tooltip, table and exports gain the compared
+period, its value and the change. The change is (now − before) ÷ before,
+measured against the size of the earlier value, so a figure that rose from a
+negative value still reads as a rise. It reads "no base" when the earlier
+value is 0 or missing, and a period still in progress reads "partial" and is
+not given a percentage; the CSV, TSV and JSON exports leave the change empty
+in both cases. It is
+the same single query, so the estimate covers both periods. The two choices
+are sugar over an offset of N units, not a calendar-period setting. If a write destination is set, **Refresh event names**
 reads `fc_event_names` (created on first miss as a materialized
 view, or a table if the source cannot back a view). Lookback does not apply
 while that cache is in use. When a run indexes a column for faster breakdowns, the running copy says
