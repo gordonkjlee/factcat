@@ -642,7 +642,7 @@ def test_the_temp_file_is_this_processes_own(client, monkeypatch):
     real = os.replace
     monkeypatch.setattr(os, "replace", lambda src, dst: (seen.append(Path(src).name), real(src, dst)))
     _save(client, "events")
-    assert seen == [f"reports.{os.getpid()}.tmp.json"]
+    assert [name for name in seen if name.startswith("reports.")] == [f"reports.{os.getpid()}.tmp.json"]
     monkeypatch.delenv("FACTCAT_REPORTS")
     monkeypatch.setattr(reports, "_read", lambda: [])
     reports._write([])

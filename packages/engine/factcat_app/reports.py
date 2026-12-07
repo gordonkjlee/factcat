@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from . import prefs as prefs_mod
-from .config import DEFAULTS, OPEN_REPORT_KEYS, REPORT_KEYS, config_path, load, save
+from .config import DEFAULTS, OPEN_REPORT_KEYS, REPORT_KEYS, config_path, load, save, swap_file
 from .query import (
     _caption_day,
     _case_sensitive,
@@ -62,7 +62,8 @@ class ReportsWriteError(ReportsError):
     """A file could not be written; what was there stands."""
 
 
-# One writer at a time: a save reads the whole list and swaps the whole file.
+# One reader or writer at a time: a save reads the whole list and swaps the
+# whole file. Taken before the mapping file's lock, never inside it.
 _lock = threading.RLock()
 # Deleted reports, for Undo, each with the form its screen showed if it was
 # open there. Gone when the process ends, on purpose.
@@ -88,10 +89,12 @@ def _valid(report: Any) -> bool:
 
 def _read() -> list[dict[str, Any]]:
     path = reports_path()
-    if not path.is_file():
-        return []
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        with _lock:
+            if not path.is_file():
+                return []
+            text = path.read_text(encoding="utf-8")
+        data = json.loads(text)
     except (OSError, ValueError) as exc:
         raise ReportsUnreadable(f"{path} could not be read as JSON.") from exc
     version = data.get("version") if isinstance(data, dict) else None
@@ -113,22 +116,11 @@ def _read() -> list[dict[str, Any]]:
 
 def _write(reports: list[dict[str, Any]]) -> None:
     path = reports_path()
-    # Per process, so two apps in one directory never share it; named so the
-    # ignore rule that covers the file covers a stray one of these.
-    tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp{path.suffix}")
     try:
-        tmp.write_text(
-            json.dumps({"version": VERSION, "reports": reports}, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        os.replace(tmp, path)
+        swap_file(path, json.dumps({"version": VERSION, "reports": reports}, indent=2) + "\n")
     except OSError as exc:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
         raise ReportsWriteError(
-            f"Could not write {path.name}: {exc.strerror or exc}. Nothing was changed."
+            f"Could not write {path}: {exc.strerror or exc}. Nothing was changed."
         ) from exc
 
 
@@ -142,7 +134,7 @@ def _save_mapping(data: dict[str, Any], undo: list[dict[str, Any]] | None = None
         if undo is not None:
             _write(undo)
         raise ReportsWriteError(
-            f"Could not write {config_path().name}: {exc.strerror or exc}. Nothing was changed."
+            f"Could not write {config_path()}: {exc.strerror or exc}. Nothing was changed."
         ) from exc
 
 

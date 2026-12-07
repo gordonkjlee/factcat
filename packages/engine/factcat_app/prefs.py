@@ -223,19 +223,7 @@ def _migrate_from_project() -> dict[str, Any]:
 
 
 def _strip_project_seps() -> None:
-    from .config import config_path
-
-    path = config_path()
-    raw = _read_object(path)
-    if raw is None:
-        return
-    changed = False
-    for key in MIGRATED_KEYS:
-        if key in raw:
-            raw.pop(key, None)
-            changed = True
-    if changed:
-        path.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
+    _strip_project_keys(list(MIGRATED_KEYS))
 
 
 def _adopt_from_project(data: dict[str, Any], raw: dict[str, Any]) -> dict[str, Any]:
@@ -268,15 +256,15 @@ def _adopt_from_project(data: dict[str, Any], raw: dict[str, Any]) -> dict[str, 
 
 
 def _strip_project_keys(keys: list[str]) -> None:
-    from .config import config_path
+    from .config import rewrite
 
-    path = config_path()
-    blob = _read_object(path)
-    if not blob:
-        return
-    for key in keys:
-        blob.pop(key, None)
-    path.write_text(json.dumps(blob, indent=2) + "\n", encoding="utf-8")
+    def strip(blob: dict[str, Any]) -> bool:
+        found = [key for key in keys if key in blob]
+        for key in found:
+            del blob[key]
+        return bool(found)
+
+    rewrite(strip)
 
 
 def load() -> dict[str, Any]:

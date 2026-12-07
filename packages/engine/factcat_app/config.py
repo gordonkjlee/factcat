@@ -5,8 +5,10 @@ from __future__ import annotations
 import copy
 import json
 import os
+import threading
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from factcat.warehouses import ADAPTERS
 
@@ -257,6 +259,51 @@ def config_path() -> Path:
     return Path(raw).expanduser().resolve()
 
 
+# One reader or writer of the mapping file at a time in this process. Order:
+# the reports lock is taken first and this one inside it, never the reverse.
+MAPPING_LOCK = threading.RLock()
+
+
+def swap_file(path: Path, text: str) -> None:
+    """Replace ``path`` with ``text`` whole: a temp file beside it, then a
+    swap, so no reader meets half a file and a failed write leaves the old
+    one. The temp name is this process's own."""
+    tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp{path.suffix}")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                # Another process has it open for a moment; that passes.
+                if attempt == 4:
+                    raise
+                time.sleep(0.02)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def rewrite(change: Callable[[dict[str, Any]], bool]) -> None:
+    """Read the mapping file as it is, let ``change`` edit it in place, and
+    write it back if ``change`` says it did: one step, so nothing written in
+    between is lost."""
+    with MAPPING_LOCK:
+        path = config_path()
+        if not path.is_file():
+            return
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(raw, dict) and change(raw):
+            swap_file(path, json.dumps(raw, indent=2) + "\n")
+
+
 def _merge(raw: dict[str, Any]) -> dict[str, Any]:
     # Deep copy: DEFAULTS holds mutable dicts (managed_tables, caches) and a
     # shallow copy hands every caller the same object to mutate.
@@ -271,8 +318,10 @@ def load() -> dict[str, Any]:
     path = config_path()
     data = copy.deepcopy(DEFAULTS)
     loaded: dict[str, Any] = {}
-    if path.is_file():
-        loaded = json.loads(path.read_text(encoding="utf-8"))
+    with MAPPING_LOCK:
+        text = path.read_text(encoding="utf-8") if path.is_file() else None
+    if text is not None:
+        loaded = json.loads(text)
         if not isinstance(loaded, dict):
             raise ValueError("config must be a JSON object")
         data = _merge(loaded)
@@ -331,6 +380,7 @@ def merged_with(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def save(data: dict[str, Any]) -> None:
-    merged = merged_with(data)
-    path = config_path()
-    path.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+    # Read, merge and write as one step: two saves of different keys both land.
+    with MAPPING_LOCK:
+        merged = merged_with(data)
+        swap_file(config_path(), json.dumps(merged, indent=2) + "\n")
