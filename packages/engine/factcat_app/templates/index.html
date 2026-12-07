@@ -183,7 +183,7 @@
     #compare-list li[aria-selected="true"]:hover { background: var(--fc-ochre-wash); }
     #compare-list .compare-dates { color: var(--fc-slate); font-size: 0.72rem; font-weight: 400; }
     #compare-list li[aria-disabled="true"] { color: var(--fc-slate); opacity: 0.55; cursor: not-allowed; }
-    #compare-list li[aria-disabled="true"]:hover { background: none; }
+    #compare-list li[aria-disabled="true"]:not([aria-selected="true"]):hover { background: none; }
     .results-toolbar .toolbar-extras {
       display: flex;
       flex-wrap: nowrap;
@@ -995,7 +995,7 @@
       </div>
       <div class="toolbar-field compare-field">
         <label for="compare_choice" id="compare-label">Compare</label>
-        <button type="button" id="compare_choice" aria-haspopup="listbox" aria-expanded="false" aria-controls="compare-list">
+        <button type="button" id="compare_choice" aria-labelledby="compare-label compare-chosen" aria-haspopup="listbox" aria-expanded="false" aria-controls="compare-list">
           <span id="compare-chosen">{{ compare_names["previous"] if config.compare == "previous" else compare_names["year"] if config.compare == "offset" else compare_names[""] }}</span>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </button>
