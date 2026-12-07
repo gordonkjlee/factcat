@@ -486,6 +486,12 @@ def test_a_cleared_title_is_a_change_and_so_is_unlocking_it(client):
     assert state(chart_title="") == "changed"
     assert state(chart_title_locked=False) == "changed"
     assert state(chart_title="Mine ") == "changed"
+    # An automatic title, then the title emptied by hand: the page shows none, and that is a change.
+    _save(client, "events", AS_THE_PAGE_POSTS_IT, name="Two", as_new=True)
+    emptied = {**AS_THE_PAGE_POSTS_IT, "chart_title": "", "chart_title_locked": True}
+    assert _post(client, "state", kind="events", form=emptied)["report"]["state"] == "changed"
+    _save(client, "events", emptied)
+    assert _post(client, "state", kind="events", form=AS_THE_PAGE_POSTS_IT)["report"]["state"] == "changed"
 
 
 def test_whitespace_the_query_trims_is_not_a_change(client):
