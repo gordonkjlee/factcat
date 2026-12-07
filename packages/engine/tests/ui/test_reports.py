@@ -662,7 +662,9 @@ def test_deleting_the_last_report_shows_the_empty_state(new_page, base_url):
     page.click(_row(page, "Only one") + " .report-menu-btn")
     page.click(_row(page, "Only one") + ' [data-action="delete"]')
     page.wait_for_selector("#reports-empty:not([hidden])")
-    assert page.is_hidden("#reports-list") and page.is_visible("#status button")
+    # The toast fades in after the list has gone.
+    page.wait_for_selector("#status button", state="visible")
+    assert page.is_hidden("#reports-list")
     assert page.fc_errors == []
 
 
