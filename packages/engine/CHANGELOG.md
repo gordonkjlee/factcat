@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.11.0](https://github.com/gordonkjlee/factcat/compare/v0.10.0...v0.11.0) (2026-12-07)
+
+
+### Features
+
+* **app:** compare the Events chart with an earlier period, on the page ([002e849](https://github.com/gordonkjlee/factcat/commit/002e849af3e5a39c5b7472ff98d3ae496f94d9ca))
+* **app:** compare the Events chart with an earlier period, server side ([8462361](https://github.com/gordonkjlee/factcat/commit/84623611db0e71a6e05372c8006898a19418c418))
+
+
+### Bug Fixes
+
+* **app:** caption an open funnel range with the reporting zone's today ([1ab2ece](https://github.com/gordonkjlee/factcat/commit/1ab2ece63a63c672839e665da40075b6fe58cac0))
+* **app:** caption and mark a retention run against the moment it asked ([1ab2ece](https://github.com/gordonkjlee/factcat/commit/1ab2ece63a63c672839e665da40075b6fe58cac0))
+* **app:** carry a saved Snowflake role or warehouse over to its listed name ([9e9ba39](https://github.com/gordonkjlee/factcat/commit/9e9ba3972fe78341a0621fd5d8a20d5946aeebd4))
+* **app:** keep a truncated weekday or hour-of-day chart in axis order ([#144](https://github.com/gordonkjlee/factcat/issues/144)) ([c5026b4](https://github.com/gordonkjlee/factcat/commit/c5026b43be1e4c84a1b6f254029b97e61abf4374))
+* **app:** keep an Active users line whose period ends on a day with no rows ([4b75770](https://github.com/gordonkjlee/factcat/commit/4b75770205f010d7c1aa5fec264caaabc12477e0))
+* **app:** list and save a case-sensitive Snowflake role or warehouse in quotes ([9e9ba39](https://github.com/gordonkjlee/factcat/commit/9e9ba3972fe78341a0621fd5d8a20d5946aeebd4))
+* **app:** name the entity's own label in the Active users grain refusal and note ([4b75770](https://github.com/gordonkjlee/factcat/commit/4b75770205f010d7c1aa5fec264caaabc12477e0))
+* **app:** read a refused BigQuery job from the client's own error ([9e9ba39](https://github.com/gordonkjlee/factcat/commit/9e9ba3972fe78341a0621fd5d8a20d5946aeebd4))
+* **app:** say the current period shows today's value only when the range reaches today ([4b75770](https://github.com/gordonkjlee/factcat/commit/4b75770205f010d7c1aa5fec264caaabc12477e0))
+* **app:** store a refreshed picker list while the saved mapping is refused ([9e9ba39](https://github.com/gordonkjlee/factcat/commit/9e9ba3972fe78341a0621fd5d8a20d5946aeebd4))
+* **app:** style the job-access refusal as its design showed it ([9e9ba39](https://github.com/gordonkjlee/factcat/commit/9e9ba3972fe78341a0621fd5d8a20d5946aeebd4))
+* **dialects:** keep the zone in retention's elapsed clock on Postgres ([c0052a6](https://github.com/gordonkjlee/factcat/commit/c0052a6abd7c330667b457304783af217189fcdd))
+* **dialects:** write a shifted period start so DuckDB, Postgres and Trino can parse it ([c0052a6](https://github.com/gordonkjlee/factcat/commit/c0052a6abd7c330667b457304783af217189fcdd))
+
+
+### Documentation
+
+* describe Compare on the Events chart ([002e849](https://github.com/gordonkjlee/factcat/commit/002e849af3e5a39c5b7472ff98d3ae496f94d9ca))
+* **engine:** say that where must reach back window_days - 1 days before report_from ([4b75770](https://github.com/gordonkjlee/factcat/commit/4b75770205f010d7c1aa5fec264caaabc12477e0))
+
 ## [0.10.0](https://github.com/gordonkjlee/factcat/compare/v0.9.0...v0.10.0) (2026-12-06)
 
 
