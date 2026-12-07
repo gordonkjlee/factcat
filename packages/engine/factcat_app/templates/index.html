@@ -4059,6 +4059,7 @@ const COMPARE_NAMES = {{ compare_names|tojson }};
 let compareGen = 0;
 let compareMenuKey = null;
 let compareReady = Promise.resolve();
+let compareListOpen = false;
 function compareMenuKeyOf(body) {
   return [
     body.grain, body.range_mode, body.range_n, body.range_unit, body.include_current,
@@ -4080,6 +4081,7 @@ function applyCompareChoice() {
 // the chosen one's name only, so that option is spelled in full just while
 // the list may be open.
 function syncCompareText(listOpen) {
+  compareListOpen = listOpen;
   for (const opt of compareChoiceEl.options) {
     const name = COMPARE_NAMES[opt.value];
     opt.textContent = opt.selected && !listOpen ? name : (opt.dataset.label || name);
@@ -4121,11 +4123,32 @@ function refreshCompareOptions() {
   return compareReady;
 }
 compareChoiceEl.addEventListener("change", applyCompareChoice);
-compareChoiceEl.addEventListener("pointerdown", () => syncCompareText(true));
+// What opens the list also closes it. A wrong guess must leave an open list
+// with the chosen name, never a closed control clipping its dates.
+function toggleCompareList() {
+  syncCompareText(!compareListOpen);
+}
+let comparePointerDown = false;
+compareChoiceEl.addEventListener("pointerdown", () => {
+  comparePointerDown = true;
+  toggleCompareList();
+});
+// A click with no press on the control came from the list: a choice was made there.
+compareChoiceEl.addEventListener("click", () => {
+  if (!comparePointerDown) syncCompareText(false);
+  comparePointerDown = false;
+});
+let compareKeyHeld = "";
 compareChoiceEl.addEventListener("keydown", (e) => {
-  // The keys that open the list; an arrow alone changes the choice and fires change.
-  if (e.key === " " || e.key === "F4" || (e.altKey && e.key.startsWith("Arrow"))) syncCompareText(true);
-  if (e.key === "Escape") syncCompareText(false);
+  compareKeyHeld = e.key;
+  // An arrow alone changes the choice and fires change.
+  if (e.key === " " || e.key === "F4" || (e.altKey && e.key.startsWith("Arrow"))) toggleCompareList();
+});
+// The open list takes the key that dismisses it: a release with no press seen here closed it.
+compareChoiceEl.addEventListener("keyup", (e) => {
+  const pressedHere = compareKeyHeld === e.key;
+  compareKeyHeld = "";
+  if (!pressedHere && (e.key === "Escape" || e.key === "Enter" || e.key === " ")) syncCompareText(false);
 });
 compareChoiceEl.addEventListener("blur", () => syncCompareText(false));
 function scheduleEstimate() {

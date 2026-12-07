@@ -418,9 +418,24 @@ def test_the_closed_control_reads_the_name_and_the_list_carries_the_dates(new_pa
     ev.page.dispatch_event("#compare_choice", "pointerdown")
     opened = ev.page.evaluate(read)
     assert (opened["texts"], opened["width"]) == (["No comparison", *full], 152)
+    # The click that closes the list again, with nothing picked, leaves the name.
+    ev.page.dispatch_event("#compare_choice", "pointerdown")
+    assert ev.page.evaluate(read)["shown"] == "Previous period"
+    ev.page.dispatch_event("#compare_choice", "pointerdown")
     ev.page.focus("#compare_choice")
     ev.page.evaluate("() => document.getElementById('compare_choice').blur()")
     assert ev.page.evaluate(read)["shown"] == "Previous period"
+    ev.page.click("#compare_choice")
+    assert ev.page.evaluate(read)["texts"] == ["No comparison", *full]
+    ev.page.click("#compare_choice")
+    assert ev.page.evaluate(read)["shown"] == "Previous period"
+    # The list takes the key that dismisses it; the control still returns to the name.
+    for close in ("Escape", "Enter"):
+        ev.page.focus("#compare_choice")
+        ev.page.keyboard.press("Space")
+        assert ev.page.evaluate(read)["texts"] == ["No comparison", *full]
+        ev.page.keyboard.press(close)
+        assert ev.page.evaluate(read)["shown"] == "Previous period", close
 
     # The keyboard: an arrow on the focused control picks the next choice.
     ev.page.focus("#compare_choice")
