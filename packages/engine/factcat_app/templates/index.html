@@ -170,6 +170,8 @@
       box-shadow: 0 4px 14px rgba(28, 25, 23, .08); font-size: 0.8rem;
     }
     #compare-list.align-end { left: auto; right: 0; }
+    /* The active option carries the focus mark; a second ring round the list is noise. */
+    #compare-list:focus, #compare-list:focus-visible { outline: none; }
     #compare-list[hidden] { display: none !important; }
     #compare-list li {
       display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
