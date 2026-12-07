@@ -135,8 +135,6 @@ function fcReportStrip(opts) {
   let gen = 0;
   // The form the server's working copy holds, as text; null until the page has loaded.
   let kept = null;
-  // Set when the server has just replaced the form and the page is about to follow.
-  let leaving = false;
   function loaded() {
     if (kept === null) kept = JSON.stringify(opts.form());
   }
@@ -189,17 +187,17 @@ function fcReportStrip(opts) {
     if (mine === gen && data.ok) paint(data.report);
   }
   function unkept() {
-    if (leaving || !opts.saveUrl || kept === null) return null;
+    if (!opts.saveUrl || kept === null) return null;
     const form = opts.form();
     return JSON.stringify(form) === kept ? null : form;
   }
-  // The working copy follows the form at once after a change, and a little
-  // after anything else, so leaving the page finds the edit already kept.
+  // The working copy follows the form shortly after each change, ahead of
+  // the slower work a change sets off.
   let keepTimer = 0;
   function keep(ms) {
     if (!opts.saveUrl) return;
     clearTimeout(keepTimer);
-    keepTimer = setTimeout(() => { if (unkept()) check(); }, ms || 0);
+    keepTimer = setTimeout(() => { if (unkept()) check(); }, ms);
   }
   // Closing or reloading inside that wait: only a keepalive post outlives the page.
   function flush() {
@@ -258,7 +256,6 @@ function fcReportStrip(opts) {
     if (action === "revert") {
       const data = await post("/api/reports/revert", { kind: kind });
       if (!data.ok) return fcReportFail(data);
-      leaving = true;
       return location.reload();
     }
     if (action === "duplicate") {
@@ -277,7 +274,6 @@ function fcReportStrip(opts) {
       const data = await fcAskThenPost("/api/reports/new", body({ name: nameEl.value }), askBox);
       if (!data) return;
       if (!data.ok) return fcReportFail(data);
-      leaving = true;
       location.assign(data.url);
     }
   }
@@ -300,7 +296,6 @@ function fcReportStrip(opts) {
   for (const type of ["input", "change"]) strip.addEventListener(type, (e) => e.stopPropagation());
   window.addEventListener("pagehide", flush);
   document.addEventListener("click", leaveBy);
-  document.addEventListener("change", () => keep(0));
   sizeName();
   return { check, keep, loaded, state: () => report };
 }

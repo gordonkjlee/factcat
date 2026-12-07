@@ -23,9 +23,7 @@ Mutations that must fail:
 - a link away does not wait for the form to be kept (``leaveBy``):
   ``test_an_edit_left_by_the_rail_is_kept_and_asked_about``;
 - a reload while a field is still being typed in loses the edit (the ``pagehide`` flush):
-  ``test_an_edit_reloaded_at_once_is_kept``;
-- Revert or New lets the page it is leaving write its old form back
-  (``leaving``): ``test_revert_puts_the_saved_form_back``.
+  ``test_an_edit_reloaded_at_once_is_kept``.
 """
 
 from __future__ import annotations
