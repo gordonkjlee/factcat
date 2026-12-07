@@ -110,6 +110,136 @@ def test_overlay_series_compile(kind, grain, extra, sqlglot_warnings):
     )
 
 
+COMPARE_VARIANTS = {
+    "previous_days": {"compare": "previous"},
+    "year_earlier_weeks": {
+        "grain": "week", "range_mode": "last", "range_n": 8, "range_unit": "week",
+        "compare": "offset", "compare_n": 52, "compare_unit": "week",
+    },
+    "year_earlier_months": {
+        "grain": "month", "range_mode": "this", "range_unit": "year",
+        "compare": "offset", "compare_n": 1, "compare_unit": "year",
+    },
+    "custom_dates": {
+        "range_mode": "custom", "custom_kind": "absolute",
+        "start_date": "2026-03-01", "end_date": "2026-03-10", "compare": "previous",
+    },
+    "hours": {
+        "grain": "hour", "range_mode": "last", "range_n": 24, "range_unit": "hour",
+        "compare": "previous",
+    },
+    "hours_year_earlier": {
+        "grain": "hour", "range_mode": "last", "range_n": 24, "range_unit": "hour",
+        "compare": "offset", "compare_n": 52, "compare_unit": "week",
+    },
+    "weekday": {"grain": "day_of_week", "compare": "previous"},
+    "hour_of_day": {"grain": "hour_of_day", "compare": "previous"},
+    "one_card_group": {
+        "series": [{"event": "started"}], "breakdown_column": "country", "compare": "previous",
+    },
+    "group_ranked_by_sum": {
+        "measure": "sum", "of_column": "revenue", "breakdown_column": "country",
+        "compare": "previous",
+    },
+    "overlay": {
+        "series": [{"event": "started"}, {"event": "completed"}], "compare": "previous",
+    },
+    "overlay_shared_group": {
+        "series": [{"event": "started"}, {"event": "completed"}],
+        "breakdowns": [{"breakdown_column": "country"}, {"breakdown_column": "browser"}],
+        "compare": "previous",
+    },
+    "overlay_per_card_group": {
+        "breakdown_by_series": True,
+        "series": [{"event": "started", "breakdown_column": "country"}, {"event": "completed"}],
+        "compare": "previous",
+    },
+    "range_end_value": {
+        "breakdowns": [{"breakdown_column": "plan", "value_at": "range_end", "missing": "fill"}],
+        "compare": "previous",
+    },
+    "active_weeks": {
+        "measure": "active", "window_days": 7, "grain": "week", "range_mode": "last",
+        "range_n": 6, "range_unit": "week", "compare": "previous",
+    },
+    "active_overlay_group": {
+        "breakdown_column": "country", "grain": "month", "range_mode": "last",
+        "range_n": 3, "range_unit": "month", "compare": "previous",
+        "series": [
+            {"event": "started", "measure": "active", "window_days": 30},
+            {"event": "completed", "measure": "total"},
+        ],
+    },
+}
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("variant", sorted(COMPARE_VARIANTS))
+def test_compare_shapes_compile(kind, variant, sqlglot_warnings):
+    """A comparison per shipped adapter: both windows in one statement, each
+    under its own row limit, every pick named once at the top and read from
+    inside the arms of both windows, and no placeholder left."""
+    extra = COMPARE_VARIANTS[variant]
+    form = _form(kind, **extra)
+    sql = events_sql_from_form(form)
+    cards = max(1, len(extra.get("series") or []))
+    assert sql.count(" AS fc_cmp") == 2 * cards
+    assert sql.count(" AS _fc_inner") == 2
+    assert sql.count(") AS _fc_windows") == 1
+    # The Active period grid is a relation of that name, not a placeholder call.
+    assert not re.search(r"factcat_\w+\s*\(", sql, re.IGNORECASE)
+    assert "FC_TOP_PLACEHOLDER" not in sql.upper()
+    picks = re.findall(r"^(?:WITH |)(fc_shared_top|fc_pick_\d+) AS \($", sql, re.MULTILINE)
+    for name in picks:
+        assert sql.count(f"SELECT * FROM {name}") % 2 == 0
+        assert sql.count(f"SELECT * FROM {name}") >= 2
+    grouped = any(k in str(extra) for k in ("breakdown_column", "breakdowns"))
+    assert bool(picks) == grouped
+    # The chart's own arms are the statement without a comparison, untouched.
+    plain = {k: v for k, v in form.items() if not k.startswith("compare")}
+    assert "fc_cmp" not in events_sql_from_form(plain)
+    assert sqlglot_warnings.messages == [], (
+        f"sqlglot warned for {kind}: {sqlglot_warnings.messages}"
+    )
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_compare_runs_on_every_kind(kind, monkeypatch, tmp_path):
+    """One job on each kind, split and paired the same way; the dated menu
+    needs no warehouse and no capability."""
+    from unittest.mock import MagicMock
+
+    from factcat.warehouses import QueryResult
+
+    monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / f"{kind}.json"))
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(rows=[
+        {"bucket": "2026-03-01", "value": 2, "fc_cmp": 0},
+        {"bucket": "2026-02-28", "value": 5, "fc_cmp": 1},
+    ])
+    monkeypatch.setattr("factcat_app.main.connect", lambda k, **kw: warehouse)
+    form = _form(
+        kind, range_mode="custom", custom_kind="absolute", start_date="2026-03-01",
+        end_date="2026-03-01", compare="previous",
+        project="p", location="EU", credentials="/tmp/sa.json",
+        account="acct", user="u", warehouse="WH", database="ANALYTICS", schema="MARTS",
+        private_key_path="/tmp/key.p8",
+    )
+    client = TestClient(main_app)
+    body = client.post("/api/run", json=form).json()
+    assert body["ok"] is True, body
+    assert warehouse.run.call_count == 1
+    assert [(r["bucket"], r["value"], r["fc_prev"], r["fc_prev_bucket"]) for r in body["rows"]] == [
+        ("2026-03-01", 2, 5, "2026-02-28")
+    ]
+    assert body["compare"]["sentence"].startswith("Compared with 28 Feb")
+    assert body["compare"]["sentence"].endswith(", the day before.")
+    options = client.post("/api/compare_options", json=form).json()
+    assert [o["value"] for o in options["options"]] == ["", "previous", "year"]
+    est = client.post("/api/estimate", json=form).json()
+    assert est.get("supported", True) is (CAP_DRY_RUN in capabilities(kind))
+
+
 @pytest.mark.parametrize("kind", list(ADAPTERS))
 @pytest.mark.parametrize("grain", ["day", "week", "month"])
 @pytest.mark.parametrize(
@@ -644,6 +774,11 @@ def test_values_table_compiles_through_the_form_on_every_adapter(kind, sqlglot_w
     sql = events_sql_from_form(form, managed=plan)
     assert "fc_column_index" in sql and "fc_values" in sql
     assert "'login'" in sql  # the charted narrowing is baked into the relation
+    assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
+    # With a comparison the index is read by each window and by the named pick.
+    both = events_sql_from_form({**form, "compare": "previous"}, managed=plan)
+    assert both.count("fc_column_index") == 3 * sql.count("fc_column_index")
+    assert both.count(" AS fc_cmp") == 2
     assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
     # the index's own statements compile on this kind too
     for stmt in (
