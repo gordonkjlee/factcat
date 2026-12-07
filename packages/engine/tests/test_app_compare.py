@@ -1357,6 +1357,8 @@ def test_a_saved_comparison_comes_back_on_the_page(api):
     # The stale note and the estimate chip follow the choice.
     for fn in ("estimateKey", "resultKey"):
         assert "compareKeyPart(body)," in _between(html, f"function {fn}(body) {{", "}")
+    # The compared columns' headings have one definition, in the page script.
+    assert html.count('"Compared "') == 1 and html.count('"Before"') == 1
     # Its sentences are the server's: the page holds no copy of either.
     assert '"Compared with ' not in html and COMPARE_CUT_NOTE not in html
     # The estimate chip is the only cost statement, and it promises no multiple.

@@ -12,6 +12,8 @@ Mutations that must fail:
   ``test_a_plain_run_after_a_compared_one_keeps_a_column_named_like_its_keys``;
 - compute a percentage for a partial period or a zero base (``changeOf``):
   ``test_a_line_chart_draws_the_earlier_period_fainter_and_under``;
+- divide by the base as it is, not by its size (``changeOf``):
+  ``test_a_change_from_a_negative_base_keeps_its_direction``;
 - drop the earlier bars' ``order``: ``test_bars_put_the_earlier_bar_beside_its_own``;
 - post a leftover offset instead of the menu's (``applyCompareChoice``), or
   run without waiting for the menu:
@@ -109,7 +111,7 @@ def test_a_line_chart_draws_the_earlier_period_fainter_and_under(new_page, base_
     assert (now["type"], now["data"], now["of"]) == ("line", NOW, None)
     assert (then["data"], then["of"]) == (THEN, 0)
     # The series' own colour, fainter; dashes stay the current line's partial period.
-    assert (now["color"], then["color"]) == ("#C4841D", "rgba(196, 132, 29, 0.38)")
+    assert (now["color"], then["color"]) == ("#C4841D", "rgba(196, 132, 29, 0.55)")
     assert (now["dashed"], then["dashed"]) == (True, False)
     # Listed after the current line and on the same order: drawn first, so under it.
     assert ev.page.evaluate("() => chart.data.datasets.map((d) => d.order)") == [0, 0]
@@ -144,15 +146,19 @@ def test_a_line_chart_draws_the_earlier_period_fainter_and_under(new_page, base_
     csv = [line.split(",") for line in out["csv"].splitlines()]
     assert csv[0][-4:] == ["Compared day", "Before", "Change", "incomplete"]
     assert csv[1][-4:] == [BEFORE[0], "50", "-0.2", "false"]
-    assert csv[2][-4:] == [BEFORE[1], "0", "no base", "false"]
-    assert csv[8][-4:] == [BEFORE[7], "30", "partial day", "true"]
+    # Raw exports keep Change numeric: the words stay on the table, the copy and Markdown.
+    assert csv[2][-4:] == [BEFORE[1], "0", "", "false"]
+    assert csv[8][-4:] == [BEFORE[7], "30", "", "true"]
+    assert out["tsv"].splitlines()[8].split("	")[-4:] == csv[8][-4:]
     assert out["tsv"].splitlines()[1].split("\t")[-4:] == csv[1][-4:]
     first = json.loads(out["json"])[0]
     assert list(first)[-4:] == ["fc_prev_bucket", "fc_prev", "fc_change", "incomplete"]
     assert (first["fc_prev_bucket"], first["fc_prev"], first["fc_change"]) == (BEFORE[0], 50, -0.2)
+    assert [r["fc_change"] for r in json.loads(out["json"])] == [-0.2, None, 0, -1, None, 0.1, -0.5, None]
     md = out["md"].splitlines()
     assert md[0].endswith("| Compared day | Before | Change |")
     assert md[2].endswith(f"| {BEFORE[0]} | 50 | {MINUS}20{NBSP}% |")
+    assert md[3].endswith(f"| {BEFORE[1]} | 0 | no base |") and md[9].endswith("| 30 | partial day |")
     copied = ev.page.evaluate("""async () => {
       let text = "";
       navigator.clipboard.writeText = async (t) => { text = t; };
@@ -161,6 +167,20 @@ def test_a_line_chart_draws_the_earlier_period_fainter_and_under(new_page, base_
       return text.split("\\n").slice(0, 2).map((l) => l.split("\\t").slice(-3));
     }""")
     assert copied == [["Compared day", "Before", "Change"], [BEFORE[0], "50", f"{MINUS}20{NBSP}%"]]
+
+
+def test_a_change_from_a_negative_base_keeps_its_direction(new_page, base_url):
+    pairs = [(-50, -100), (-100, -50), (50, -100), (-150, -100)]
+    rows = [{"bucket": d, "value": now, "incomplete": False, "fc_prev": then, "fc_prev_bucket": b}
+            for d, b, (now, then) in zip(DAYS, BEFORE, pairs)]
+    ev = _open(new_page, base_url, COMPARED, run=_answer(rows))
+    ev.run_query()
+    assert ev.errors == []
+    # A sum that rose from -100 to -50 rose by half of the base's size.
+    assert [r[-1] for r in _table(ev.page)[1:]] == [
+        f"+50{NBSP}%", f"{MINUS}100{NBSP}%", f"+150{NBSP}%", f"{MINUS}50{NBSP}%"]
+    assert [r["fc_change"] for r in json.loads(_exports(ev.page)["json"])] == [0.5, -1, 1.5, -0.5]
+    assert _tooltip(ev.page, 0, 0)["lines"] == [f"-50 · before -100 · +50{NBSP}%"]
 
 
 def test_a_line_with_no_earlier_values_gets_no_fainter_mark_and_says_so(new_page, base_url):
@@ -202,7 +222,7 @@ def test_bars_put_the_earlier_bar_beside_its_own(new_page, base_url):
       legend: chart.legend.legendItems.map((i) => i.text).pop(),
     })""")
     assert got["type"] == "bar"
-    assert (got["fill"], got["legend"]) == ("rgba(196, 132, 29, 0.38)", "fainter bar: previous period")
+    assert (got["fill"], got["legend"]) == ("rgba(196, 132, 29, 0.55)", "fainter bar: previous period")
     for (x_now, w_now), (x_then, w_then) in zip(got["now"], got["then"]):
         # Side by side, the earlier one on the left, not overlapping.
         assert x_then + w_then / 2 <= x_now - w_now / 2 + 0.5, (x_then, x_now)

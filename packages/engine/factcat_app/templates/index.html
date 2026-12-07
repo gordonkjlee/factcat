@@ -151,7 +151,8 @@
     }
     .results-toolbar #grain { min-width: 9.75rem; }
     .results-toolbar #range_choice { min-width: 11.5rem; }
-    .results-toolbar #compare_choice { min-width: 9.5rem; max-width: 100%; }
+    /* One width whatever is chosen: the dates in an option must not move the toolbar. */
+    .results-toolbar #compare_choice { width: 11.5rem; }
     .results-toolbar .toolbar-extras {
       display: flex;
       flex-wrap: nowrap;
@@ -1138,9 +1139,9 @@
               <th data-key="bucket">Day <span class="grip" data-col="0"></span></th>
               <th data-key="series" id="th-series" hidden>{{ filter_ui.chrome.series_th | sql_chrome }} <span class="grip" data-col="1"></span></th>
               <th data-key="value">Volume <span class="grip" data-col="2"></span></th>
-              <th data-key="beforeBucket" class="cmp-col" hidden>Compared day <span class="grip" data-col="3"></span></th>
-              <th data-key="before" class="cmp-col" hidden>Before <span class="grip" data-col="4"></span></th>
-              <th data-key="change" class="cmp-col" hidden>Change <span class="grip" data-col="5"></span></th>
+              <th data-key="beforeBucket" class="cmp-col" hidden><span class="grip" data-col="3"></span></th>
+              <th data-key="before" class="cmp-col" hidden><span class="grip" data-col="4"></span></th>
+              <th data-key="change" class="cmp-col" hidden><span class="grip" data-col="5"></span></th>
             </tr>
           </thead>
           <tbody id="rows"></tbody>
@@ -4386,10 +4387,7 @@ function rowSortValue(row, key) {
   if (key && key.startsWith("dim:")) return row.dims ? row.dims[key.slice(4)] : "";
   if (key === "series") return row.seriesCell;
   if (key === "beforeBucket") return row.beforeBucketRaw;
-  if (key === "change") {
-    const change = changeOf(row);
-    return typeof change === "number" ? change : null;
-  }
+  if (key === "change") return rawChange(row);
   return row[key];
 }
 function labelText(v) {
@@ -4421,7 +4419,8 @@ function changeOf(row) {
   const before = Number(row.before);
   if (row.before == null || row.before === "" || !Number.isFinite(before) || before === 0) return "no base";
   if (row.value == null || row.value === "") return "";
-  return (Number(row.value) - before) / before;
+  // Against the size of the base: a rise from a negative value is still a rise.
+  return (Number(row.value) - before) / Math.abs(before);
 }
 function changeText(row) {
   const change = changeOf(row);
@@ -4429,9 +4428,15 @@ function changeText(row) {
   const pct = Math.round(change * 100);
   return (pct > 0 ? "+" : pct < 0 ? "−" : "") + applySeps(String(Math.abs(pct))) + " %";
 }
+// Raw exports keep the column numeric: the incomplete flag and the earlier
+// value already say why a change is missing.
+function rawChange(row) {
+  const change = changeOf(row);
+  return typeof change === "number" ? change : null;
+}
 function compareCells(row, raw = false) {
   if (!compareShown()) return [];
-  if (raw) return [row.beforeBucketRaw ?? "", row.before ?? "", changeOf(row)];
+  if (raw) return [row.beforeBucketRaw ?? "", row.before ?? "", rawChange(row) ?? ""];
   return [row.beforeBucket, row.before == null ? "" : formatValue(row.before), changeText(row)];
 }
 function tableHeaderRow() {
@@ -4514,7 +4519,7 @@ function exportTable(kind) {
         // The server's own keys: a group column cannot carry those names.
         item[compareKeys[1]] = row.beforeBucketRaw ?? null;
         item[compareKeys[0]] = row.before ?? null;
-        item[CHANGE_KEY] = changeOf(row) === "" ? null : changeOf(row);
+        item[CHANGE_KEY] = rawChange(row);
       }
       item.incomplete = !!row.incomplete;
       return item;
@@ -4700,10 +4705,7 @@ const SERIES_COLORS = [
   "#3D6F8A",
 ];
 const MUTED = "#8A8178";
-// A faint mark needs more of its colour to stand off a dark pane.
-function earlierAlpha() {
-  return document.documentElement.dataset.theme === "dark" ? 0.55 : 0.38;
-}
+const EARLIER_ALPHA = 0.55;
 // A row's card: its series cell is the arm label, or the label then its
 // groups. The longest label wins, as one label can prefix another.
 function seriesRank(cell) {
@@ -4971,7 +4973,7 @@ function drawChart() {
       const before = now.fcRows.map((r) => (r && r.before != null ? r.before : null));
       now.fcNoEarlier = before.every((v) => v == null);
       if (now.fcNoEarlier) return;
-      const faint = volumeTint(now.borderColor, earlierAlpha());
+      const faint = volumeTint(now.borderColor, EARLIER_ALPHA);
       datasets.push({
         label: now.label,
         fcEarlierOf: i,
@@ -5049,7 +5051,7 @@ function drawChart() {
                 if (datasets[item.datasetIndex].fcNoEarlier) item.text += " (no rows before)";
               });
               if (compared) {
-                const faint = volumeTint(MUTED, earlierAlpha() + 0.25);
+                const faint = volumeTint(MUTED, EARLIER_ALPHA);
                 items.push({
                   text: "fainter " + (isBar ? "bar" : "line") + ": " + compareRunName,
                   fontColor: furn.ink,
