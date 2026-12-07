@@ -155,10 +155,9 @@
     .compare-field { position: relative; }
     .results-toolbar #compare_choice {
       display: flex; align-items: center; justify-content: space-between; gap: 0.35rem;
-      box-sizing: border-box; width: 9.5rem; height: 2.05rem; margin: 0; padding: 0.4rem 0.5rem;
+      box-sizing: border-box; width: 9.5rem; margin: 0; padding: 0.4rem 0.5rem;
       border: 1px solid var(--fc-line); border-radius: 0;
       background: var(--fc-snow); color: var(--fc-ink);
-      /* No font-family: a button and a select take the same one from the browser. */
       font-size: 0.8rem; line-height: normal; text-align: left; cursor: default;
     }
     #compare-chosen { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -4091,6 +4090,16 @@ async function compileSql() {
 // --- Compare: the menu's dates and the keys each choice posts are the server's.
 const compareBtn = document.getElementById("compare_choice");
 const compareList = document.getElementById("compare-list");
+// A native select's height, font and corners differ by platform, so the button
+// takes them from the select beside it instead of guessing in CSS.
+function dressCompareButton() {
+  const s = getComputedStyle(rangeChoiceEl);
+  compareBtn.style.height = rangeChoiceEl.getBoundingClientRect().height + "px";
+  compareBtn.style.fontFamily = s.fontFamily;
+  compareBtn.style.borderRadius = s.borderRadius;
+}
+dressCompareButton();
+window.addEventListener("resize", dressCompareButton);
 const COMPARE_NAMES = {{ compare_names|tojson }};
 let compareGen = 0;
 let compareMenuKey = null;
