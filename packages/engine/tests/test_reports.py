@@ -23,8 +23,17 @@ Mutations that must fail:
 - a form key leaves ``EVENTS_KEYS``:
   ``test_form_key_lists_are_disjoint_and_every_mapping_key_is_placed`` and
   ``test_every_key_the_events_page_posts_is_placed``;
-- a page's anchor is trusted after the report was saved again (``_changed``):
-  ``test_a_page_compares_against_its_own_load_of_the_saved_form``;
+- the Events autosave also saves the open report, or lets a key through that
+  is not an Events form key (``keep_working_copy``):
+  ``test_the_events_autosave_keeps_the_working_copy_and_nothing_else``;
+- an automatic chart title counts as a difference (``_events_essence``):
+  ``test_a_stored_form_and_the_pages_spelling_of_it_are_one_form``;
+- Undo relinks without checking the screen still shows that form
+  (``undo_delete``): ``test_undo_relinks_only_onto_the_form_it_was_deleted_from``;
+- a file of version 0 is read (``_read``):
+  ``test_an_unreadable_file_is_reported_and_never_written_over``;
+- a failed mapping write leaves the new report behind (``_save_mapping``):
+  ``test_a_mapping_that_cannot_be_written_undoes_the_save``;
 - a rename counts as a save (``rename``): ``test_rename_is_immediate_and_not_a_change``;
 - the write failure is not logged (``_reports_fail``):
   ``test_a_failed_write_is_logged_and_a_refusal_is_one_line``.
@@ -252,6 +261,8 @@ UNREADABLE = {
     "a list": "[]",
     "no version": json.dumps({"reports": []}),
     "a newer version": json.dumps({"version": 2, "reports": []}),
+    "version 0": json.dumps({"version": 0, "reports": []}),
+    "a negative version": json.dumps({"version": -1, "reports": []}),
     "reports is not a list": json.dumps({"version": 1, "reports": {}}),
     "a row with no id": json.dumps({"version": 1, "reports": [{"kind": "events", "form": {}}]}),
 }
@@ -350,29 +361,247 @@ def test_the_state_of_a_posted_form_ignores_how_the_page_spells_numbers(client):
     assert _stored(saved["id"])["form"]["range_n"] == 12
 
 
-def test_a_page_compares_against_its_own_load_of_the_saved_form(client):
-    """A page posts keys it derives; its load of the saved form is the yardstick."""
-    saved = _save(client, "events", {"grain": "week"})
-    page = {"grain": "week", "chart_title": "Derived by the page", "series": [{"event": "", "measure": "uniques"}]}
+# What the Events page posts for LEGACY once it has loaded it: the same chart,
+# spelt the page's way (full cards, mirrors, an automatic title).
+LEGACY = {
+    "event_value": "signup_completed", "measure": "total", "breakdown_column": "plan", "grain": "week",
+    "range_mode": "last", "range_n": 12, "range_unit": "week", "compare": "offset", "compare_n": 52,
+    "compare_unit": "week",
+    "filters": [{"column": "plan", "value": "pro"}],
+}
+AS_THE_PAGE_POSTS_IT = {
+    "event_value": "signup_completed", "event_values": ["signup_completed"], "filters": [],
+    "measure": "total", "on": "events", "of_column": "", "of_expr": "", "of_json_key": "", "window_days": 7,
+    "series": [{
+        "event": "signup_completed",
+        "filters": [{"column": "plan", "json_key": "", "op": "is", "date_part": "", "value": "pro", "values": [],
+                     "value_to": "", "value_time": "", "value_to_time": "", "expr": "", "type": "STRING",
+                     "case_sensitive": True}],
+        "measure": "total", "on": "events", "of_column": "", "of_json_key": "", "of_expr": "",
+    }],
+    "breakdown_column": "plan", "breakdown_expr": "", "breakdown_json_key": "",
+    "breakdowns": [{"breakdown_column": "plan", "breakdown_json_key": "", "breakdown_expr": "",
+                    "value_at": "event", "if_missing": "null", "fill_from_event": "", "fill_from_expr": ""}],
+    "grain": "week", "range_mode": "last", "range_n": "12", "range_unit": "week",
+    "include_current": False, "exclude_current": True, "compare": "offset", "compare_n": "52",
+    "compare_unit": "week", "custom_kind": "absolute", "start_date": "", "end_date": "",
+    "rel_start_n": "12", "rel_end_n": "0", "chart_type": "auto", "chart_labels": False,
+    "chart_value_format": "auto", "chart_grid": "major",
+    "chart_title": "Volume · signup_completed · by plan · Last 12 weeks", "chart_title_locked": False,
+    "breakdown_by_series": False, "top_n": "8", "include_other": True, "exact": False,
+}
 
-    def state(form, anchor=None):
-        return _post(client, "state", kind="events", form=form, anchor=anchor)["report"]["state"]
 
-    assert saved["saved_at"] == _stored(saved["id"])["saved_at"]
-    assert state(page) == "changed"
-    anchor = {"id": saved["id"], "saved_at": saved["saved_at"], "form": page}
-    assert state(page, anchor) == "saved"
-    assert state({**page, "grain": "month"}, anchor) == "changed"
-    assert state(page, {**anchor, "id": "another"}) == "changed"
-    assert state(page, {**anchor, "form": None}) == "changed"
-    # Saved again since (another tab): the anchor is of a save that is gone.
-    again = _save(client, "events", {"grain": "day"})
-    assert again["saved_at"] != saved["saved_at"]
-    assert state(page, anchor) == "changed"
-    asked = _post(client, "new", kind="events", form=page, anchor=anchor)
-    assert asked["ask"]["saved"] is True
-    fresh = {"id": again["id"], "saved_at": again["saved_at"], "form": page}
-    assert _post(client, "new", kind="events", form=page, anchor=fresh) == {"ok": True, "url": "/events"}
+def _legacy_report() -> str:
+    reports.reports_path().write_text(json.dumps({"version": 1, "reports": [
+        {"id": "legacy", "kind": "events", "name": "Hand made", "form": LEGACY,
+         "saved_at": datetime.now(timezone.utc).isoformat()},
+    ]}), encoding="utf-8")
+    return "legacy"
+
+
+def test_a_stored_form_and_the_pages_spelling_of_it_are_one_form(client):
+    """Opened, then Run (which writes the page's spelling): still "Saved"."""
+    assert reports.same_form("events", LEGACY, AS_THE_PAGE_POSTS_IT)
+    report_id = _legacy_report()
+    assert _post(client, "open", id=report_id) == {"ok": True, "url": "/events"}
+    assert _post(client, "state", kind="events")["report"]["state"] == "saved"
+    assert _post(client, "state", kind="events", form=AS_THE_PAGE_POSTS_IT)["report"]["state"] == "saved"
+    # Run and the autosave both write what the page posts.
+    kept = client.post("/api/events/save", json=AS_THE_PAGE_POSTS_IT).json()
+    assert kept["ok"] and kept["report"]["state"] == "saved"
+    assert load()["chart_title"] == AS_THE_PAGE_POSTS_IT["chart_title"]
+    assert [r["open"] for r in reports.listing()["rows"]] == ["open"]
+    other = _save(client, "events", {"grain": "day"}, name="Other", as_new=True)
+    assert _post(client, "open", id=report_id) == {"ok": True, "url": "/events"}
+    client.post("/api/events/save", json=AS_THE_PAGE_POSTS_IT)
+    assert _post(client, "open", id=other["id"]) == {"ok": True, "url": "/events"}
+    assert _stored(report_id)["form"] == LEGACY
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"grain": "month"},
+        {"range_n": "13"},
+        {"include_current": True, "exclude_current": False},
+        {"compare": "previous"},
+        {"compare_n": "53"},
+        {"chart_type": "bar"},
+        {"chart_title": "Mine", "chart_title_locked": True},
+        {"top_n": "9"},
+        {"exact": True},
+        {"breakdowns": [], "breakdown_column": ""},
+        {"series": [{**AS_THE_PAGE_POSTS_IT["series"][0], "measure": "uniques"}]},
+        {"series": [{**AS_THE_PAGE_POSTS_IT["series"][0], "event": "invoice_paid"}]},
+        {"series": [{**AS_THE_PAGE_POSTS_IT["series"][0], "filters": []}]},
+        {"series": AS_THE_PAGE_POSTS_IT["series"] + [{"event": "invoice_paid", "filters": [], "measure": "total"}]},
+    ],
+    ids=lambda change: "+".join(change),
+)
+def test_a_real_change_is_still_a_change(client, change):
+    _legacy_report()
+    _post(client, "open", id="legacy")
+    form = {**AS_THE_PAGE_POSTS_IT, **change}
+    assert _post(client, "state", kind="events", form=form)["report"]["state"] == "changed"
+
+
+def test_what_the_page_derives_is_not_a_change(client):
+    saved = _save(client, "events", AS_THE_PAGE_POSTS_IT, name="One")
+    for same in (
+        {"chart_title": "Another automatic title"},
+        {"event_value": "", "event_values": [], "measure": "uniques", "breakdown_column": ""},
+        {"exclude_current": False},
+        {"range_n": 12, "top_n": 8},
+        {"start_date": "2020-01-01", "rel_start_n": 3},
+        {"compare_n": 364, "compare_unit": "day"},
+        {"series": AS_THE_PAGE_POSTS_IT["series"] + [{"event": "", "filters": [], "measure": "uniques", "on": "events"}]},
+    ):
+        form = {**AS_THE_PAGE_POSTS_IT, **same}
+        assert _post(client, "state", kind="events", form=form)["report"]["state"] == "saved", same
+    assert _stored(saved["id"])["form"]["chart_title"] == AS_THE_PAGE_POSTS_IT["chart_title"]
+
+
+def test_a_blank_events_page_is_not_work(client):
+    """A blank page posts an automatic title and one empty card; that is the default form."""
+    blank = {"chart_title": "Unique Users · Last 30 days", "include_current": True, "exclude_current": False,
+             "series": [{"event": "", "filters": [], "measure": "uniques", "on": "events"}], "range_n": "30"}
+    assert client.post("/api/events/save", json=blank).json()["ok"]
+    assert _post(client, "new", kind="events", form=blank) == {"ok": True, "url": "/events"}
+    one = _save(client, "funnel", name="Funnel one")
+    assert reports.same_form("events", load(), DEFAULTS) and one["state"] == "saved"
+    moved = {**blank, "grain": "week"}
+    assert _post(client, "new", kind="events", form=moved, name="Typed")["ask"]["saved"] is False
+    made = _post(client, "new", kind="events", form=moved, name="Typed", save_first=True)
+    assert made == {"ok": True, "url": "/events"}
+    assert [(r["name"], r["form"]["grain"]) for r in _file()["reports"] if r["kind"] == "events"] == [("Typed", "week")]
+    assert load()["open_report_events"] == "" and load()["grain"] == DEFAULTS["grain"]
+
+
+# --- the Events autosave -------------------------------------------------------
+
+
+def test_the_events_autosave_keeps_the_working_copy_and_nothing_else(client):
+    saved = _save(client, "events", name="One")
+    stored, before = reports.reports_path().read_bytes(), _raw_mapping()
+    posted = {
+        **SAMPLE["events"][0], "grain": "month", "series": [{"event": "x"}],
+        # What the page posts beside its form, and what a page should never be able to set.
+        "kind": "snowflake", "project": "evil", "table": "evil.table", "entity": "evil_id",
+        "week_start": "sunday", "bytes_cap_gb": "999", "catalog_lists": {}, "managed_tables": {},
+        "pane_sql_open": False, "layout_config_px": 1, "funnel_window_days": 99,
+        "retention_n_periods": 99, "open_report_events": "", "open_report_funnel": "x",
+        "override_cap": True, "bogus": 1,
+    }
+    kept = client.post("/api/events/save", json=posted).json()
+    assert kept["ok"] and kept["report"]["state"] == "changed" and kept["report"]["id"] == saved["id"]
+    assert reports.reports_path().read_bytes() == stored
+    after = _raw_mapping()
+    # Preferences takes its two keys out of the file on its own; they are not this test's.
+    moved = {key for key in before if key in after and before[key] != after[key]}
+    assert moved == {"grain", "series"} and "bogus" not in after and "override_cap" not in after
+    assert set(before) ^ set(after) <= {"week_start", "reporting_timezone"}
+    assert load()["grain"] == "month" and load()["open_report_events"] == saved["id"]
+    assert client.post("/api/events/save", json=["grain"]).status_code == 400
+
+
+def test_an_edit_that_was_never_run_is_asked_about(client):
+    """Open a report, change the range, go and open another: the edit is not lost unasked."""
+    one = _save(client, "events", name="One")
+    two = _save(client, "events", {"grain": "month"}, name="Two", as_new=True)
+    _post(client, "open", id=one["id"])
+    assert client.post("/api/events/save", json={**SAMPLE["events"][0], "range_n": "90"}).json()["ok"]
+    rows = {r["name"]: r["open"] for r in reports.listing()["rows"]}
+    assert rows == {"One": "changed", "Two": ""}
+    assert "open · unsaved changes" in client.get("/reports").text
+    asked = _post(client, "open", id=two["id"])
+    assert asked["ask"]["lead"] == '"One" has unsaved changes.' and "url" not in asked
+    assert load()["range_n"] == "90" and load()["open_report_events"] == one["id"]
+    # And the page comes back with the edit and says so.
+    page = client.get("/events").text
+    assert 'role="status">Unsaved changes<' in page and 'name="range_n" type="number" min="1" max="3650" value="90"' in page
+
+
+def test_an_autosave_that_cannot_be_written_says_so(client, monkeypatch):
+    def refuse(data):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(reports, "save", refuse)
+    res = client.post("/api/events/save", json={"grain": "month"})
+    assert res.status_code == 400 and "Access is denied" in res.json()["error"]
+
+
+# --- when a file cannot be written ---------------------------------------------
+
+
+def test_a_mapping_that_cannot_be_written_undoes_the_save(client, monkeypatch):
+    """The report is written first; if the working copy then fails, it is taken back."""
+    real = reports.save
+
+    def refuse(data):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(reports, "save", refuse)
+    res = client.post("/api/reports/save", json={"kind": "events", "form": {"grain": "week"}, "name": "One"})
+    assert res.status_code == 400
+    assert "factcat.json" in res.json()["error"] and "Nothing was changed" in res.json()["error"]
+    assert _file()["reports"] == []
+    monkeypatch.setattr(reports, "save", real)
+    saved = _save(client, "events", {"grain": "week"}, name="One")
+    assert [r["name"] for r in _file()["reports"]] == ["One"]
+
+    # Over an existing report: its old form stands.
+    monkeypatch.setattr(reports, "save", refuse)
+    assert client.post("/api/reports/save", json={"kind": "events", "form": {"grain": "month"}}).status_code == 400
+    assert _stored(saved["id"])["form"]["grain"] == "week" and len(_file()["reports"]) == 1
+    # A delete that cannot clear the screen's link does not happen, and has nothing to undo.
+    assert client.post("/api/reports/delete", json={"id": saved["id"]}).status_code == 400
+    assert [r["id"] for r in _file()["reports"]] == [saved["id"]]
+    assert client.post("/api/reports/undo", json={"id": saved["id"]}).status_code == 400
+    for call, body in (("revert", {"kind": "events"}), ("new", {"kind": "events", "force": True})):
+        assert client.post("/api/reports/" + call, json=body).status_code == 400, call
+    monkeypatch.setattr(reports, "save", real)
+    assert _post(client, "state", kind="events")["report"]["state"] == "saved"
+
+
+def test_undo_relinks_only_onto_the_form_it_was_deleted_from(client):
+    one = _save(client, "events", name="One")
+    _post(client, "delete", id=one["id"])
+    # Another tab starts a blank report: Undo must not put One's name on it.
+    assert _post(client, "new", kind="events", force=True)["ok"]
+    back = _post(client, "undo", id=one["id"])
+    assert back["ok"] and back["report"]["state"] == "unsaved"
+    assert load()["open_report_events"] == "" and _stored(one["id"])["name"] == "One"
+
+    _post(client, "open", id=one["id"])
+    _post(client, "delete", id=one["id"])
+    save({"grain": "month"})
+    assert _post(client, "undo", id=one["id"])["report"]["state"] == "unsaved"
+    assert load()["open_report_events"] == ""
+
+
+def test_a_row_with_no_name_can_still_be_deleted_and_restored(client):
+    reports.reports_path().write_text(json.dumps({"version": 1, "reports": [
+        {"id": "bare", "kind": "funnel", "form": {}},
+    ]}), encoding="utf-8")
+    assert _post(client, "delete", id="bare")["name"] == ""
+    assert _post(client, "undo", id="bare")["name"] == ""
+    assert _post(client, "duplicate", id="bare")["name"] == "(copy)"
+    assert client.get("/reports").status_code == 200
+
+
+def test_the_temp_file_is_this_processes_own(client, monkeypatch):
+    seen = []
+    real = os.replace
+    monkeypatch.setattr(os, "replace", lambda src, dst: (seen.append(Path(src).name), real(src, dst)))
+    _save(client, "events")
+    assert seen == [f"reports.{os.getpid()}.tmp.json"]
+    monkeypatch.delenv("FACTCAT_REPORTS")
+    monkeypatch.setattr(reports, "_read", lambda: [])
+    reports._write([])
+    import fnmatch
+    assert fnmatch.fnmatch(seen[-1], ".factcat.*.json")
+    assert reports.reports_path().exists()
 
 
 def test_revert_with_nothing_saved_is_refused(client):
@@ -619,19 +848,6 @@ def test_new_report_blanks_that_screen_only(client, kind):
     assert cfg["table"] == MAPPING["table"]
 
 
-def test_a_blank_page_is_measured_from_what_it_loaded_with(client):
-    """A blank Events page posts more than the defaults; that alone is not work."""
-    blank = {"chart_title": "Unique Users · Last 30 days", "include_current": True, "series": [{"event": ""}]}
-    assert _post(client, "new", kind="events", form=blank, baseline=blank) == {"ok": True, "url": "/events"}
-    moved = {**blank, "grain": "week"}
-    asked = _post(client, "new", kind="events", form=moved, baseline=blank, name="Typed")
-    assert asked["ask"]["saved"] is False
-    made = _post(client, "new", kind="events", form=moved, baseline=blank, name="Typed", save_first=True)
-    assert made == {"ok": True, "url": "/events"}
-    assert [(r["name"], r["form"]["grain"]) for r in _file()["reports"]] == [("Typed", "week")]
-    assert load()["open_report_events"] == "" and load()["grain"] == DEFAULTS["grain"]
-
-
 def test_a_changed_page_form_is_what_save_then_open_saves(client):
     one = _save(client, "events", name="One")
     two = _save(client, "events", name="Two", as_new=True)
@@ -764,7 +980,6 @@ def test_the_events_strip_is_rendered_with_its_state(client):
     saved = _save(client, "events", name="Weekly signups by plan")
     shown = strip()
     assert 'value="Weekly signups by plan"' in shown and 'placeholder="Weekly signups"' in shown
-    assert 'data-saved-at="' + saved["saved_at"] + '"' in shown
     assert ">" + saved["label"] + "<" in shown and re.search(r'id="report-save"[^>]*disabled', shown)
     assert re.search(r'data-action="revert"[^>]*aria-disabled="true"', shown)
     assert re.search(r'data-action="delete"[^>]*aria-disabled="false"', shown)
@@ -804,6 +1019,6 @@ def test_a_failed_write_is_logged_and_a_refusal_is_one_line(monkeypatch, tmp_pat
             monkeypatch.setattr(os, "replace", refuse)
             assert client.post("/api/reports/save", json={"kind": "events", "form": {}}).status_code == 400
             text = log.read_text(encoding="utf-8")
-            assert "reports file not written" in text and "PermissionError" in text and "Traceback" in text
+            assert "report write failed" in text and "PermissionError" in text and "Traceback" in text
     finally:
         strip()

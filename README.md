@@ -694,8 +694,10 @@ asking. The menu next to it saves as a new report, reverts to the saved copy, re
 duplicates, deletes (with Undo) and starts a blank form. **Reports** (`/reports`), first
 in the left rail, lists what you have saved by name, kind, date range and last save,
 with search and a kind filter; click a name to put it back on its page. Opening a
-report runs nothing, so Run and its estimate are still yours, and if that page holds
-changes you have not saved the app asks before it replaces them. A range saved as
+report runs nothing, so Run and its estimate are still yours. Events keeps the form
+as you change it, whether or not you have pressed Run, so leaving the page loses
+nothing and a saved report still changes only on Save; if that page holds changes you
+have not saved, the app asks before opening another report replaces them. A range saved as
 "Last 12 weeks" stays relative and moves with today; typed dates are listed as fixed
 dates. Reports are kept in `.factcat.reports.json` beside `.factcat.json`
 (`FACTCAT_REPORTS` names another path), written whole so a save cannot leave half a

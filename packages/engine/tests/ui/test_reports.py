@@ -17,7 +17,15 @@ Mutations that must fail:
 - the question is answered for the user (``fcAskThenPost`` posts ``force``
   straight away): ``test_opening_over_unsaved_changes_asks_in_the_page``;
 - the toast's Undo is not a control (``has-action`` dropped):
-  ``test_delete_from_the_list_acts_at_once_and_undo_brings_it_back``.
+  ``test_delete_from_the_list_acts_at_once_and_undo_brings_it_back``;
+- the strip stops keeping the page's working copy (``saveUrl`` dropped):
+  ``test_an_edit_is_kept_through_a_reload``;
+- a link away does not wait for the form to be kept (``leaveBy``):
+  ``test_an_edit_left_by_the_rail_is_kept_and_asked_about``;
+- a reload inside the debounce loses the edit (the ``pagehide`` flush):
+  ``test_an_edit_reloaded_at_once_is_kept``;
+- Revert or New lets the page it is leaving write its old form back
+  (``leaving``): ``test_revert_puts_the_saved_form_back``.
 """
 
 from __future__ import annotations
@@ -30,7 +38,7 @@ import pytest
 from factcat_app import reports
 from factcat_app.config import load, save
 
-from .test_volume_pane import MAPPING, _open
+from .test_volume_pane import MAPPING, _open, _run_answer, _volume_answer
 
 pytestmark = pytest.mark.ui
 pytest.importorskip("playwright.sync_api")
@@ -128,6 +136,28 @@ def _list(new_page, base_url):
     return page
 
 
+def _run_writes_the_form(page) -> None:
+    """Answer Run by hand, and keep the form as the server's Run does."""
+    def run(route):
+        save(json.loads(route.request.post_data))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(_run_answer()))
+
+    page.route("**/api/run", run)
+    page.route("**/api/volume", lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps(_volume_answer())))
+
+
+def _run(page) -> None:
+    page.click("#run")
+    page.wait_for_function("document.getElementById('run').textContent === 'Run'")
+    page.wait_for_selector("#chart:not([hidden])")
+
+
+def _chips(page) -> dict[str, str]:
+    return page.evaluate("""() => Object.fromEntries([...document.querySelectorAll(".report-chip")].map(
+      (c) => [c.closest("tr").dataset.name, c.textContent]))""")
+
+
 def _names(page) -> list[str]:
     return page.evaluate("""() => [...document.querySelectorAll("#reports-list tbody tr")]
       .filter((tr) => !tr.hidden).map((tr) => tr.querySelector(".report-open, .report-rename").textContent.trim())""")
@@ -162,7 +192,8 @@ def test_the_strip_says_not_saved_then_saved_then_unsaved_changes(new_page, base
     _wait_state(page, "Unsaved changes")
     changed = _strip(page)
     assert changed["save"] is True and changed["changed"] is True and changed["off"] == []
-    assert _stored()[0]["form"]["chart_type"] == "bar"
+    # The page's working copy has the edit; the saved report does not.
+    assert load()["chart_type"] == "line" and _stored()[0]["form"]["chart_type"] == "bar"
 
     page.select_option("#chart_type", "bar")
     _wait_state(page, "Saved ")
@@ -175,6 +206,60 @@ def test_the_strip_says_not_saved_then_saved_then_unsaved_changes(new_page, base
     _settle(page)
     again = _strip(page)
     assert again["state"].startswith("Saved ") and again["save"] is False and again["name"] == TITLE
+    assert ev.errors == [] and ev.dialogs == []
+
+
+def test_an_edit_is_kept_through_a_reload(new_page, base_url):
+    ev = _events(new_page, base_url)
+    page = ev.page
+    mapping = {k: v for k, v in load().items() if k in ("table", "project", "entity", "event_names", "columns")}
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    page.select_option("#grain", "week")
+    _wait_state(page, "Unsaved changes")
+    page.reload()
+    page.wait_for_load_state("load")
+    assert page.inner_text("#report-state") == "Unsaved changes" and page.input_value("#grain") == "week"
+    _settle(page)
+    assert _strip(page)["state"] == "Unsaved changes" and _stored()[0]["form"]["grain"] == "day"
+    # The page posts its hidden mapping inputs with every form; none of them is kept.
+    assert {k: v for k, v in load().items() if k in mapping} == mapping
+    assert ev.run_calls == [] and ev.errors == []
+
+
+def test_an_edit_reloaded_at_once_is_kept(new_page, base_url):
+    ev = _events(new_page, base_url)
+    page = ev.page
+    page.select_option("#grain", "month")
+    # No wait: the reload lands inside the page's debounce.
+    page.reload()
+    page.wait_for_load_state("load")
+    page.wait_for_function("document.getElementById('grain').value === 'month'")
+    for _ in range(20):
+        if load()["grain"] == "month":
+            break
+        page.wait_for_timeout(100)
+    assert load()["grain"] == "month" and load()["table"] == MAPPING["table"]
+
+
+def test_saved_stays_saved_through_run_and_reload(new_page, base_url):
+    """Run writes the page's own spelling of the form; that is not a change."""
+    ev = _events(new_page, base_url)
+    page = ev.page
+    _run_writes_the_form(page)
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    for _ in range(2):
+        page.reload()
+        page.wait_for_load_state("load")
+        assert page.inner_text("#report-state").startswith("Saved ")
+        _settle(page)
+        assert _strip(page)["state"].startswith("Saved ") and _strip(page)["save"] is False
+        _run(page)
+        _settle(page)
+        assert _strip(page)["state"].startswith("Saved ")
+    page.goto(base_url + "/reports")
+    assert _chips(page) == {TITLE: "open"}
     assert ev.errors == [] and ev.dialogs == []
 
 
@@ -399,6 +484,63 @@ def test_opening_a_report_puts_it_on_its_page_and_runs_nothing(new_page, base_ur
     assert page.fc_runs == [] and page.is_visible("#chart-empty")
     assert load()["table"] == MAPPING["table"]
     assert page.fc_errors == [] and page.fc_dialogs == []
+
+
+def test_a_hand_made_report_opens_as_saved_and_stays_so_after_run(new_page, base_url):
+    """A stored form spelt another way than the page spells it is still that report."""
+    _seed()
+    reports.save_current(
+        "events",
+        {"event_value": "signup_completed", "measure": "total", "breakdown_column": "plan", "grain": "week",
+         "range_mode": "last", "range_n": 12, "range_unit": "week",
+         "filters": [{"column": "plan", "value": "pro"}]},
+        "Hand made", as_new=True,
+    )
+    reports.new_report("events", force=True)
+    page = _list(new_page, base_url)
+    _run_writes_the_form(page)
+    with page.expect_navigation():
+        page.click(_row(page, "Hand made") + " .report-open")
+    page.wait_for_load_state("load")
+    _settle(page)
+    assert _strip(page)["state"].startswith("Saved ")
+    _run(page)
+    _settle(page)
+    assert _strip(page)["state"].startswith("Saved ") and load()["series"][0]["event"] == "signup_completed"
+    page.reload()
+    page.wait_for_load_state("load")
+    assert page.inner_text("#report-state").startswith("Saved ")
+    _settle(page)
+    assert _strip(page)["state"].startswith("Saved ")
+    page.goto(base_url + "/reports")
+    assert _chips(page)["Hand made"] == "open"
+    # Nothing was changed, so nothing is asked.
+    with page.expect_navigation():
+        page.click(_row(page, "Black Friday week") + " .report-open")
+    assert page.url == base_url + "/events" and page.fc_errors == [] and page.fc_dialogs == []
+
+
+def test_an_edit_left_by_the_rail_is_kept_and_asked_about(new_page, base_url):
+    """Change the range, leave at once by the rail, open another report: asked first."""
+    ids = _seed()
+    page = _list(new_page, base_url)
+    page.goto(base_url + "/events")
+    page.wait_for_load_state("load")
+    _settle(page)
+    assert _strip(page)["state"].startswith("Saved ")
+    page.select_option("#range_choice", "last:4:week")
+    # No wait: the link is clicked inside the page's debounce.
+    with page.expect_navigation():
+        page.click('.rail a[href="/reports"]')
+    page.wait_for_load_state("load")
+    assert load()["range_n"] == "4" and load()["open_report_events"] == ids["weekly"]
+    assert _chips(page)["Weekly signups by plan"] == "open · unsaved changes"
+    page.click(_row(page, "Black Friday week") + " .report-open")
+    page.wait_for_selector("#report-ask .callout:not([hidden])")
+    assert '"Weekly signups by plan" has unsaved changes.' in page.inner_text("#report-ask .callout")
+    assert page.url == base_url + "/reports" and load()["range_n"] == "4"
+    assert next(r for r in _stored() if r["id"] == ids["weekly"])["form"]["range_n"] == 12
+    assert page.fc_runs == [] and page.fc_errors == [] and page.fc_dialogs == []
 
 
 def test_opening_over_unsaved_changes_asks_in_the_page(new_page, base_url):
