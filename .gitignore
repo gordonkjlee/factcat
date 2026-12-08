@@ -9,6 +9,7 @@ build/
 _site/
 .env
 .factcat.json
+.factcat.reports.json
 factcat.log*
 .factcat.*.json
 .DS_Store

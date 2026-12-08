@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import copy
+import errno
 import json
 import os
+import shutil
+import stat
+import threading
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from factcat.warehouses import ADAPTERS
 
@@ -159,8 +164,54 @@ DEFAULTS: dict[str, Any] = {
         "range_unit": "day",
         "include_current": True,
     },
+    # The saved report each screen's form came from, or empty.
+    "open_report_events": "",
+    "open_report_funnel": "",
+    "open_report_retention": "",
 }
 
+# What a saved Events report holds: the query, the range, the comparison and
+# the chart. Never a mapping, cache, pane or layout key.
+EVENTS_KEYS = (
+    "event_value",
+    "event_values",
+    "filters",
+    "series",
+    "measure",
+    "on",
+    "of_column",
+    "of_expr",
+    "of_json_key",
+    "window_days",
+    "grain",
+    "exact",
+    "range_mode",
+    "range_n",
+    "range_unit",
+    "exclude_current",
+    "include_current",
+    "compare",
+    "compare_n",
+    "compare_unit",
+    "start_date",
+    "end_date",
+    "custom_kind",
+    "rel_start_n",
+    "rel_end_n",
+    "chart_type",
+    "chart_labels",
+    "chart_value_format",
+    "chart_grid",
+    "chart_title",
+    "chart_title_locked",
+    "breakdown_by_series",
+    "breakdown_column",
+    "breakdown_expr",
+    "breakdown_json_key",
+    "breakdowns",
+    "top_n",
+    "include_other",
+)
 FUNNEL_KEYS = ("funnel_steps", "funnel_window_days", "funnel_no_limit", "funnel_range")
 RETENTION_KEYS = (
     "retention_source",
@@ -175,6 +226,8 @@ RETENTION_KEYS = (
 # Catalog calls the Retention screen makes about its own table carry this
 # scope, so their answers never land in Setup's mapping.
 RETENTION_SCOPE = "retention"
+REPORT_KEYS = {"events": EVENTS_KEYS, "funnel": FUNNEL_KEYS, "retention": RETENTION_KEYS}
+OPEN_REPORT_KEYS = {kind: "open_report_" + kind for kind in REPORT_KEYS}
 
 WAREHOUSE_KINDS = tuple(ADAPTERS)
 
@@ -209,6 +262,65 @@ def config_path() -> Path:
     return Path(raw).expanduser().resolve()
 
 
+# One reader or writer of the mapping file at a time in this process. Order:
+# the reports lock is taken first and this one inside it, never the reverse.
+MAPPING_LOCK = threading.RLock()
+
+
+def _discard(tmp: Path) -> None:
+    """Remove a temp file, read-only or not; a missing one is fine."""
+    try:
+        os.chmod(tmp, stat.S_IREAD | stat.S_IWRITE)
+        tmp.unlink()
+    except OSError:
+        pass
+
+
+def swap_file(path: Path, text: str) -> None:
+    """Replace ``path`` with ``text`` whole: a temp file beside it, then a
+    swap, so no reader meets half a file and a failed write leaves the old
+    one. The temp name is this process's own."""
+    if path.exists() and not os.access(path, os.W_OK):
+        # A swap needs only the directory; a file closed to writing stays closed.
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
+    tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp{path.suffix}")
+    # One left by a refused write must not refuse the next.
+    _discard(tmp)
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        if path.exists():
+            # The new file would otherwise take default permissions.
+            shutil.copymode(path, tmp)
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                # Another process has it open for a moment; that passes.
+                if attempt == 4:
+                    raise
+                time.sleep(0.02)
+    except OSError:
+        _discard(tmp)
+        raise
+
+
+def rewrite(change: Callable[[dict[str, Any]], bool]) -> None:
+    """Read the mapping file as it is, let ``change`` edit it in place, and
+    write it back if ``change`` says it did: one step, so nothing written in
+    between is lost."""
+    with MAPPING_LOCK:
+        path = config_path()
+        if not path.is_file():
+            return
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(raw, dict) and change(raw):
+            swap_file(path, json.dumps(raw, indent=2) + "\n")
+
+
 def _merge(raw: dict[str, Any]) -> dict[str, Any]:
     # Deep copy: DEFAULTS holds mutable dicts (managed_tables, caches) and a
     # shallow copy hands every caller the same object to mutate.
@@ -223,8 +335,10 @@ def load() -> dict[str, Any]:
     path = config_path()
     data = copy.deepcopy(DEFAULTS)
     loaded: dict[str, Any] = {}
-    if path.is_file():
-        loaded = json.loads(path.read_text(encoding="utf-8"))
+    with MAPPING_LOCK:
+        text = path.read_text(encoding="utf-8") if path.is_file() else None
+    if text is not None:
+        loaded = json.loads(text)
         if not isinstance(loaded, dict):
             raise ValueError("config must be a JSON object")
         data = _merge(loaded)
@@ -283,6 +397,7 @@ def merged_with(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def save(data: dict[str, Any]) -> None:
-    merged = merged_with(data)
-    path = config_path()
-    path.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+    # Read, merge and write as one step: two saves of different keys both land.
+    with MAPPING_LOCK:
+        merged = merged_with(data)
+        swap_file(config_path(), json.dumps(merged, indent=2) + "\n")

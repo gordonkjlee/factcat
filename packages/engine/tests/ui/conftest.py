@@ -28,6 +28,7 @@ def base_url(tmp_path_factory):
     cfg = tmp_path_factory.mktemp("cfg") / "cfg.json"
     cfg.write_text(json.dumps({}), encoding="utf-8")
     mp.setenv("FACTCAT_CONFIG", str(cfg))
+    mp.setenv("FACTCAT_REPORTS", str(cfg.with_name("reports.json")))
     mp.setattr("factcat_app.main.bootstrap_project", lambda: "synthetic-project")
     mp.setattr("factcat_app.catalog.list_datasets", lambda **_: ["analytics"])
     mp.setattr("factcat_app.catalog.list_tables", lambda **_: ["events"])

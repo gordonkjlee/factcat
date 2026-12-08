@@ -1260,6 +1260,36 @@ def _span_text(first: date, last: date, today: date) -> str:
     return f"{head} to {tail}"
 
 
+_THIS_WORDS = {"day": "Today", "hour": "Today"}
+_PREVIOUS_WORDS = {"day": "Yesterday"}
+
+
+def range_words(
+    form: dict[str, Any], key: str | None = None, today: date | None = None
+) -> dict[str, Any]:
+    """A saved date range in words, and whether its dates are typed (fixed)
+    and so do not move with today. ``key`` names a report screen's own range
+    object; without it the Events range keys are read."""
+    scope = _report_range_form(form, key) if key else form
+    try:
+        mode, unit, n = _normalize_range(scope)
+        if mode == "last":
+            return {"text": f"Last {_plural(n, unit)}", "fixed": False}
+        if mode == "this":
+            return {"text": _THIS_WORDS.get(unit, f"This {unit}"), "fixed": False}
+        if mode == "previous":
+            return {"text": _PREVIOUS_WORDS.get(unit, f"Last {unit}"), "fixed": False}
+        if str(scope.get("custom_kind") or "absolute").strip().lower() == "relative":
+            first, last = int(scope.get("rel_start_n") or 0), int(scope.get("rel_end_n") or 0)
+            return {"text": f"{first} to {_plural(last, unit)} ago", "fixed": False}
+        first = date.fromisoformat(_iso_date(str(scope.get("start_date") or ""), "start_date"))
+        last = date.fromisoformat(_iso_date(str(scope.get("end_date") or ""), "end_date"))
+        return {"text": _span_text(first, last, today or _now_in_zone(scope).date()), "fixed": True}
+    except (TypeError, ValueError):
+        # A stored range the form would refuse still lists; Run says why.
+        return {"text": "", "fixed": False}
+
+
 def _compare_span(form: dict[str, Any], now: datetime) -> tuple[date, date]:
     """The earlier window's first and last day; refused when no date can hold them."""
     old = earlier_form(form)

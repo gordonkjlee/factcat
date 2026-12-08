@@ -44,6 +44,15 @@ def test_compare_is_described_on_both(readme: str):
     assert '"no base" when the earlier value is 0 or missing' in flat
 
 
+def test_saved_reports_are_described_on_both(readme: str):
+    flat = " ".join(readme.split()).replace("**", "")
+    assert "Save keeps the chart under a name" in flat
+    assert "never its results" in flat
+    assert "Opening a report runs nothing" in flat
+    assert "`.factcat.reports.json`" in flat
+    assert "saving is on events so far" in flat.lower()
+
+
 def test_pypi_page_names_the_launch_path():
     text = READMES["pypi"].read_text(encoding="utf-8")
     assert "\nfactcat\n" in text  # the console script, as the command to run

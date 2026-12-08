@@ -50,6 +50,7 @@
     body.retention { overflow: hidden; }
     body.setup { overflow: hidden; }
     body.preferences { overflow: hidden; }
+    body.reports { overflow: hidden; }
     .rail {
       width: 4.5rem;
       flex-shrink: 0;
@@ -188,6 +189,11 @@
     .save-toast[hidden] { display: none !important; }
     .save-toast.saving { background: var(--fc-slate-deep); font-weight: 500; }
     .save-toast.fail { background: var(--fc-alert); }
+    /* A failure can carry a file path: keep it inside the window. */
+    .save-toast.fail { max-width: calc(100vw - 7.5rem); box-sizing: border-box; overflow-wrap: anywhere; white-space: normal; }
+    /* A toast that offers an action (Undo) takes clicks; the rest let them through. */
+    .save-toast.has-action { pointer-events: auto; }
+    .save-toast button.linkish { margin: 0; color: inherit; font-size: inherit; font-weight: 600; }
     .save-toast.saving, .save-toast.fail {
       color: rgba(255, 252, 247, 0.95);
       border: 1px solid rgba(255, 252, 247, 0.16);
@@ -225,6 +231,8 @@
     }
     @media (max-width: 56rem) {
       .save-toast { left: 1.25rem; }
+      /* One that takes clicks stays off the rail, whose entries it would cover. */
+      .save-toast.has-action { left: calc(4.5rem + 0.75rem); right: 1.25rem; width: fit-content; }
     }
     @media (prefers-reduced-motion: reduce) {
       /* Progress spinners are status, not decoration: keep turning, slowly.
@@ -259,6 +267,7 @@
     <img src="/static/logo.png" alt="Factcat">
   </a>
   <nav class="rail-reports" aria-label="Reports">
+    <a href="/reports" class="rail-item{% if screen == 'reports' %} active{% endif %}">Reports</a>
     <a href="/events" class="rail-item{% if screen == 'events' %} active{% endif %}">Events</a>
     <a href="/funnel" class="rail-item{% if screen == 'funnel' %} active{% endif %}">Funnel</a>
     <a href="/retention" class="rail-item{% if screen == 'retention' %} active{% endif %}">Retention</a>
