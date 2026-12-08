@@ -504,7 +504,7 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert '"#8A8178"' in res.text
     assert '"#7c3aed"' not in res.text
     assert 'name === "(other)" ? MUTED' in res.text
-    assert "labels: { color: furn.ink }" in res.text
+    assert " ".join(res.text.split()).count("labels: { color: furn.ink,") == 1
     assert "border: { color: furn.line }" in res.text
     assert "Show last" not in res.text
     assert "limit-note" in res.text
@@ -2501,6 +2501,7 @@ def test_blocking_endpoints_use_threadpool():
         main_mod.api_event_values,
         main_mod.api_install_extra,
         main_mod.api_sql,
+        main_mod.api_compare_options,
         main_mod.api_estimate,
         main_mod.api_managed,
         main_mod.api_managed_action,

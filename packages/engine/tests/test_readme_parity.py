@@ -36,6 +36,14 @@ def test_event_volume_is_described_on_both(readme: str):
     assert "Event volume" in flat and "rows per charted event per period" in flat
 
 
+def test_compare_is_described_on_both(readme: str):
+    flat = " ".join(readme.split())
+    assert "Compare lays the same chart over an earlier period" in flat.replace("**", "")
+    assert "a year earlier" in flat
+    assert "(now − before) ÷ before, measured against the size of the earlier value" in flat
+    assert '"no base" when the earlier value is 0 or missing' in flat
+
+
 def test_pypi_page_names_the_launch_path():
     text = READMES["pypi"].read_text(encoding="utf-8")
     assert "\nfactcat\n" in text  # the console script, as the command to run

@@ -68,12 +68,16 @@ from . import prefs as prefs_mod
 from .query import (
     ACTIVE_GRAIN_REASON,
     ACTIVE_GRAIN_SNAP_NOTE,
+    COMPARE_NAMES,
     REPORTING_TIMEZONES,
     active_caption,
     annotate_incomplete,
     catalog_event_values,
     catalog_lookback_days,
     collapse_active_rows,
+    compare_mode,
+    compare_options,
+    compare_sentence,
     connection_from_form,
     event_values_sql,
     ensure_epoch,
@@ -86,6 +90,7 @@ from .query import (
     funnel_sql_from_form,
     infer_epoch_from_form,
     job_bytes_cap,
+    pair_compare,
     query_row_limit,
     retention_caption,
     retention_ensure_epoch,
@@ -97,6 +102,7 @@ from .query import (
     retention_source_form,
     retention_sql_from_form,
     series_labels,
+    split_compare_rows,
     stored_event_name_cache,
     volume_cards,
     volume_note,
@@ -202,6 +208,7 @@ def _page(request: Request, template: str, screen: str, cfg: dict) -> HTMLRespon
                 "grain_reason": ACTIVE_GRAIN_REASON,
                 "grain_snap": ACTIVE_GRAIN_SNAP_NOTE,
             },
+            "compare_names": COMPARE_NAMES,
             "mapping_ready": mapping_ready(cfg),
             "reporting_timezones": REPORTING_TIMEZONES,
             "table_steps": table_steps(kind),
@@ -783,10 +790,11 @@ def _sql_for_pane(sql: str, form: dict[str, Any]) -> str:
     return sql
 
 
-def _pane_sql(sql: str, note: str | None) -> str:
-    """SQL as the pane shows it: the Active users caption as a header comment.
+def _pane_sql(sql: str, *notes: str | None) -> str:
+    """SQL as the pane shows it: each caption as a header comment line.
     The warehouse never receives the header."""
-    return f"-- {' '.join(note.split())}\n{sql}" if note else sql
+    head = "".join(f"-- {' '.join(note.split())}\n" for note in notes if note)
+    return head + sql
 
 
 @app.post("/api/sql")
@@ -800,7 +808,22 @@ async def api_sql(request: Request) -> JSONResponse:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     sql = _sql_for_pane(sql, form)
     note = active_caption(form)
-    return JSONResponse({"ok": True, "sql": _pane_sql(sql, note), "active_note": note})
+    compared = compare_sentence(form)
+    body = {"ok": True, "sql": _pane_sql(sql, note, compared), "active_note": note}
+    if compared:
+        body["compare_note"] = compared
+    return JSONResponse(body)
+
+
+@app.post("/api/compare_options")
+async def api_compare_options(request: Request) -> JSONResponse:
+    """The Compare menu with the dates each choice would compare with."""
+    form = await request.json()
+    try:
+        options = await run_in_threadpool(compare_options, form)
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+    return JSONResponse({"ok": True, "options": options})
 
 
 @app.post("/api/estimate")
@@ -1037,6 +1060,10 @@ async def api_run(request: Request) -> JSONResponse:
         item["bucket"] = str(r.get("bucket", ""))
         item["value"] = r.get("value")
         raw_rows.append(item)
+    earlier_rows = None
+    if compare_mode(form):
+        # Each window is fused, finished and counted on its own.
+        raw_rows, earlier_rows = split_compare_rows(raw_rows)
     # The fuse counts rows the warehouse returned, before Active users
     # days are reduced to Week or Month points.
     fetched = len(raw_rows)
@@ -1052,15 +1079,23 @@ async def api_run(request: Request) -> JSONResponse:
         now=asked_at,
     )
     note = active_caption(form, asked_at)
+    compared = None
+    if earlier_rows is not None:
+        try:
+            rows, compared = pair_compare(rows, earlier_rows, form, now=asked_at)
+        except (ValueError, OverflowError) as exc:
+            return _fail(exc, sql)
     body: dict[str, Any] = {
         "ok": True,
-        "sql": _pane_sql(sql, note),
+        "sql": _pane_sql(sql, note, compared and compared["sentence"]),
         "active_note": note,
         "rows": rows,
         "series_order": series_labels(form),
         "truncated": fetched >= limit,
         "limit": limit,
     }
+    if compared:
+        body["compare"] = compared
     if managed_failed:
         body["managed_failed"] = managed_failed
     if managed_note:
@@ -1171,7 +1206,9 @@ async def api_funnel_run(request: Request) -> JSONResponse:
         form = await run_in_threadpool(ensure_epoch, form)
         conn = connection_from_form(form)
         sql = funnel_sql_from_form(form)
-        days = funnel_range_days(form)
+        # One reading before the job, so the caption names the days it asked about.
+        asked_at = _now_in_zone(form)
+        days = funnel_range_days(form, asked_at)
         save({key: form[key] for key in FUNNEL_KEYS if key in form})
         warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
         result = await run_in_threadpool(warehouse.run, sql)
@@ -1188,6 +1225,7 @@ async def api_funnel_run(request: Request) -> JSONResponse:
             "truncated": len(result.rows) >= limit,
             "limit": limit,
             **days,
+            "asked_on": asked_at.date().isoformat(),
         }
     )
 
@@ -1275,6 +1313,7 @@ async def api_retention_run(request: Request) -> JSONResponse:
             "truncated": len(result.rows) >= limit,
             "limit": limit,
             **days,
+            "asked_on": asked_at.date().isoformat(),
         }
     )
 

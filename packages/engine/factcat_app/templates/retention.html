@@ -1187,12 +1187,13 @@ function dayLabel(iso, withYear) {
   if (withYear) opts.year = "numeric";
   return d.toLocaleDateString("en-GB", opts);
 }
-function cohortLabel(iso, grouping) {
+// today is the server's, so a row is labelled against the day the run asked about.
+function cohortLabel(iso, grouping, today) {
   if (!iso) return "–";
   if (grouping === "month") {
     return MONTH_NAMES[Number(iso.slice(5, 7)) - 1] + " " + iso.slice(0, 4);
   }
-  const year = iso.slice(0, 4) !== String(new Date().getFullYear());
+  const year = iso.slice(0, 4) !== today.slice(0, 4);
   return grouping === "week" ? "Week of " + dayLabel(iso, year) : dayLabel(iso, year);
 }
 function cellShade(pct) {
@@ -1269,7 +1270,7 @@ function renderHeatmap(data) {
   cohortsOf(data).forEach((c) => {
     const tr = document.createElement("tr");
     tr.dataset.cohort = c.cohort;
-    const label = cohortLabel(c.cohort, data.grouping);
+    const label = cohortLabel(c.cohort, data.grouping, data.asked_on);
     tr.innerHTML = '<td class="l"></td><td class="size"></td>';
     tr.children[0].textContent = label;
     tr.children[0].title = label;
@@ -1390,7 +1391,7 @@ function overlayCohort(tr) {
   tr.classList.add("on");
   const c = cohortsOf(data).find((x) => x.cohort === tr.dataset.cohort);
   chart.data.datasets[1].data = c ? curveValues(c.cells, (data.average || []).length) : [];
-  document.getElementById("legend-row-text").textContent = cohortLabel(tr.dataset.cohort, data.grouping) + " (row under the pointer)";
+  document.getElementById("legend-row-text").textContent = cohortLabel(tr.dataset.cohort, data.grouping, data.asked_on) + " (row under the pointer)";
   legend.hidden = false;
   chart.update("none");
 }

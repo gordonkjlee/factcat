@@ -19,7 +19,11 @@ That gives you a `factcat` command. Open http://127.0.0.1:8000. Setup asks which
 table, which column identifies the thing you are counting, and which column is
 the event timestamp. Then you have a chart. Under the chart, Event volume shows
 rows per charted event per period, so a missing or partial load is visible next
-to the numbers.
+to the numbers. Compare lays the same chart over an earlier period (the
+previous period, or a year earlier) in the same query. The change is
+(now − before) ÷ before, measured against the size of the earlier value; it
+reads "no base" when the earlier value is 0 or missing, and a partial period is
+not given a percentage.
 
 Product analytics tools make your modelling decisions for you: `entity = a user`,
 `period = a calendar bucket`, `retained = did an event`. Real definitions violate

@@ -253,6 +253,16 @@ def _active_overlay_mixed(live: Any) -> dict[str, Any]:
     )
 
 
+def _compared(shape: Callable[[Any], dict[str, Any]], **keys: Any) -> Callable[[Any], dict[str, Any]]:
+    """``shape`` with an earlier window in the same statement: every arm
+    twice under its own row limit, and each pick named once at the top."""
+    keys = keys or {"compare": "previous"}
+    return lambda live: {**shape(live), **keys}
+
+
+_YEAR_EARLIER = {"compare": "offset", "compare_n": 52, "compare_unit": "week"}
+
+
 EVENT_SHAPES: dict[str, Callable[[Any], dict[str, Any]]] = {
     "base": _base,
     "week": _week,
@@ -272,6 +282,22 @@ EVENT_SHAPES: dict[str, Callable[[Any], dict[str, Any]]] = {
     "active_breakdown": _active_breakdown,
     "active_overlay_mixed": _active_overlay_mixed,
     "active_overlay_breakdown": _active_overlay_breakdown,
+    "compare_base": _compared(_base),
+    "compare_year_earlier": _compared(_base, **_YEAR_EARLIER),
+    "compare_week": _compared(_week),
+    "compare_hour": _compared(_hour),
+    "compare_hour_year_earlier": _compared(_hour, **_YEAR_EARLIER),
+    "compare_day_of_week": _compared(_day_of_week),
+    "compare_one_breakdown": _compared(_one_breakdown),
+    "compare_overlay_group_by": _compared(_overlay_group_by),
+    "compare_overlay_per_series": _compared(_overlay_per_series),
+    "compare_value_semantics": _compared(_value_semantics),
+    "compare_numeric_fold": _compared(_numeric_fold),
+    "compare_epoch_millis": _compared(_epoch_millis),
+    "compare_named_zone": _compared(_named_zone),
+    "compare_active_week_future": _compared(_active_week_future),
+    "compare_active_breakdown": _compared(_active_breakdown),
+    "compare_active_overlay_mixed": _compared(_active_overlay_mixed),
 }
 
 

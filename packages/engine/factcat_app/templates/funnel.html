@@ -810,30 +810,25 @@ function renderTable(rows) {
   empty.classList.remove("fail");
   empty.textContent = rows.length ? "" : "No rows.";
 }
-function todayIso() {
-  const tz = document.getElementById("reporting_timezone").value || "UTC";
-  try {
-    return new Intl.DateTimeFormat("en-CA", {timeZone: tz}).format(new Date());
-  } catch (err) {
-    return new Date().toISOString().slice(0, 10);
-  }
-}
 function shiftIso(iso, days) {
   const d = new Date(iso + "T00:00:00Z");
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
-function dayLabel(iso) {
+function dayLabel(iso, today) {
   const d = new Date(iso + "T00:00:00Z");
   const opts = {day: "numeric", month: "short", timeZone: "UTC"};
-  if (iso.slice(0, 4) !== todayIso().slice(0, 4)) opts.year = "numeric";
+  if (iso.slice(0, 4) !== today.slice(0, 4)) opts.year = "numeric";
   return d.toLocaleDateString("en-GB", opts);
 }
-// The range's days come from the server; the page never derives its own.
+// The range's days and today come from the server; the page never reads its own clock.
 function captionFor(body, data) {
   const from = data.range_first;
   const to = data.range_last;
-  const when = from === to ? "on " + dayLabel(from) : "between " + dayLabel(from) + " and " + dayLabel(to);
+  const today = data.asked_on;
+  const when = from === to
+    ? "on " + dayLabel(from, today)
+    : "between " + dayLabel(from, today) + " and " + dayLabel(to, today);
   const head = ENTITIES + " that did step 1 " + when + "; ";
   if (body.funnel_no_limit) {
     return head + "each later step any time after their step 1. "
@@ -843,7 +838,7 @@ function captionFor(body, data) {
   const days = n + (n === 1 ? " day" : " days");
   const rule = head + "each later step within " + days + " of their step 1 (24-hour days).";
   // Only while some entrant's window is still open is the count provisional.
-  if (to < shiftIso(todayIso(), -n)) return rule;
+  if (to < shiftIso(today, -n)) return rule;
   return rule + " " + ENTITIES + " that entered in the last " + days + " may still convert.";
 }
 function selectTab(name) {
