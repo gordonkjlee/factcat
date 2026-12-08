@@ -3627,8 +3627,8 @@ function snapCustomDates() {
   const grain = currentGrain();
   const start = parseIsoDate(startDateEl.value);
   const end = parseIsoDate(endDateEl.value);
-  // A year still being typed (0002, 0020) is left as it is.
-  if (!start || !end || start.getFullYear() < 100 || end.getFullYear() < 100) {
+  // A year still being typed (0002, 0020, 0202) is left as it is.
+  if (!start || !end || start.getFullYear() < 1000 || end.getFullYear() < 1000) {
     customSnapHint.hidden = true;
     return;
   }
@@ -5395,7 +5395,17 @@ form.addEventListener("submit", async (e) => {
   setError("");
   if (!raiseLimitOnce) runRowLimit = 0;
   raiseLimitOnce = false;
-  if (rangeChoiceEl.value === "custom") snapCustomDates();
+  if (rangeChoiceEl.value === "custom" && customKindEl.value !== "relative") {
+    const short = [startDateEl, endDateEl].some((el) => {
+      const d = parseIsoDate(el.value);
+      return d && d.getFullYear() < 1000;
+    });
+    if (short) {
+      setError("A custom date needs a four-digit year.");
+      return;
+    }
+    snapCustomDates();
+  }
   // A run posts the offset the menu named for this range, never a leftover.
   await refreshCompareOptions();
   const body = payload();

@@ -7,7 +7,8 @@ while it is being typed.
 Mutations that must fail: re-apply the range when the form is read
 (``payload``), or snap on ``change``: the three typing tests. Skip the snap on
 leaving: ``test_a_date_snaps_to_the_week_on_leaving_and_the_run_posts_it``. Skip
-the snap at Run: ``test_enter_in_the_field_runs_the_snapped_dates``.
+the snap at Run: ``test_enter_in_the_field_runs_the_snapped_dates``. Snap or
+run a year short of four digits: ``test_a_year_short_of_four_digits_is_left_as_typed_and_not_run``.
 """
 
 from __future__ import annotations
@@ -24,12 +25,11 @@ CUSTOM = {**MAPPING, "range_mode": "custom", "custom_kind": "absolute",
 
 
 def _page(new_page, base_url, grain, **kw):
-    # The order of a date field's parts follows the browser's locale.
     return _open(lambda **o: new_page(locale="en-US", **o), base_url, {**CUSTOM, "grain": grain}, **kw)
 
 
 def _type(page, field, digits):
-    # en-US order: month, day, year. Focus lands on the first part.
+    # Day and month are typed alike, so the order the browser shows them in does not matter.
     page.focus(field)
     page.keyboard.type(digits)
 
@@ -71,10 +71,41 @@ def test_enter_in_the_field_runs_the_snapped_dates(new_page, base_url):
     assert ev.errors == []
 
 
-def test_a_year_under_100_is_not_read_as_19xx(new_page, base_url):
-    ev = _page(new_page, base_url, "day")
+def test_the_to_date_snaps_to_the_end_of_its_week(new_page, base_url):
+    ev = _page(new_page, base_url, "week")
     page = ev.page
-    _type(page, "#start_date", "11110002")
+    _type(page, "#end_date", "09092026")
+    assert page.input_value("#end_date") == "2026-09-09"
+    page.focus("#start_date")
+    assert page.input_value("#end_date") == "2026-09-13"
+    assert page.input_value("#start_date") == "2026-11-02"
+    _type(page, "#end_date", "09122026")
+    page.focus("#start_date")
+    assert page.input_value("#end_date") == "2026-12-13"
+    ev.run_query()
+    assert ev.run_calls[-1]["end_date"] == "2026-12-13"
+    assert ev.errors == []
+
+
+def test_a_click_on_run_from_inside_the_field_runs_the_snapped_dates(new_page, base_url):
+    ev = _page(new_page, base_url, "week")
+    page = ev.page
+    _type(page, "#start_date", "11112026")
+    ev.run_query()
+    assert ev.run_calls[-1]["start_date"] == "2026-11-09"
+    assert page.input_value("#start_date") == "2026-11-09"
+    assert ev.errors == []
+
+
+@pytest.mark.parametrize("year", ["0002", "0020", "0202"])
+def test_a_year_short_of_four_digits_is_left_as_typed_and_not_run(new_page, base_url, year):
+    ev = _page(new_page, base_url, "week")
+    page = ev.page
+    _type(page, "#start_date", "1111" + year)
     page.focus("#end_date")
-    assert page.input_value("#start_date") == "0002-11-11"
+    assert page.input_value("#start_date") == year + "-11-11"
+    page.click("#run")
+    page.wait_for_timeout(300)
+    assert page.inner_text("#error") == "A custom date needs a four-digit year."
+    assert ev.run_calls == []
     assert ev.errors == []
