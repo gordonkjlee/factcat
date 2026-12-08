@@ -9,7 +9,8 @@ Mutations that must fail: have ``RegistryFile`` save the document it was
 handed instead of the merge (every ``interleaved`` test and the three
 endpoint tests); let a changed entry bring back a removed key
 (``test_a_change_does_not_bring_back_a_column_removed_meanwhile``); carry
-another fingerprint's columns over
+another fingerprint's columns over, or read a column rebuilt under a new
+fingerprint as a change to the old one
 (``test_columns_of_another_fingerprint_are_not_carried_over``); save a posted
 form's registry (``test_a_posted_form_never_writes_the_registry``).
 """
@@ -141,8 +142,8 @@ def test_columns_of_another_fingerprint_are_not_carried_over():
     config.save({"managed_tables": _doc("plan")})
     _, keep = _operation()
     config.save({"managed_tables": _doc("plan", "tier")})
-    keep(_doc("region", fp=moved))
-    assert _held() == _doc("region", fp=moved)
+    keep(_doc("plan", "region", fp=moved))
+    assert _held() == _doc("plan", "region", fp=moved), "a column rebuilt under the new mapping is new"
     # Another operation moved it first: under the same fingerprint both land.
     config.save({"managed_tables": _doc("plan")})
     _, keep = _operation()
