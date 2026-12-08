@@ -3571,7 +3571,10 @@ function parseIsoDate(value) {
   if (!value) return null;
   const p = value.split("-").map(Number);
   if (p.length !== 3 || p.some((n) => Number.isNaN(n))) return null;
-  return new Date(p[0], p[1] - 1, p[2]);
+  const d = new Date(2000, p[1] - 1, p[2]);
+  // The constructor reads a year under 100 as 19xx.
+  d.setFullYear(p[0]);
+  return d;
 }
 function grainStart(d, grain) {
   const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -3616,7 +3619,8 @@ function snapCustomDates() {
   const grain = currentGrain();
   const start = parseIsoDate(startDateEl.value);
   const end = parseIsoDate(endDateEl.value);
-  if (!start || !end) {
+  // A year still being typed (0002, 0020) is left as it is.
+  if (!start || !end || start.getFullYear() < 100 || end.getFullYear() < 100) {
     customSnapHint.hidden = true;
     return;
   }
@@ -3696,8 +3700,18 @@ onEdit(relUnitSelect, () => {
   syncCustomKind();
   saveRangeForGrain(currentGrain());
 });
-startDateEl.addEventListener("change", snapCustomDates);
-endDateEl.addEventListener("change", snapCustomDates);
+// A date field fires "change" for each part typed, so the snap waits until the field is left.
+function snapOnLeave(el) {
+  el.addEventListener("blur", () => {
+    const before = startDateEl.value + " " + endDateEl.value;
+    snapCustomDates();
+    if (startDateEl.value + " " + endDateEl.value !== before) {
+      form.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
+}
+snapOnLeave(startDateEl);
+snapOnLeave(endDateEl);
 onEdit(customKindEl, () => { syncCustomKind(); snapCustomDates(); saveRangeForGrain(currentGrain()); });
 onEdit(grainEl, (e) => {
   if (e.isTrusted) grainSnapNote = "";
@@ -3878,8 +3892,8 @@ document.getElementById("reset-title").addEventListener("click", () => {
   titleEl.value = defaultTitle();
 });
 
+// Reads the form and never writes it: this runs on every keystroke.
 function payload() {
-  applyRangeChoice();
   const d = Object.fromEntries(new FormData(form).entries());
   d.exact = document.getElementById("exact").checked;
   d.range_unit = rangeUnitEl.value;
@@ -5365,6 +5379,7 @@ form.addEventListener("submit", async (e) => {
   setError("");
   if (!raiseLimitOnce) runRowLimit = 0;
   raiseLimitOnce = false;
+  if (rangeChoiceEl.value === "custom") snapCustomDates();
   // A run posts the offset the menu named for this range, never a leftover.
   await refreshCompareOptions();
   const body = payload();
