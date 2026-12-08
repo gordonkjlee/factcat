@@ -4,6 +4,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="/static/catalog.js"></script>
   <script src="/static/save.js"></script>
+  <script src="/static/reports.js"></script>
 {% endblock %}
 {% block extra_css %}
     main.workspace {
@@ -352,6 +353,7 @@
     #run-row button { margin-top: 0; }
     #run-estimate, #table-count { font-size: 0.8rem; color: var(--fc-slate); }
 {% include "_estimate_chip.css" %}
+{% include "_report_strip.css" %}
 {% include "_volume_pane.css" %}
     /* Managed tables: cost, reason, next-run cost — in plain words.
        A child of the (wrapping) toolbar, NOT of #run-row: inside the run row
@@ -976,6 +978,9 @@
     </div>
   </div>
   <div class="results"{% if config.layout_chart_px %} style="--fc-chart-px: {{ config.layout_chart_px }}px"{% endif %}>
+{% set report_title = config.chart_title or "Events" %}
+    <div class="results-head">
+{% include "_report_strip.html" %}
     <div class="results-toolbar">
       <div class="toolbar-field">
         <label for="grain">Time grain</label>
@@ -1067,6 +1072,7 @@
         <button type="submit" id="run"{% if not mapping_ready %} disabled{% endif %}>Run</button>
       </div>
       <p id="run-note" hidden><span></span></p>
+    </div>
     </div>
     <section class="pane pane-chart{% if not config.pane_chart_open %} closed{% endif %}">
       <div class="pane-head">
@@ -1209,6 +1215,7 @@
     </section>
   </div>
   </form>
+  <div id="status" class="save-toast" role="status" aria-live="polite" hidden></div>
 </main>
 <script>
 const saved = {
@@ -3876,6 +3883,7 @@ titleEl.addEventListener("input", () => { titleLockedEl.value = "true"; });
 document.getElementById("reset-title").addEventListener("click", () => {
   titleLockedEl.value = "false";
   titleEl.value = defaultTitle();
+  reportStrip.check();
 });
 
 function payload() {
@@ -3913,6 +3921,9 @@ function payload() {
   d.breakdown_expr = slot0.breakdown_expr || "";
   return d;
 }
+const reportStrip = fcReportStrip({
+  kind: "events", form: payload, title: () => payload().chart_title, saveUrl: "/api/events/save",
+});
 {% include "_estimate_chip.js" %}
 let estimateGen = 0;
 // True from the moment an estimate is sent until it settles. The cap
@@ -4247,6 +4258,7 @@ function scheduleEstimate() {
       syncCostGate();
       compileSql();
       runEstimate();
+      reportStrip.check();
     });
   }, 400);
 }
@@ -4255,6 +4267,7 @@ form.addEventListener("change", (e) => {
   syncStaleNotes();
   if (e.target && e.target.id === "exact") {
     compileSql();
+    reportStrip.check();
     return;
   }
   // Has its own listener, and toggling it cannot change the bytes scanned.
@@ -5654,6 +5667,7 @@ document.querySelectorAll(".pane-head").forEach((head) => {
 });
 refreshCompareOptions();
 scheduleEstimate();
+reportStrip.loaded();
 prefetchCat();
 if (!tableRows.length) {
   if (catKind !== "fail" && catKind !== "running") setChartEmpty("wait");

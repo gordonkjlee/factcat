@@ -73,10 +73,12 @@ jobs:
               "factcat_app/guides/setup-snowflake.md",
               "factcat_app/static/logo.png",
               "factcat_app/static/catalog.js",
+              "factcat_app/static/reports.js",
               "factcat_app/templates/base.html",
               "factcat_app/templates/index.html",
               "factcat_app/templates/setup.html",
               "factcat_app/templates/preferences.html",
+              "factcat_app/templates/reports.html",
           ):
               if needle not in names:
                   sys.exit(f"missing {needle} in {names}")

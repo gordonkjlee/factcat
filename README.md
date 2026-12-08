@@ -686,6 +686,25 @@ Click **Run**. The mapping is written to `.factcat.json` in the directory where 
 `.gitignore`. ADC lives in your user profile; you do not log in to Google every time you
 start the app.
 
+**Saved reports.** Above the Events toolbar, **Save** keeps the chart under a name: the
+form and its chart settings, never its results. The name starts as the chart's title;
+type over it to give it another. Beside the name the page reads "Not saved", "Saved"
+with the time, or "Unsaved changes", and Save writes over the saved copy without
+asking. The menu next to it saves as a new report, reverts to the saved copy, renames,
+duplicates, deletes (with Undo) and starts a blank form. **Reports** (`/reports`), first
+in the left rail, lists what you have saved by name, kind, date range and last save,
+with search and a kind filter; click a name to put it back on its page. Opening a
+report runs nothing, so Run and its estimate are still yours. Events keeps the form
+as you change it, whether or not you have pressed Run, so leaving the page loses
+nothing and a saved report still changes only on Save; if that page holds changes you
+have not saved, the app asks before opening another report replaces them. A range saved as
+"Last 12 weeks" stays relative and moves with today; typed dates are listed as fixed
+dates. Reports are kept in `.factcat.reports.json` beside `.factcat.json`
+(`FACTCAT_REPORTS` names another path), written whole so a save cannot leave half a
+file, and nothing is written to your warehouse. The file is the app's own and its
+shape may change between releases; add it to `.gitignore` as well. Saving is on Events
+so far: Funnel and Retention still keep one form each.
+
 Stop the server with Ctrl+C. To use a key file instead of ADC, paste the JSON path in the
 form. The app never copies your events out of your warehouse.
 

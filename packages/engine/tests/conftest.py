@@ -15,7 +15,7 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def isolate_user_state(tmp_path, monkeypatch):
-    """No test resolves the real mapping or the real preferences.
+    """No test resolves the real mapping, preferences or saved reports.
 
     `config_path()` falls back to a CWD-relative `.factcat.json`, which in this
     directory is a production mapping with managed tables on automatic; the
@@ -25,6 +25,7 @@ def isolate_user_state(tmp_path, monkeypatch):
     """
     monkeypatch.setenv("FACTCAT_PREFS", str(tmp_path / "preferences.json"))
     monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "factcat.json"))
+    monkeypatch.setenv("FACTCAT_REPORTS", str(tmp_path / "reports.json"))
 
 
 class _Capture(logging.Handler):

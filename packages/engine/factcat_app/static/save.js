@@ -1,6 +1,7 @@
-// Shared save chrome: post(), the #status save-toast, and the fcAutosave
-// debounce/generation/dwell machinery. Pages provide the payload and the
-// #status / #error elements; .save-toast CSS lives in base.html.
+// Shared save chrome: post(), the #status save-toast (optionally with one
+// action, such as Undo), and the fcAutosave debounce/generation/dwell
+// machinery. Pages provide the payload and the #status / #error elements;
+// .save-toast CSS lives in base.html.
 async function post(url, body, init) {
   const res = await fetch(url, {
     method: "POST",
@@ -12,18 +13,28 @@ async function post(url, body, init) {
 }
 
 let fcToastHideTimer = 0;
-function showToast(text, kind) {
+function showToast(text, kind, action) {
   clearTimeout(fcToastHideTimer);
   const el = document.getElementById("status");
   el.hidden = false;
   el.textContent = text;
+  el.classList.toggle("has-action", !!action);
+  if (action) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "linkish";
+    btn.textContent = action.label;
+    btn.addEventListener("click", action.run);
+    el.append(" ", btn);
+  }
   el.classList.toggle("saving", kind === "saving");
   el.classList.toggle("fail", kind === "fail");
   if (!el.classList.contains("show")) {
     void el.offsetWidth; // register the hidden state so the entrance transition runs
     el.classList.add("show");
   }
-  if (kind === "saved") {
+  // An offered action stays until it is taken or the next toast replaces it.
+  if (kind === "saved" && !action) {
     fcToastHideTimer = setTimeout(() => { el.classList.remove("show"); }, 2000);
   }
 }
