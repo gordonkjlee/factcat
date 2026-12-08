@@ -3709,6 +3709,8 @@ onEdit(relUnitSelect, () => {
 });
 // A date field fires "change" for each part typed, so the snap waits until the field is left.
 function snapOnLeave(el) {
+  // The hint names the dates as last snapped, which a date being typed no longer is.
+  el.addEventListener("input", () => { customSnapHint.hidden = true; });
   el.addEventListener("blur", () => {
     const before = startDateEl.value + " " + endDateEl.value;
     snapCustomDates();

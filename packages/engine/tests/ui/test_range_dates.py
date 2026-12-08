@@ -40,6 +40,8 @@ def test_a_typed_date_is_left_alone_while_the_field_has_focus(new_page, base_url
     _type(ev.page, "#start_date", "11112026")
     ev.page.wait_for_timeout(50)
     assert ev.page.input_value("#start_date") == "2026-11-11"
+    # The hint spoke of the dates as last snapped.
+    assert ev.page.is_hidden("#custom-snap-hint")
     assert ev.errors == []
 
 
