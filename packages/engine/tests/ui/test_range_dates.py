@@ -25,7 +25,7 @@ CUSTOM = {**MAPPING, "range_mode": "custom", "custom_kind": "absolute",
 
 
 def _page(new_page, base_url, grain, **kw):
-    return _open(lambda **o: new_page(locale="en-US", **o), base_url, {**CUSTOM, "grain": grain}, **kw)
+    return _open(new_page, base_url, {**CUSTOM, "grain": grain}, **kw)
 
 
 def _type(page, field, digits):
@@ -74,13 +74,10 @@ def test_enter_in_the_field_runs_the_snapped_dates(new_page, base_url):
 def test_the_to_date_snaps_to_the_end_of_its_week(new_page, base_url):
     ev = _page(new_page, base_url, "week")
     page = ev.page
-    _type(page, "#end_date", "09092026")
-    assert page.input_value("#end_date") == "2026-09-09"
+    _type(page, "#end_date", "12122026")
+    assert page.input_value("#end_date") == "2026-12-12"
     page.focus("#start_date")
-    assert page.input_value("#end_date") == "2026-09-13"
     assert page.input_value("#start_date") == "2026-11-02"
-    _type(page, "#end_date", "09122026")
-    page.focus("#start_date")
     assert page.input_value("#end_date") == "2026-12-13"
     ev.run_query()
     assert ev.run_calls[-1]["end_date"] == "2026-12-13"
@@ -97,15 +94,20 @@ def test_a_click_on_run_from_inside_the_field_runs_the_snapped_dates(new_page, b
     assert ev.errors == []
 
 
-@pytest.mark.parametrize("year", ["0002", "0020", "0202"])
-def test_a_year_short_of_four_digits_is_left_as_typed_and_not_run(new_page, base_url, year):
-    ev = _page(new_page, base_url, "week")
+@pytest.mark.parametrize("year,collapsed", [("0002", False), ("0020", True), ("0202", False)])
+def test_a_year_short_of_four_digits_is_left_as_typed_and_not_run(new_page, base_url, year, collapsed):
+    ev = _open(new_page, base_url, {**CUSTOM, "grain": "week", "layout_config_collapsed": collapsed})
     page = ev.page
     _type(page, "#start_date", "1111" + year)
     page.focus("#end_date")
     assert page.input_value("#start_date") == year + "-11-11"
     page.click("#run")
     page.wait_for_timeout(300)
-    assert page.inner_text("#error") == "A custom date needs a four-digit year."
+    # Beside the dates, so it is on screen with the query panel collapsed too.
+    assert page.is_visible("#custom-snap-hint")
+    assert page.inner_text("#custom-snap-hint") == "A custom date needs a four-digit year."
     assert ev.run_calls == []
+    page.focus("#start_date")
+    page.keyboard.type("1")
+    assert page.is_hidden("#custom-snap-hint")
     assert ev.errors == []

@@ -5401,7 +5401,9 @@ form.addEventListener("submit", async (e) => {
       return d && d.getFullYear() < 1000;
     });
     if (short) {
-      setError("A custom date needs a four-digit year.");
+      // Said beside the dates: the query panel, where other errors go, may be collapsed.
+      customSnapHint.textContent = "A custom date needs a four-digit year.";
+      customSnapHint.hidden = false;
       return;
     }
     snapCustomDates();
