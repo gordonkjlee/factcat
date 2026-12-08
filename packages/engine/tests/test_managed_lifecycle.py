@@ -170,18 +170,19 @@ class _Lifecycle:
         return _form(managed_tables=config.load()["managed_tables"], **extra)
 
     @staticmethod
-    def persist(registry: dict) -> None:
-        config.save({"managed_tables": registry})
+    def persist(form: dict) -> managed.RegistryFile:
+        """The app's own writer, opened on what this operation read."""
+        return managed.RegistryFile(form["managed_tables"])
 
     def chart_run(self, now: datetime, **extra) -> managed.Plan:
         form = self.form(**extra)
         plan = managed.build_plan(form, self.run, now=now, allow_probe=True)
-        managed.apply_plan(plan, form, self.run, persist=self.persist, now=now)
+        managed.apply_plan(plan, form, self.run, persist=self.persist(form), now=now)
         return plan
 
     def sweep(self, now: datetime, **extra):
         form = self.form(**extra)
-        return managed.sweep(form, self.run, persist=self.persist, now=now)
+        return managed.sweep(form, self.run, persist=self.persist(form), now=now)
 
     def registry_entry(self) -> dict:
         return config.load()["managed_tables"]["columns"]["plan"]
@@ -333,3 +334,25 @@ def test_mode_off_sweeps_nothing_and_the_index_persists(lifecycle):
     assert lifecycle.index_count() == PLAN_ROWS
     assert config.load()["managed_tables"]["columns"]["plan"]["bookmark"] == PLAN_BOOKMARK
     assert (ran, dropped) == (False, [])
+
+
+def test_a_reader_that_saves_late_does_not_cost_a_second_backfill(lifecycle):
+    """Two operations at once. One read the registry before the build (the
+    Setup list, another tab) and saves after it: the build's record stands,
+    so the next Run attaches instead of reading the whole history again.
+
+    Mutation: have ``RegistryFile`` save the document it was handed rather
+    than the merge (the record is lost and the column is backfilled twice).
+    """
+    early = lifecycle.form()
+    late = lifecycle.persist(early)
+    lifecycle.chart_run(NOW)
+    assert lifecycle.index_count() == PLAN_ROWS
+    late(early["managed_tables"])
+    done = len(lifecycle.run.calls)
+    plan = lifecycle.chart_run(NOW + timedelta(hours=1))
+    assert lifecycle.index_count() == PLAN_ROWS
+    again = [sql for sql in lifecycle.run.calls[done:] if sql.lstrip().upper().startswith(("INSERT", "DELETE"))]
+    assert again == [], "the column was built a second time"
+    assert plan.columns[0].action == "attach" and plan.built == []
+    assert lifecycle.registry_entry()["bookmark"] == PLAN_BOOKMARK

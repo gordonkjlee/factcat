@@ -641,7 +641,7 @@ async def api_save(request: Request) -> JSONResponse:
         refusal = await run_in_threadpool(_job_refusal, form)
         if refusal:
             return JSONResponse({"ok": False, "error": refusal})
-    save(form)
+    save(_form_only(form))
     return JSONResponse({"ok": True})
 
 
@@ -739,6 +739,14 @@ MANAGED_KEYS = (
     # on the Run path the repair never fired at all.
     "event_name_cache",
 )
+
+
+def _form_only(form: Any) -> Any:
+    """A posted form without the registry: that is saved only as a merge of
+    what an operation changed, never whole from a copy a client held."""
+    if not isinstance(form, dict):
+        return form
+    return {key: value for key, value in form.items() if key != "managed_tables"}
 
 
 def _with_managed(form: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
@@ -969,10 +977,11 @@ async def api_run(request: Request) -> JSONResponse:
         asked_at = _now_in_zone(form)
         conn = connection_from_form(form)
         cfg = load()
-        save(form)
+        save(_form_only(form))
         # The config file owns the registry mirror, the sweep clock and the
         # Setup knobs; the request carries the chart, not the bookkeeping.
         form = _with_managed(form, cfg)
+        keep_registry = managed_mod.RegistryFile(managed_mod.registry_from_form(form))
         warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
         extra_save: dict[str, Any] = {}
         if managed_mod.index_table(form) is not None:
@@ -1001,7 +1010,7 @@ async def api_run(request: Request) -> JSONResponse:
                 extra_save["managed_tables"] = reconciled
             registry, _dropped, ran = await run_in_threadpool(
                 managed_mod.sweep, form, warehouse.run,
-                persist=lambda reg: save({"managed_tables": reg}),
+                persist=keep_registry,
             )
             if ran:
                 form = {**form, "managed_tables": registry}
@@ -1022,7 +1031,7 @@ async def api_run(request: Request) -> JSONResponse:
             # record: the rows land while the record of them never does.
             registry = await run_in_threadpool(
                 managed_mod.apply_plan, plan, form, warehouse.run,
-                persist=lambda reg: save({"managed_tables": reg}),
+                persist=keep_registry,
             )
             extra_save["managed_tables"] = registry
             managed_failed = managed_mod.failure_note(plan)
@@ -1083,7 +1092,9 @@ async def api_run(request: Request) -> JSONResponse:
             extra_save["managed_tables"] = {
                 **base, "probes": {**(base.get("probes") or {}), **probes}
             }
-        if extra_save:
+        if "managed_tables" in extra_save:
+            keep_registry(extra_save.pop("managed_tables"), **extra_save)
+        elif extra_save:
             save(extra_save)
     except BytesCapError as exc:
         return _cap_fail(exc, sql, form)
@@ -1491,6 +1502,7 @@ async def api_managed(request: Request) -> JSONResponse:
     form = await request.json()
     cfg = load()
     form = {**cfg, **form}
+    keep_registry = managed_mod.RegistryFile(managed_mod.registry_from_form(form))
     try:
         conn = connection_from_form(form)
         warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
@@ -1498,7 +1510,7 @@ async def api_managed(request: Request) -> JSONResponse:
     except (ValueError, AdapterError, LookupError, ImportError) as exc:
         return _catalog_error(exc, form)
     if payload.get("registry") is not None:
-        save({"managed_tables": payload["registry"]})
+        keep_registry(payload["registry"])
     return JSONResponse({"ok": True, **payload})
 
 
@@ -1509,13 +1521,14 @@ async def api_managed_action(request: Request) -> JSONResponse:
     cfg = load()
     action = str(form.get("action") or "").strip().lower()
     merged = {**cfg, **{k: v for k, v in form.items() if k not in ("action", "key")}}
+    keep_registry = managed_mod.RegistryFile(managed_mod.registry_from_form(merged))
     try:
         conn = connection_from_form(merged)
         warehouse = await run_in_threadpool(connect, form_kind(merged), **conn)
         registry = await run_in_threadpool(
             managed_mod.apply_action, merged, warehouse.run,
             action=action, key=str(form.get("key") or ""),
-            persist=lambda reg: save({"managed_tables": reg}),
+            persist=keep_registry,
         )
     except (ValueError, AdapterError, LookupError, ImportError) as exc:
         if isinstance(exc, ImportError):
@@ -1534,7 +1547,7 @@ async def api_managed_action(request: Request) -> JSONResponse:
             else "The column is no longer listed; its rows go on the next build."
         )
         return JSONResponse({"ok": False, "error": f"Drop did not run: {why}. {after}"}, status_code=400)
-    save({"managed_tables": registry})
+    keep_registry(registry)
     return JSONResponse({"ok": True, "registry": registry})
 
 

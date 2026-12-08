@@ -56,6 +56,7 @@ from factcat.dialects import (
 from factcat._emit import transpile
 from factcat.warehouses import AdapterError, QueryResult, is_missing_relation
 
+from factcat_app.config import MAPPING_LOCK, load as load_mapping, save as save_mapping
 from factcat_app.query import (
     _as_event_time,
     _breakdown_slot,
@@ -194,6 +195,75 @@ def registry_from_form(form: dict[str, Any]) -> dict[str, Any]:
     # (probe cache, bookmarks) and a shared default dict would leak across
     # configs — a probe from one run appeared in the next process's plan.
     return copy.deepcopy(raw)
+
+
+def _keyed(doc: dict[str, Any], name: str) -> dict[str, Any]:
+    part = doc.get(name)
+    return part if isinstance(part, dict) else {}
+
+
+def _merge_keyed(
+    current: dict[str, Any], before: dict[str, Any], after: dict[str, Any]
+) -> dict[str, Any]:
+    out = copy.deepcopy(current)
+    for key in before:
+        if key not in after:
+            out.pop(key, None)
+    for key, entry in after.items():
+        if key not in before:
+            out[key] = copy.deepcopy(entry)
+        elif entry != before[key] and key in out:
+            # A changed entry never brings back one removed meanwhile: a
+            # record for rows that are gone is the unsafe direction.
+            out[key] = copy.deepcopy(entry)
+    return out
+
+
+def merge_registry(
+    current: dict[str, Any], before: dict[str, Any], after: dict[str, Any]
+) -> dict[str, Any]:
+    """The registry to save when an operation read ``before``, made it
+    ``after``, and the file now holds ``current``: only the entries this
+    operation added, changed or removed land, so another operation's stand.
+    Two that touch one key: the later save decides it. Columns belong to the
+    fingerprint they were built under; an operation that moves it carries
+    over only what the file already holds under the new one."""
+    current, before, after = (
+        doc if isinstance(doc, dict) else {} for doc in (current, before, after)
+    )
+    moved = after.get("fp") != before.get("fp")
+    same = current.get("fp") == after.get("fp")
+    if moved or same:
+        out = {k: copy.deepcopy(v) for k, v in after.items() if k not in ("columns", "probes")}
+        columns = _merge_keyed(
+            _keyed(current, "columns") if same else {},
+            {} if moved else _keyed(before, "columns"),
+            _keyed(after, "columns"),
+        )
+        if columns or "columns" in after:
+            out["columns"] = columns
+    else:
+        # The file moved on to another fingerprint: these columns are not its.
+        out = {k: copy.deepcopy(v) for k, v in current.items() if k != "probes"}
+    probes = _merge_keyed(_keyed(current, "probes"), _keyed(before, "probes"), _keyed(after, "probes"))
+    if probes or "probes" in after or "probes" in current:
+        out["probes"] = probes
+    return out
+
+
+class RegistryFile:
+    """One operation's writer of the registry in the mapping file. Every save
+    re-reads the file under its lock and merges in what this operation
+    changed since its last save, so two overlapping operations both land."""
+
+    def __init__(self, read: dict[str, Any]) -> None:
+        self._seen = copy.deepcopy(read) if isinstance(read, dict) else {}
+
+    def __call__(self, registry: dict[str, Any], **also: Any) -> None:
+        with MAPPING_LOCK:
+            held = registry_from_form(load_mapping())
+            save_mapping({**also, "managed_tables": merge_registry(held, self._seen, registry)})
+        self._seen = copy.deepcopy(registry)
 
 
 def now_iso(now: datetime | None = None) -> str:
