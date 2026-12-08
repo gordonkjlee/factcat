@@ -3676,24 +3676,30 @@ function onRangeChoiceChange() {
   }
   applyRangeChoice();
 }
-rangeChoiceEl.addEventListener("change", onRangeChoiceChange);
-includeCurrentEl.addEventListener("change", () => saveRangeForGrain(currentGrain()));
-rangeNEl.addEventListener("change", () => saveRangeForGrain(currentGrain()));
-rangeNUnitSelect.addEventListener("change", () => {
+// A control stores its value on "input" as well: that fires first, and the
+// form's own "input" listener reads the range and writes it back.
+function onEdit(el, fn) {
+  el.addEventListener("input", fn);
+  el.addEventListener("change", fn);
+}
+onEdit(rangeChoiceEl, onRangeChoiceChange);
+onEdit(includeCurrentEl, () => saveRangeForGrain(currentGrain()));
+onEdit(rangeNEl, () => saveRangeForGrain(currentGrain()));
+onEdit(rangeNUnitSelect, () => {
   rangeUnitEl.value = rangeNUnitSelect.value;
   includeCurrentLabel.textContent = includeLabelForUnit(rangeUnitEl.value);
   includeCurrentEl.checked = includeDefaultForUnit(rangeUnitEl.value);
   saveRangeForGrain(currentGrain());
 });
-relUnitSelect.addEventListener("change", () => {
+onEdit(relUnitSelect, () => {
   rangeUnitEl.value = relUnitSelect.value;
   syncCustomKind();
   saveRangeForGrain(currentGrain());
 });
 startDateEl.addEventListener("change", snapCustomDates);
 endDateEl.addEventListener("change", snapCustomDates);
-customKindEl.addEventListener("change", () => { syncCustomKind(); snapCustomDates(); saveRangeForGrain(currentGrain()); });
-grainEl.addEventListener("change", (e) => {
+onEdit(customKindEl, () => { syncCustomKind(); snapCustomDates(); saveRangeForGrain(currentGrain()); });
+onEdit(grainEl, (e) => {
   if (e.isTrusted) grainSnapNote = "";
   saveRangeForGrain(activeGrain);
   activeGrain = currentGrain();
