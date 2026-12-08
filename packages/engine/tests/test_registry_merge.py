@@ -9,9 +9,12 @@ Mutations that must fail: have ``RegistryFile`` save the document it was
 handed instead of the merge (every ``interleaved`` test and the three
 endpoint tests); let a changed entry bring back a removed key
 (``test_a_change_does_not_bring_back_a_column_removed_meanwhile``); carry
-another fingerprint's columns over, or read a column rebuilt under a new
-fingerprint as a change to the old one
-(``test_columns_of_another_fingerprint_are_not_carried_over``); save a posted
+another fingerprint's columns over, read a column rebuilt under a new
+fingerprint as a change to the old one, or carry the file's columns over
+when this operation replaced the table
+(``test_columns_of_another_fingerprint_are_not_carried_over``); have
+``table_dropped`` merge instead of replace, or stop comparing the drop mark
+(``test_after_a_drop_only_the_droppers_columns_are_recorded``); save a posted
 form's registry (``test_a_posted_form_never_writes_the_registry``).
 """
 
@@ -144,11 +147,20 @@ def test_columns_of_another_fingerprint_are_not_carried_over():
     config.save({"managed_tables": _doc("plan", "tier")})
     keep(_doc("plan", "region", fp=moved))
     assert _held() == _doc("plan", "region", fp=moved), "a column rebuilt under the new mapping is new"
-    # Another operation moved it first: under the same fingerprint both land.
+    # Another operation moved it first and built there. This one read the
+    # old columns, so it replaced the table too: that build's rows are gone
+    # and its record must not stand.
     config.save({"managed_tables": _doc("plan")})
     _, keep = _operation()
     config.save({"managed_tables": _doc("tier", fp=moved)})
     keep(_doc("region", fp=moved))
+    assert _held() == _doc("region", fp=moved)
+    # Neither had read a column, so neither dropped anything: both land.
+    config.save({"managed_tables": {}})
+    _, keep_one = _operation()
+    _, keep_two = _operation()
+    keep_one(_doc("tier", fp=moved))
+    keep_two(_doc("region", fp=moved))
     assert set(_held()["columns"]) == {"tier", "region"} and _held()["fp"] == moved
     # The file moved on while this one worked under the old mapping: its
     # columns describe another table, so only its probe is kept.
@@ -159,6 +171,46 @@ def test_columns_of_another_fingerprint_are_not_carried_over():
     stale["probes"] = {"region": {"density": 0.3}}
     keep(stale)
     assert _held() == _doc("tier", fp=moved, probes={"region": {"density": 0.3}})
+
+
+def test_after_a_drop_only_the_droppers_columns_are_recorded():
+    """DROP TABLE takes every operation's rows, so it takes their records:
+    the ones on file, and the ones saved later from an older reading."""
+    config.save({"managed_tables": _doc("plan", probes={"plan": {"density": 0.1}})})
+    dropper, keep_dropper = _operation()
+    early, keep_early = _operation()
+    config.save({"managed_tables": _doc("plan", "tier", probes={"plan": {"density": 0.1}})})
+    del dropper["columns"]["plan"]
+    keep_dropper.table_dropped(dropper)
+    held = _held()
+    assert held["columns"] == {} and held["probes"] == {"plan": {"density": 0.1}}
+    mark = held[managed.DROP_MARK]
+    # Built before the drop, saved after it: the rows went with the table.
+    early["columns"]["region"] = _entry("region")
+    early["probes"] = {**early["probes"], "region": {"density": 0.2}}
+    keep_early(early)
+    held = _held()
+    assert held["columns"] == {} and set(held["probes"]) == {"plan", "region"}
+    assert held[managed.DROP_MARK] == mark
+    # The dropper itself, and anything that read after the drop, land as ever.
+    dropper["columns"]["tier"] = _entry("tier")
+    keep_dropper(dropper)
+    later, keep_later = _operation()
+    later["columns"]["region"] = _entry("region")
+    keep_later(later)
+    assert set(_held()["columns"]) == {"tier", "region"} and _held()[managed.DROP_MARK] == mark
+
+
+def test_a_removal_lands_even_from_an_older_reading():
+    """The rows were deleted whoever recorded them; only additions wait."""
+    config.save({"managed_tables": _doc("plan", "tier")})
+    early, keep_early = _operation()
+    other, keep_other = _operation()
+    keep_other.table_dropped(other)
+    del early["columns"]["plan"]
+    early["columns"]["region"] = _entry("region")
+    keep_early(early)
+    assert set(_held()["columns"]) == {"tier"}
 
 
 def test_forgetting_everything_is_still_everything():

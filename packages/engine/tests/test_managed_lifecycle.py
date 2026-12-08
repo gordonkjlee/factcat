@@ -356,3 +356,97 @@ def test_a_reader_that_saves_late_does_not_cost_a_second_backfill(lifecycle):
     assert again == [], "the column was built a second time"
     assert plan.columns[0].action == "attach" and plan.built == []
     assert lifecycle.registry_entry()["bookmark"] == PLAN_BOOKMARK
+
+
+# ---------------------------------------------------------------- two at once
+
+
+def _recorded_rows(lifecycle) -> dict[str, int]:
+    """Rows in the index for each column the registry records."""
+    columns = config.load()["managed_tables"].get("columns") or {}
+    return {
+        key: lifecycle.con.execute(
+            f"SELECT COUNT(*) FROM {INDEX} WHERE fc_column = ?", [key]
+        ).fetchone()[0]
+        for key in columns
+    }
+
+
+def _column_rows(lifecycle, key: str) -> int:
+    return lifecycle.con.execute(f"SELECT COUNT(*) FROM {INDEX} WHERE fc_column = ?", [key]).fetchone()[0]
+
+
+def _tier(con: duckdb.DuckDBPyConnection) -> list[dict]:
+    """A second column to index, set wherever `plan` is."""
+    con.execute("ALTER TABLE main.events ADD COLUMN tier VARCHAR")
+    con.execute("UPDATE main.events SET tier = 'gold' WHERE plan IS NOT NULL")
+    return [{"breakdown_column": "tier", "value_at": "event", "if_missing": "fill",
+             "fill_from_event": "subscription_started"}]
+
+
+def test_a_second_drop_after_a_mapping_change_leaves_no_record_without_rows(lifecycle):
+    """The mapping moves while two Runs are open on the old registry. The
+    first drops the stale table and builds `plan`; the second, from the same
+    reading, drops the table again - `plan`'s new rows with it - and builds
+    `tier`. No column may stay recorded whose rows that drop took.
+
+    Mutation: stop telling the registry about the DROP TABLE in ``apply_plan``
+    and let the merge carry the file's columns over (`plan` stays recorded
+    with no rows, and the next Run attaches to nothing).
+    """
+    tier = _tier(lifecycle.con)
+    lifecycle.chart_run(NOW)
+    lifecycle.con.execute("CREATE TABLE main.events2 AS SELECT * FROM main.events")
+    moved = {"table": "memory.main.events2"}
+    first, second = lifecycle.form(**moved), lifecycle.form(**moved, breakdowns=tier)
+    plans = [managed.build_plan(form, lifecycle.run, now=NOW, allow_probe=True) for form in (first, second)]
+    keeps = [lifecycle.persist(form) for form in (first, second)]
+    managed.apply_plan(plans[0], first, lifecycle.run, persist=keeps[0], now=NOW)
+    assert _column_rows(lifecycle, "plan") == PLAN_ROWS
+    managed.apply_plan(plans[1], second, lifecycle.run, persist=keeps[1], now=NOW)
+    assert (_column_rows(lifecycle, "plan"), _column_rows(lifecycle, "tier")) == (0, PLAN_ROWS)
+    assert _recorded_rows(lifecycle) == {"tier": PLAN_ROWS}
+    # So the next Run that wants `plan` builds it rather than attaching to nothing.
+    again = lifecycle.chart_run(NOW + timedelta(hours=1), **moved)
+    assert _column_rows(lifecycle, "plan") == PLAN_ROWS and again.built == ["plan"]
+    assert _recorded_rows(lifecycle) == {"tier": PLAN_ROWS, "plan": PLAN_ROWS}
+
+
+def test_dropping_the_last_column_spares_one_built_meanwhile(lifecycle):
+    """Setup read one column and drops it; a Run indexed another in between.
+    The Drop removes its own rows and leaves the table, and the other
+    column keeps both its rows and its record.
+
+    Mutation: in ``apply_action``, drop the table whenever the operation's
+    own reading has no column left (`tier` stays recorded with no rows).
+    """
+    tier = _tier(lifecycle.con)
+    lifecycle.chart_run(NOW)
+    setup = lifecycle.form()
+    keep = lifecycle.persist(setup)
+    lifecycle.chart_run(NOW, breakdowns=tier)
+    assert (_column_rows(lifecycle, "plan"), _column_rows(lifecycle, "tier")) == (PLAN_ROWS, PLAN_ROWS)
+    managed.apply_action(setup, lifecycle.run, action="drop", key="plan", persist=keep, now=NOW)
+    assert not lifecycle.index_missing(), "the table went, and another column's rows with it"
+    assert (_column_rows(lifecycle, "plan"), _column_rows(lifecycle, "tier")) == (0, PLAN_ROWS)
+    assert _recorded_rows(lifecycle) == {"tier": PLAN_ROWS}
+
+
+def test_dropping_the_last_column_still_drops_the_table(lifecycle):
+    """And with nothing else recorded, the table goes; a build saved after
+    that from an older reading is not recorded for rows the drop took.
+
+    Mutation: have ``table_dropped`` leave the drop mark as it was.
+    """
+    tier = _tier(lifecycle.con)
+    lifecycle.chart_run(NOW)
+    setup = lifecycle.form()
+    late = lifecycle.form(breakdowns=tier)
+    late_keep = lifecycle.persist(late)
+    late_plan = managed.build_plan(late, lifecycle.run, now=NOW, allow_probe=True)
+    built: list[dict] = []
+    managed.apply_plan(late_plan, late, lifecycle.run, persist=built.append, now=NOW)
+    managed.apply_action(setup, lifecycle.run, action="drop", key="plan", persist=lifecycle.persist(setup), now=NOW)
+    assert lifecycle.index_missing()
+    late_keep(built[-1])
+    assert config.load()["managed_tables"]["columns"] == {}

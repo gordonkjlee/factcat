@@ -8,7 +8,9 @@ log keeps the cause.
 Mutations that must fail: remove the ``WriteRefused`` exception handler from
 the app (every ``test_a_refused_mapping_write`` case and the preferences
 one); drop the log call from ``_write_fail``
-(``test_a_refused_write_is_logged_with_its_cause``); write the preferences
+(``test_a_refused_write_is_logged_with_its_cause``); let the plain refusal
+out of ``apply_plan`` after a backfill, or out of the save that follows a
+DROP TABLE (the two ``does_not_say_nothing_changed`` tests); write the preferences
 file in place (``test_a_failed_preferences_write_leaves_the_old_file``); take
 the lock out of ``prefs.save``
 (``test_preferences_saved_at_once_lose_no_key``); let the refusal out of the
@@ -172,6 +174,48 @@ def test_a_drop_whose_record_cannot_be_written_deletes_nothing(monkeypatch):
     assert res.status_code == 400 and "Nothing was changed" in res.json()["error"]
     assert wh.calls == []
     assert set(load()["managed_tables"]["columns"]) == {"plan", "tier"}
+
+
+class _RefusedAfter(_ManagedWarehouse):
+    """The file takes writes until the warehouse has run ``statement``."""
+
+    def __init__(self, monkeypatch, statement: str) -> None:
+        super().__init__()
+        self.monkeypatch, self.statement = monkeypatch, statement
+
+    def run(self, sql: str, *, dry_run: bool = False):
+        out = super().run(sql, dry_run=dry_run)
+        if not dry_run and sql.lstrip().upper().startswith(self.statement):
+            _refuse(self.monkeypatch)
+        return out
+
+
+def test_a_build_that_cannot_be_recorded_does_not_say_nothing_changed(monkeypatch):
+    """The rows landed; only the record of them did not."""
+    wh = _RefusedAfter(monkeypatch, "INSERT INTO")
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: wh)
+    res = TestClient(app).post("/api/run", json=_managed_body())
+    assert res.status_code == 400, res.text
+    assert res.json()["error"] == (
+        f"Could not write {config_path()}: Access is denied. "
+        "`plan` was indexed but could not be recorded, so the next run indexes it again."
+    )
+
+
+def test_a_dropped_table_that_cannot_be_recorded_does_not_say_nothing_changed(monkeypatch):
+    registry = _registry()
+    del registry["columns"]["tier"]
+    save({"managed_tables": registry})
+    wh = _RefusedAfter(monkeypatch, "DROP TABLE")
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: wh)
+    res = TestClient(app).post("/api/managed/action", json={**_managed_body(), "action": "drop", "key": "plan"})
+    assert res.status_code == 400, res.text
+    assert res.json()["error"] == (
+        f"Could not write {config_path()}: Access is denied. "
+        "The indexed table was dropped; the next run rebuilds it."
+    )
+    # The record went first, so nothing on file claims the dropped rows.
+    assert load()["managed_tables"]["columns"] == {}
 
 
 # --- the preferences file --------------------------------------------------------

@@ -277,14 +277,18 @@ def _discard(tmp: Path) -> None:
 
 
 class WriteRefused(OSError):
-    """A file the app keeps could not be written; what was there stands. Its
-    text is the sentence a page shows, naming the file."""
+    """A file the app keeps could not be written. Its text is the sentence a
+    page shows: the file, the reason, and ``after``, what that left behind."""
+
+    def __init__(self, path: Path | str, reason: str, after: str = "Nothing was changed.") -> None:
+        super().__init__(f"Could not write {path}: {reason}. {after}")
+        self.path, self.reason, self.after = str(path), reason, after
 
 
 def refused(path: Path, exc: OSError) -> WriteRefused:
     if isinstance(exc, WriteRefused):
         return exc
-    return WriteRefused(f"Could not write {path}: {exc.strerror or exc}. Nothing was changed.")
+    return WriteRefused(path, str(exc.strerror or exc))
 
 
 def swap_file(path: Path, text: str) -> None:
