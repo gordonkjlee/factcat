@@ -106,7 +106,7 @@ jobs:
         working-directory: packages/engine
         run: python -m pytest -m ui tests/ui
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ui-screenshots
