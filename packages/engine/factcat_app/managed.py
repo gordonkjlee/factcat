@@ -45,6 +45,7 @@ import copy
 import hashlib
 import json
 import re
+import secrets
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
@@ -56,6 +57,12 @@ from factcat.dialects import (
 from factcat._emit import transpile
 from factcat.warehouses import AdapterError, QueryResult, is_missing_relation
 
+from factcat_app.config import (
+    MAPPING_LOCK,
+    WriteRefused,
+    load as load_mapping,
+    save as save_mapping,
+)
 from factcat_app.query import (
     _as_event_time,
     _breakdown_slot,
@@ -194,6 +201,139 @@ def registry_from_form(form: dict[str, Any]) -> dict[str, Any]:
     # (probe cache, bookmarks) and a shared default dict would leak across
     # configs — a probe from one run appeared in the next process's plan.
     return copy.deepcopy(raw)
+
+
+def _keyed(doc: dict[str, Any], name: str) -> dict[str, Any]:
+    part = doc.get(name)
+    return part if isinstance(part, dict) else {}
+
+
+def _merge_keyed(
+    current: dict[str, Any], before: dict[str, Any], after: dict[str, Any]
+) -> dict[str, Any]:
+    out = copy.deepcopy(current)
+    for key in before:
+        if key not in after:
+            out.pop(key, None)
+    for key, entry in after.items():
+        if key not in before:
+            out[key] = copy.deepcopy(entry)
+        elif entry != before[key] and key in out:
+            # A changed entry never brings back one removed meanwhile: a
+            # record for rows that are gone is the unsafe direction.
+            out[key] = copy.deepcopy(entry)
+    return out
+
+
+def merge_registry(
+    current: dict[str, Any],
+    before: dict[str, Any],
+    after: dict[str, Any],
+    *,
+    stale: bool = False,
+) -> dict[str, Any]:
+    """The registry to save when an operation read ``before``, made it
+    ``after``, and the file now holds ``current``: only the entries this
+    operation added, changed or removed land, so another operation's stand.
+    Two that touch one key: the later save decides it. A removal always
+    lands. An addition or a change lands only on the table it was made in:
+    not when the file is under another fingerprint, and not when the table
+    was dropped since this operation read (``stale``)."""
+    current, before, after = (
+        doc if isinstance(doc, dict) else {} for doc in (current, before, after)
+    )
+    moved = after.get("fp") != before.get("fp")
+    same = current.get("fp") == after.get("fp")
+    if (moved or same) and not stale:
+        out = {k: copy.deepcopy(v) for k, v in after.items() if k not in _MERGED}
+        # Moving off columns it had read means this operation replaced the
+        # table: nothing the file records was built in the new one.
+        replaced = moved and bool(_keyed(before, "columns"))
+        columns = _merge_keyed(
+            _keyed(current, "columns") if same and not replaced else {},
+            {} if moved else _keyed(before, "columns"),
+            _keyed(after, "columns"),
+        )
+        if columns or "columns" in after:
+            out["columns"] = columns
+    else:
+        out = {k: copy.deepcopy(v) for k, v in current.items() if k != "probes"}
+        gone = [k for k in _keyed(before, "columns") if k not in _keyed(after, "columns")]
+        for key in gone:
+            # This operation deleted the rows, whoever recorded them.
+            _keyed(out, "columns").pop(key, None)
+    probes = _merge_keyed(_keyed(current, "probes"), _keyed(before, "probes"), _keyed(after, "probes"))
+    if probes or "probes" in after or "probes" in current:
+        out["probes"] = probes
+    if DROP_MARK in current:
+        out[DROP_MARK] = current[DROP_MARK]
+    return out
+
+
+# Changes with every DROP TABLE a writer records: a writer that read an older
+# one cannot know its rows outlived the drop.
+DROP_MARK = "dropped"
+_MERGED = ("columns", "probes", DROP_MARK)
+
+
+class RegistryFile:
+    """One operation's writer of the registry in the mapping file. Every save
+    re-reads the file under its lock and merges in what this operation
+    changed since its last save, so two overlapping operations both land.
+    After a DROP TABLE the operation says so (``table_dropped``): no other
+    operation's column survives that, in the table or in the record."""
+
+    def __init__(self, read: dict[str, Any]) -> None:
+        self._seen = copy.deepcopy(read) if isinstance(read, dict) else {}
+        self._mark = self._seen.get(DROP_MARK)
+
+    def __call__(self, registry: dict[str, Any], **also: Any) -> dict[str, Any]:
+        """Save, and answer with what the file now holds."""
+        with MAPPING_LOCK:
+            held = registry_from_form(load_mapping())
+            merged = merge_registry(
+                held, self._seen, registry, stale=held.get(DROP_MARK) != self._mark
+            )
+            save_mapping({**also, "managed_tables": merged})
+        self._seen = copy.deepcopy(registry)
+        return merged
+
+    def table_dropped(self, registry: dict[str, Any]) -> None:
+        """Record a DROP TABLE this operation ran: the columns are its own
+        and nothing else, under a new mark."""
+        with MAPPING_LOCK:
+            held = registry_from_form(load_mapping())
+            merged = {k: copy.deepcopy(v) for k, v in registry.items() if k not in ("probes", DROP_MARK)}
+            probes = _merge_keyed(
+                _keyed(held, "probes"), _keyed(self._seen, "probes"), _keyed(registry, "probes")
+            )
+            if probes or "probes" in registry:
+                merged["probes"] = probes
+            merged[DROP_MARK] = secrets.token_hex(4)
+            save_mapping({"managed_tables": merged})
+        self._seen = copy.deepcopy(registry)
+        self._mark = merged[DROP_MARK]
+
+
+def _others(held: Any, registry: dict[str, Any]) -> bool:
+    """Whether the file records a column this operation's reading did not."""
+    if not isinstance(held, dict) or held.get("fp") != registry.get("fp"):
+        return False
+    return bool(set(_keyed(held, "columns")) - set(_keyed(registry, "columns")))
+
+
+def _table_dropped(
+    persist: Callable[[dict[str, Any]], Any] | None, registry: dict[str, Any]
+) -> None:
+    dropped = getattr(persist, "table_dropped", None)
+    if dropped is None:
+        return
+    try:
+        dropped(registry)
+    except WriteRefused as exc:
+        raise WriteRefused(
+            exc.path, exc.reason, "The indexed table was dropped; the next run rebuilds it."
+        ) from exc
 
 
 def now_iso(now: datetime | None = None) -> str:
@@ -957,6 +1097,7 @@ def apply_plan(
     if plan.dest is None:
         return registry
     fp = config_fingerprint(form)
+    dropped = False
     if registry.get("fp") != fp:
         # The mapping moved. Every column in the table was built under the
         # old one, and this plan rebuilds only the columns THIS chart uses:
@@ -974,8 +1115,11 @@ def apply_plan(
             for cp in plan.builds():
                 cp.action = "build"
                 cp.bookmark = None
+            dropped = True
         registry = {"v": REGISTRY_VERSION, "fp": fp, "columns": {}, "probes": registry.get("probes") or {}}
         plan.registry = registry
+        if dropped:
+            _table_dropped(persist, registry)
     cols: dict[str, Any] = registry.setdefault("columns", {})
     census = _census(form, run)
     ensured = False
@@ -1076,7 +1220,14 @@ def apply_plan(
             # landed. Batching it behind the loop is what lost a
             # completed backfill's record entirely.
             if persist is not None:
-                persist(registry)
+                try:
+                    persist(registry)
+                except WriteRefused as exc:
+                    raise WriteRefused(
+                        exc.path,
+                        exc.reason,
+                        f"`{label}` was indexed but could not be recorded, so the next run indexes it again.",
+                    ) from exc
         except (AdapterError, ValueError) as exc:
             cp.action = "live"
             cp.reason = str(exc)
@@ -1142,6 +1293,7 @@ def sweep(
     dest = index_table(form)
     cols = registry.get("columns") if isinstance(registry.get("columns"), dict) else {}
     dropped: list[str] = []
+    held: Any = None
     if dest is None or not cols:
         return registry, dropped, True
     ttl = timedelta(days=cfg["drop_days"])
@@ -1178,7 +1330,7 @@ def sweep(
         label = str(entry.get("label") or key)
         del cols[key]
         if persist is not None:
-            persist(registry)
+            held = persist(registry)
         try:
             run(delete_column_sql(form, key))
         except AdapterError as exc:
@@ -1190,14 +1342,16 @@ def sweep(
                 dropped.append(label)
                 continue
         dropped.append(label)
-    if dropped and not cols:
+    if dropped and not cols and not _others(held, registry):
         # The last column went: the table is now empty and derived, so drop
         # it whole rather than leave an empty shell. Already persisted above
-        # (registry is already columns: {} at this point).
+        # (registry is already columns: {} at this point). Not when the file
+        # records a column another operation built there meanwhile.
         try:
             run(drop_table_sql(form))
         except AdapterError:
             pass
+        _table_dropped(persist, registry)
     return registry, dropped, True
 
 
@@ -1555,13 +1709,16 @@ def apply_action(
         # whole rather than refusing with "no such indexed column".
         reset = {"v": REGISTRY_VERSION, "fp": fp, "columns": {}, "probes": registry.get("probes") or {}}
         if registry.get("columns"):
-            if persist is not None:
-                persist(reset)
-            try:
-                run(drop_table_sql(form))
-            except AdapterError as exc:
-                if not is_missing_relation(exc):
-                    raise
+            held = persist(reset) if persist is not None else None
+            # Columns already on file under this mapping: another operation
+            # replaced the stale table, and what is there now is theirs.
+            if not _others(held, reset):
+                try:
+                    run(drop_table_sql(form))
+                except AdapterError as exc:
+                    if not is_missing_relation(exc):
+                        raise
+                _table_dropped(persist, reset)
         return reset
     cols: dict[str, Any] = registry.setdefault("columns", {})
     if key not in cols:
@@ -1576,7 +1733,15 @@ def apply_action(
             if not is_missing_relation(exc):
                 raise
     else:
-        if persist is not None:
-            persist(registry)
-        run(drop_table_sql(form))
+        held = persist(registry) if persist is not None else None
+        if _others(held, registry):
+            # Not the last column after all: another operation built one here.
+            try:
+                run(delete_column_sql(form, key))
+            except AdapterError as exc:
+                if not is_missing_relation(exc):
+                    raise
+        else:
+            run(drop_table_sql(form))
+            _table_dropped(persist, registry)
     return registry

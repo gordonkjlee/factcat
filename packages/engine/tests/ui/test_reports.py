@@ -28,7 +28,12 @@ Mutations that must fail:
 - a link away does not wait for the form to be kept (``leaveBy``):
   ``test_an_edit_left_by_the_rail_is_kept_and_asked_about``;
 - a reload while a field is still being typed in loses the edit (the ``pagehide`` flush):
-  ``test_an_edit_reloaded_at_once_is_kept``.
+  ``test_an_edit_reloaded_at_once_is_kept``;
+- the ring on a failed toast is squeezed when the toast wraps:
+  ``test_the_mark_on_a_failed_toast_stays_round_when_the_toast_wraps``;
+- the page stops sending the report it shows with its autosave (``keep`` in
+  ``fcReportStrip``):
+  ``test_a_tab_left_behind_is_told_and_does_not_write_over_the_open_report``.
 """
 
 from __future__ import annotations
@@ -251,6 +256,30 @@ def test_an_edit_reloaded_at_once_is_kept(new_page, base_url):
     page.reload()
     page.wait_for_load_state("load")
     assert page.input_value("#chart-title").endswith("Typed and reloaded") and ev.errors == []
+
+
+def test_a_tab_left_behind_is_told_and_does_not_write_over_the_open_report(new_page, base_url):
+    ev = _events(new_page, base_url)
+    page = ev.page
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    shown = _strip(page)["id"]
+    # Another tab saves a second report, which is now the one open on Events.
+    other = reports.save_current("events", {**MAPPING, "grain": "month"}, "Elsewhere", as_new=True)
+    page.select_option("#grain", "week")
+    page.wait_for_function("() => document.getElementById('status').classList.contains('fail')")
+    assert page.inner_text("#status") == reports.MOVED_ON
+    assert load()["grain"] == "month" and load()["open_report_events"] == other["id"] != shown
+    # Reloaded, the tab shows what is open and keeps its edits again.
+    page.reload()
+    page.wait_for_load_state("load")
+    _settle(page)
+    assert _strip(page)["id"] == other["id"] and page.input_value("#grain") == "month"
+    page.select_option("#grain", "week")
+    _settle(page)
+    assert load()["grain"] == "week" and load()["open_report_events"] == other["id"]
+    assert not page.evaluate("() => document.getElementById('status').classList.contains('fail')")
+    assert ev.errors == []
 
 
 def test_saved_stays_saved_through_run_and_reload(new_page, base_url):
@@ -732,6 +761,22 @@ def test_the_strip_is_two_fixed_rows_when_narrow(new_page, base_url):
     assert pinned["strip"]["bottom"] <= pinned["results"]["top"]
     assert pinned["toolbar"]["top"] == pinned["results"]["top"]
     assert pinned["toolbar"]["height"] == first["toolbar"]["height"] <= 216
+    assert ev.errors == []
+
+
+def test_the_mark_on_a_failed_toast_stays_round_when_the_toast_wraps(new_page, base_url):
+    """Mutation: let the ring shrink again (``flex: none`` off ``.save-toast.fail::before``)."""
+    ev = _open(new_page, base_url, {**MAPPING, "layout_config_collapsed": True})
+    page = ev.page
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.evaluate("(text) => showToast(text, 'fail')", reports.MOVED_ON + " " + reports.MOVED_ON)
+    page.wait_for_timeout(400)
+    seen = page.evaluate("""() => { const el = document.getElementById("status");
+      const ring = getComputedStyle(el, "::before"), text = getComputedStyle(el);
+      return {width: parseFloat(ring.width), height: parseFloat(ring.height),
+              lines: el.getBoundingClientRect().height / parseFloat(text.fontSize)}; }""")
+    assert seen["lines"] > 3, "the toast did not wrap, so nothing was squeezed"
+    assert seen["width"] == seen["height"] > 0, seen
     assert ev.errors == []
 
 

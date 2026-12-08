@@ -103,10 +103,12 @@ class SetupPage:
         self.page.wait_for_timeout(SETTLE_MS)
 
 
-def _open(new_page, base_url, mapping, verdict, lists=None, hold_lists=()) -> SetupPage:
+def _open(new_page, base_url, mapping, verdict, lists=None, hold_lists=(), prepare=None) -> SetupPage:
     _write_mapping(mapping)
     page = new_page(viewport={"width": 1440, "height": 900})
     setup = SetupPage(page, verdict, lists, hold_lists)
+    if prepare:
+        prepare(page)
     page.goto(base_url + "/setup")
     page.wait_for_load_state("load")
     page.wait_for_timeout(300)

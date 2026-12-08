@@ -19,7 +19,17 @@ from pathlib import Path
 from typing import Any
 
 from . import prefs as prefs_mod
-from .config import DEFAULTS, OPEN_REPORT_KEYS, REPORT_KEYS, config_path, load, save, swap_file
+from .config import (
+    DEFAULTS,
+    OPEN_REPORT_KEYS,
+    REPORT_KEYS,
+    WriteRefused,
+    config_path,
+    load,
+    refused,
+    save,
+    swap_file,
+)
 from .query import (
     _caption_day,
     _case_sensitive,
@@ -39,6 +49,13 @@ KIND_URLS = {"events": "/events", "funnel": "/funnel", "retention": "/retention"
 _RANGE_KEYS = {"events": None, "funnel": "funnel_range", "retention": "retention_range"}
 
 NOT_SAVED = "Not saved"
+# Beside an autosaved form: the id of the report the page is showing, empty
+# for one not saved. A tab left behind must not write over what is open now.
+SHOWN_KEY = "shown_report"
+MOVED_ON = (
+    "Another tab opened a different report here, so this change was not kept. "
+    "Reload the page to carry on."
+)
 UNSAVED_CHANGES = "Unsaved changes"
 
 
@@ -122,10 +139,8 @@ def _write(reports: list[dict[str, Any]]) -> None:
     path = reports_path()
     try:
         swap_file(path, json.dumps({"version": VERSION, "reports": reports}, indent=2) + "\n")
-    except OSError as exc:
-        raise ReportsWriteError(
-            f"Could not write {path}: {exc.strerror or exc}. Nothing was changed."
-        ) from exc
+    except WriteRefused as exc:
+        raise ReportsWriteError(str(exc)) from exc
 
 
 def _save_mapping(data: dict[str, Any], undo: list[dict[str, Any]] | None = None) -> None:
@@ -137,9 +152,7 @@ def _save_mapping(data: dict[str, Any], undo: list[dict[str, Any]] | None = None
     except OSError as exc:
         if undo is not None:
             _write(undo)
-        raise ReportsWriteError(
-            f"Could not write {config_path()}: {exc.strerror or exc}. Nothing was changed."
-        ) from exc
+        raise ReportsWriteError(str(refused(config_path(), exc))) from exc
 
 
 def _kind(raw: Any) -> str:
@@ -431,6 +444,9 @@ def keep_working_copy(kind: str, form: dict[str, Any]) -> dict[str, Any]:
     others, and never a saved report. Answers with what the strip now says."""
     kind = _kind(kind)
     with _lock:
+        shown = form.get(SHOWN_KEY)
+        if shown is not None and str(shown) != state(kind)["id"]:
+            raise ReportsError(MOVED_ON)
         _save_mapping({key: form[key] for key in REPORT_KEYS[kind] if form.get(key) is not None})
         return state(kind)
 

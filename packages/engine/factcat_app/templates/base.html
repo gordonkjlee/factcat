@@ -218,6 +218,8 @@
     }
     .save-toast.fail::before {
       content: "!";
+      /* A toast that wraps must not squeeze the ring into an oval. */
+      flex: none;
       width: 1.1em;
       height: 1.1em;
       border: 1.5px solid currentColor;

@@ -1996,6 +1996,8 @@ function renderManaged() {
     // While the first read is in flight the label-line spinner says so;
     // "Nothing here yet" is a verdict, not a placeholder.
     if (managedListLoading) return;
+    // Nor is a list that could not be read an empty one.
+    if (managedUnreadable) return;
     row.className = "mt-empty";
     row.innerHTML = "<span class=\"hint\" style=\"margin:0\">Nothing here yet. Factcat creates tables when a chart needs one.</span>";
     managedBody.appendChild(row);
@@ -2016,6 +2018,8 @@ async function loadManaged(force) {
   renderManaged();
   try {
     const data = await post("/api/managed", managedBodyFor());
+    // A refusal is an answer too: it is not a list, and must not read as an empty one.
+    if (data.ok === false) throw new Error(data.error || "the warehouse did not answer.");
     managedPayload = data;
     if (data.registry) saved.managed_tables = data.registry;
     managedSetStatus("");
@@ -2032,6 +2036,7 @@ async function managedAction(key, act, extra) {
   managedSetStatus("");
   try {
     const data = await post("/api/managed/action", {...managedBodyFor(), action: act, key: key, ...(extra || {})});
+    if (data.ok === false) throw new Error(data.error || "The action did not run.");
     saved.managed_tables = data.registry || {};
     delete managedBusy[key];
     await loadManaged(true);

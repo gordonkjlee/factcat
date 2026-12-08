@@ -168,7 +168,7 @@ def test_a_refused_write_to_a_read_only_file_leaves_no_temp_file_and_the_next_sa
         raise PermissionError(13, "Access is denied")
 
     monkeypatch.setattr(os, "replace", refuse)
-    with pytest.raises(PermissionError):
+    with pytest.raises(config.WriteRefused, match="Nothing was changed"):
         save({"table": "a.b.d"})
     assert _temp_files() == []
     monkeypatch.setattr(os, "replace", real)
@@ -195,7 +195,7 @@ def test_a_file_closed_to_writing_is_not_swapped_over(monkeypatch):
     tried = []
     monkeypatch.setattr(os, "replace", lambda src, dst: tried.append(dst))
     try:
-        with pytest.raises(PermissionError):
+        with pytest.raises(config.WriteRefused, match="Nothing was changed"):
             save({"table": "a.b.d"})
         assert tried == [] and config_path().read_bytes() == before and _temp_files() == []
     finally:

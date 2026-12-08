@@ -26,6 +26,10 @@ Mutations that must fail:
 - the Events autosave also saves the open report, or lets a key through that
   is not an Events form key (``keep_working_copy``):
   ``test_the_events_autosave_keeps_the_working_copy_and_nothing_else``;
+- the autosave stops comparing the report the page shows with the one open
+  (``keep_working_copy``): ``test_an_autosave_from_a_tab_left_behind_is_refused``;
+- that comparison reads the stored open id rather than the report the page
+  was shown: ``test_an_open_id_the_page_cannot_show_does_not_lock_the_autosave``;
 - an automatic chart title counts as a difference (``_events_essence``):
   ``test_a_stored_form_and_the_pages_spelling_of_it_are_one_form``;
 - a title cleared on purpose reads as an automatic one (``_events_essence``):
@@ -577,6 +581,38 @@ def test_an_autosave_that_cannot_be_written_says_so(client, monkeypatch):
     monkeypatch.setattr(reports, "save", refuse)
     res = client.post("/api/events/save", json={"grain": "month"})
     assert res.status_code == 400 and "Access is denied" in res.json()["error"]
+
+
+def test_an_autosave_from_a_tab_left_behind_is_refused(client):
+    """The page names the report it shows; once another tab has put a
+    different one on the screen, its edits are not written over that one."""
+    one = _save(client, "events", name="One")
+    two = _save(client, "events", {"grain": "month"}, name="Two", as_new=True)
+    before = _raw_mapping()
+    res = client.post("/api/events/save", json={"grain": "hour", reports.SHOWN_KEY: one["id"]})
+    assert res.status_code == 400 and res.json() == {"ok": False, "error": reports.MOVED_ON}
+    assert _raw_mapping() == before and load()["open_report_events"] == two["id"]
+    # A tab showing an unsaved form, after a report was opened: the same.
+    assert client.post("/api/events/save", json={"grain": "hour", reports.SHOWN_KEY: ""}).status_code == 400
+    assert _raw_mapping() == before
+    # The tab that shows what is open saves as ever, and the marker is not kept.
+    kept = client.post("/api/events/save", json={"grain": "hour", reports.SHOWN_KEY: two["id"]}).json()
+    assert kept["ok"] and kept["report"]["id"] == two["id"] and load()["grain"] == "hour"
+    assert reports.SHOWN_KEY not in json.loads(config_path().read_text(encoding="utf-8"))
+    # Deleted elsewhere: the tab still showing it is told, the unsaved form's tab is not.
+    _post(client, "delete", id=two["id"])
+    assert client.post("/api/events/save", json={"grain": "day", reports.SHOWN_KEY: two["id"]}).status_code == 400
+    assert client.post("/api/events/save", json={"grain": "day", reports.SHOWN_KEY: ""}).json()["ok"]
+
+
+def test_an_open_id_the_page_cannot_show_does_not_lock_the_autosave(client):
+    """The page shows no report when the open id names none, or the file
+    cannot be read; what it sends is judged against what it was shown."""
+    save({"open_report_events": "gone"})
+    assert client.post("/api/events/save", json={"grain": "month", reports.SHOWN_KEY: ""}).json()["ok"]
+    reports.reports_path().write_text("{not json", encoding="utf-8")
+    assert client.post("/api/events/save", json={"grain": "week", reports.SHOWN_KEY: ""}).json()["ok"]
+    assert load()["grain"] == "week"
 
 
 # --- when a file cannot be written ---------------------------------------------

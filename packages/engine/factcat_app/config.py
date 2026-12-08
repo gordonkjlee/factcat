@@ -276,17 +276,33 @@ def _discard(tmp: Path) -> None:
         pass
 
 
+class WriteRefused(OSError):
+    """A file the app keeps could not be written. Its text is the sentence a
+    page shows: the file, the reason, and ``after``, what that left behind."""
+
+    def __init__(self, path: Path | str, reason: str, after: str = "Nothing was changed.") -> None:
+        super().__init__(f"Could not write {path}: {reason}. {after}")
+        self.path, self.reason, self.after = str(path), reason, after
+
+
+def refused(path: Path, exc: OSError) -> WriteRefused:
+    if isinstance(exc, WriteRefused):
+        return exc
+    return WriteRefused(path, str(exc.strerror or exc))
+
+
 def swap_file(path: Path, text: str) -> None:
     """Replace ``path`` with ``text`` whole: a temp file beside it, then a
     swap, so no reader meets half a file and a failed write leaves the old
     one. The temp name is this process's own."""
-    if path.exists() and not os.access(path, os.W_OK):
-        # A swap needs only the directory; a file closed to writing stays closed.
-        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
     tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp{path.suffix}")
-    # One left by a refused write must not refuse the next.
-    _discard(tmp)
     try:
+        if path.exists() and not os.access(path, os.W_OK):
+            # A swap needs only the directory; a file closed to writing stays closed.
+            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # One left by a refused write must not refuse the next.
+        _discard(tmp)
         tmp.write_text(text, encoding="utf-8")
         if path.exists():
             # The new file would otherwise take default permissions.
@@ -300,9 +316,9 @@ def swap_file(path: Path, text: str) -> None:
                 if attempt == 4:
                     raise
                 time.sleep(0.02)
-    except OSError:
+    except OSError as exc:
         _discard(tmp)
-        raise
+        raise refused(path, exc) from exc
 
 
 def rewrite(change: Callable[[dict[str, Any]], bool]) -> None:

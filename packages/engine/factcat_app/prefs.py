@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
 PREFS_ENV = "FACTCAT_PREFS"
+
+# One writer of the preferences file at a time. Innermost: nothing else is
+# taken while it is held, so it may be reached with any other lock held.
+_lock = threading.Lock()
 
 # One complete format. 12-hour has no leading zeros; 03:00 is the padded 24-hour clock.
 HOUR_STYLES = (
@@ -256,7 +262,7 @@ def _adopt_from_project(data: dict[str, Any], raw: dict[str, Any]) -> dict[str, 
 
 
 def _strip_project_keys(keys: list[str]) -> None:
-    from .config import rewrite
+    from .config import WriteRefused, rewrite
 
     def strip(blob: dict[str, Any]) -> bool:
         found = [key for key in keys if key in blob]
@@ -264,12 +270,19 @@ def _strip_project_keys(keys: list[str]) -> None:
             del blob[key]
         return bool(found)
 
-    rewrite(strip)
+    try:
+        rewrite(strip)
+    except WriteRefused as exc:
+        # The user file already holds these and wins from here on; a project
+        # file closed to writing keeps its copy and no page fails for it.
+        logging.getLogger("factcat").warning("preferences left in the mapping file: %s", exc)
 
 
 def load() -> dict[str, Any]:
     path = prefs_path()
-    raw = _read_object(path)
+    # A read never lands in the middle of a swap and mistakes it for no file.
+    with _lock:
+        raw = _read_object(path)
     if raw is not None:
         return _adopt_from_project(_validate(_merge(raw)), raw)
     from .config import config_path
@@ -285,17 +298,20 @@ def load() -> dict[str, Any]:
 
 
 def save(data: dict[str, Any]) -> None:
+    from .config import swap_file
+
     path = prefs_path()
-    existing = dict(DEFAULTS)
-    raw = _read_object(path)
-    if raw is not None:
-        existing = _validate(_merge(raw))
     payload = dict(data)
     _apply_pad_calendar(payload, payload)
     _apply_legacy_hour(payload, payload)
-    merged = _validate({**existing, **payload})
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+    # Read, merge and write as one step: two saves of different keys both land.
+    with _lock:
+        existing = dict(DEFAULTS)
+        raw = _read_object(path)
+        if raw is not None:
+            existing = _validate(_merge(raw))
+        merged = _validate({**existing, **payload})
+        swap_file(path, json.dumps(merged, indent=2) + "\n")
 
 
 def thousand_char(data: dict[str, Any] | None = None) -> str:
