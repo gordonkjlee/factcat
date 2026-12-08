@@ -1995,7 +1995,9 @@ function renderManaged() {
     const row = document.createElement("div");
     // While the first read is in flight the label-line spinner says so;
     // "Nothing here yet" is a verdict, not a placeholder.
-    if (managedListLoading || managedUnreadable) return;
+    if (managedListLoading) return;
+    // Nor is a list that could not be read an empty one.
+    if (managedUnreadable) return;
     row.className = "mt-empty";
     row.innerHTML = "<span class=\"hint\" style=\"margin:0\">Nothing here yet. Factcat creates tables when a chart needs one.</span>";
     managedBody.appendChild(row);
