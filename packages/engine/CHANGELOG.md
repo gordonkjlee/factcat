@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.12.0](https://github.com/gordonkjlee/factcat/compare/v0.11.0...v0.12.0) (2026-12-08)
+
+
+### Features
+
+* **app:** save the Events chart as a named report and reopen it from a Reports page ([e0cec4c](https://github.com/gordonkjlee/factcat/commit/e0cec4c278d6d6f78c5a758652c231b7b5df25aa))
+
+
+### Bug Fixes
+
+* **app:** decide a Retention cohort label's year from the server's day ([c825004](https://github.com/gordonkjlee/factcat/commit/c8250041eb0c8b060bfe9bba86a66eee8be43c7e))
+* **app:** decide the Funnel caption's year and "may still convert" from the server's day ([c825004](https://github.com/gordonkjlee/factcat/commit/c8250041eb0c8b060bfe9bba86a66eee8be43c7e))
+* **app:** keep concurrent saves of the index record and say when a file cannot be written ([#161](https://github.com/gordonkjlee/factcat/issues/161)) ([ec0008a](https://github.com/gordonkjlee/factcat/commit/ec0008a73bc8513e332072df6848dd97d9ecdbdd))
+* **app:** keep Events edits as they are made ([e0cec4c](https://github.com/gordonkjlee/factcat/commit/e0cec4c278d6d6f78c5a758652c231b7b5df25aa))
+* **app:** leave a custom date alone while it is typed on Events ([#160](https://github.com/gordonkjlee/factcat/issues/160)) ([81b5211](https://github.com/gordonkjlee/factcat/commit/81b52116564e10f621f16d3cbccd74fa9de995e8))
+* **app:** let a click change the Events range controls ([#159](https://github.com/gordonkjlee/factcat/issues/159)) ([d67d1ba](https://github.com/gordonkjlee/factcat/commit/d67d1ba6c6489a63daa7732fb69ea5b90198219a))
+* **app:** write the mapping file under a lock, by swap, keeping its permissions ([e0cec4c](https://github.com/gordonkjlee/factcat/commit/e0cec4c278d6d6f78c5a758652c231b7b5df25aa))
+
+
+### Documentation
+
+* describe saved reports ([e0cec4c](https://github.com/gordonkjlee/factcat/commit/e0cec4c278d6d6f78c5a758652c231b7b5df25aa))
+
 ## [0.11.0](https://github.com/gordonkjlee/factcat/compare/v0.10.0...v0.11.0) (2026-12-07)
 
 
