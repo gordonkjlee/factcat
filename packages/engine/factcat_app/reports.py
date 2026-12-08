@@ -49,6 +49,13 @@ KIND_URLS = {"events": "/events", "funnel": "/funnel", "retention": "/retention"
 _RANGE_KEYS = {"events": None, "funnel": "funnel_range", "retention": "retention_range"}
 
 NOT_SAVED = "Not saved"
+# Beside an autosaved form: the id of the report the page is showing, empty
+# for one not saved. A tab left behind must not write over what is open now.
+SHOWN_KEY = "shown_report"
+MOVED_ON = (
+    "Another tab opened a different report here, so this change was not kept. "
+    "Reload the page to carry on."
+)
 UNSAVED_CHANGES = "Unsaved changes"
 
 
@@ -437,6 +444,9 @@ def keep_working_copy(kind: str, form: dict[str, Any]) -> dict[str, Any]:
     others, and never a saved report. Answers with what the strip now says."""
     kind = _kind(kind)
     with _lock:
+        shown = form.get(SHOWN_KEY)
+        if shown is not None and str(shown) != state(kind)["id"]:
+            raise ReportsError(MOVED_ON)
         _save_mapping({key: form[key] for key in REPORT_KEYS[kind] if form.get(key) is not None})
         return state(kind)
 

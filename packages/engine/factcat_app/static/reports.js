@@ -217,6 +217,11 @@ function fcReportStrip(opts) {
   function body(extra) {
     return { kind: kind, form: opts.form(), ...(extra || {}) };
   }
+  // The working copy belongs to the report this tab shows; the server refuses
+  // it once another tab has put a different one there.
+  function keep(form, init) {
+    return post(opts.saveUrl, { ...form, shown_report: report.id || "" }, init);
+  }
   async function check() {
     nameEl.placeholder = opts.title() || nameEl.placeholder;
     sizeName();
@@ -228,7 +233,7 @@ function fcReportStrip(opts) {
     let data;
     if (opts.saveUrl && text !== kept) {
       // keepalive: a reload or a link straight after the edit must not abort it.
-      data = await post(opts.saveUrl, form, { keepalive: true });
+      data = await keep(form, { keepalive: true });
       if (data.ok) kept = text;
       else if (mine === gen) fcReportFail(data);
     } else {
@@ -253,7 +258,7 @@ function fcReportStrip(opts) {
   // Closing or reloading before the next check: only a keepalive post outlives the page.
   function flush() {
     const form = unkept();
-    if (form) post(opts.saveUrl, form, { keepalive: true });
+    if (form) keep(form, { keepalive: true });
   }
   // A link to another screen waits for the form to be kept, so the screen it
   // opens (the Reports list above all) is rendered from what was left here.
@@ -265,7 +270,7 @@ function fcReportStrip(opts) {
     e.preventDefault();
     const text = JSON.stringify(form);
     try {
-      const data = await post(opts.saveUrl, form);
+      const data = await keep(form);
       if (data.ok) kept = text;
     } finally {
       location.assign(link.href);
