@@ -19,7 +19,17 @@ from pathlib import Path
 from typing import Any
 
 from . import prefs as prefs_mod
-from .config import DEFAULTS, OPEN_REPORT_KEYS, REPORT_KEYS, config_path, load, save, swap_file
+from .config import (
+    DEFAULTS,
+    OPEN_REPORT_KEYS,
+    REPORT_KEYS,
+    WriteRefused,
+    config_path,
+    load,
+    refused,
+    save,
+    swap_file,
+)
 from .query import (
     _caption_day,
     _case_sensitive,
@@ -122,10 +132,8 @@ def _write(reports: list[dict[str, Any]]) -> None:
     path = reports_path()
     try:
         swap_file(path, json.dumps({"version": VERSION, "reports": reports}, indent=2) + "\n")
-    except OSError as exc:
-        raise ReportsWriteError(
-            f"Could not write {path}: {exc.strerror or exc}. Nothing was changed."
-        ) from exc
+    except WriteRefused as exc:
+        raise ReportsWriteError(str(exc)) from exc
 
 
 def _save_mapping(data: dict[str, Any], undo: list[dict[str, Any]] | None = None) -> None:
@@ -137,9 +145,7 @@ def _save_mapping(data: dict[str, Any], undo: list[dict[str, Any]] | None = None
     except OSError as exc:
         if undo is not None:
             _write(undo)
-        raise ReportsWriteError(
-            f"Could not write {config_path()}: {exc.strerror or exc}. Nothing was changed."
-        ) from exc
+        raise ReportsWriteError(str(refused(config_path(), exc))) from exc
 
 
 def _kind(raw: Any) -> str:

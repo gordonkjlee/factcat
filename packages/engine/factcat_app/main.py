@@ -53,6 +53,7 @@ from .config import (
     FUNNEL_KEYS,
     RETENTION_KEYS,
     RETENTION_SCOPE,
+    WriteRefused,
     config_path,
     load,
     mapping_ready,
@@ -174,6 +175,19 @@ def setup_docs_html(kind: str = "bigquery") -> str:
 
 app = FastAPI(title="Factcat", lifespan=_lifespan)
 _install_no_store(app)
+
+
+def _write_fail(exc: BaseException, what: str = "write failed") -> JSONResponse:
+    """A file the app keeps was not written: the log has the cause, the
+    answer the sentence naming the file."""
+    logger.error("%s: %s", what, exc, exc_info=exc)
+    return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+
+
+@app.exception_handler(WriteRefused)
+async def _write_refused(request: Request, exc: WriteRefused) -> JSONResponse:
+    # Every route that writes the mapping or the preferences answers alike.
+    return _write_fail(exc)
 
 
 @app.get("/favicon.ico")
@@ -1341,10 +1355,9 @@ async def api_retention_run(request: Request) -> JSONResponse:
 
 def _reports_fail(exc: reports_mod.ReportsError) -> JSONResponse:
     if isinstance(exc, reports_mod.ReportsWriteError):
-        logger.exception("report write failed: %s", exc)
-    else:
-        # A request the store refused is not an incident.
-        logger.info("report request refused: %s", exc)
+        return _write_fail(exc, "report write failed")
+    # A request the store refused is not an incident.
+    logger.info("report request refused: %s", exc)
     return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
 
 
