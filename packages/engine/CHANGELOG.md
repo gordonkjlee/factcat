@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.13.0](https://github.com/gordonkjlee/factcat/compare/v0.12.0...v0.13.0) (2026-12-09)
+
+
+### Features
+
+* **app:** explain the Events breakdown controls and say what a chart counted ([#168](https://github.com/gordonkjlee/factcat/issues/168)) ([d1f8acb](https://github.com/gordonkjlee/factcat/commit/d1f8acbd2ee76f21e76b19645b10bcabc27d0f44))
+* **app:** put Funnel and Retention on the Events layout ([#169](https://github.com/gordonkjlee/factcat/issues/169)) ([f68d130](https://github.com/gordonkjlee/factcat/commit/f68d13066c3de8d5843bf9ac6a1ca0ee6423fe33))
+* **app:** save Funnel and Retention reports, with an editable chart title ([#171](https://github.com/gordonkjlee/factcat/issues/171)) ([4083b24](https://github.com/gordonkjlee/factcat/commit/4083b24faa64bfbb63965623c7a66add12d1080e))
+
+
+### Bug Fixes
+
+* **app:** spell date-part filters so BigQuery and Snowflake accept them ([#165](https://github.com/gordonkjlee/factcat/issues/165)) ([d4d0fe0](https://github.com/gordonkjlee/factcat/commit/d4d0fe0a89dc4c2d19500c2bb1b02bec610d16c7))
+
 ## [0.12.0](https://github.com/gordonkjlee/factcat/compare/v0.11.0...v0.12.0) (2026-12-08)
 
 
