@@ -24,9 +24,8 @@
 {% include "components/event-card/event-card.css" %}
 {% include "components/filter-row/filter-row.css" %}
 {% include "components/event-card/card-shell.css" %}
-    /* The report's own fields follow the range's extras rather than being pushed right by them. */
-    .results-toolbar .toolbar-extras { flex: 0 1 auto; }
-    .results-toolbar .toolbar-extras:not(:has(> :not([hidden]))) { display: none; }
+{% include "components/range-control/range-fit.css" %}
+{% include "components/run-toolbar/label-tops.css" %}
     .steps { list-style: none; margin: 0; padding: 0; }
     #no-event-column[hidden] { display: none !important; }
     #window_days:disabled { color: var(--fc-slate); }
@@ -79,9 +78,9 @@
   </div>
 {% include "components/query-panel/query-panel.html" %}
   <div class="results"{% if config.funnel_layout_chart_px %} style="--fc-chart-px: {{ config.funnel_layout_chart_px }}px"{% endif %}>
-    <div class="results-toolbar">
+    <div class="results-toolbar label-tops">
 {% set range_label = "Date range" %}{% include "components/range-control/range-field.html" %}
-{% set rng = config.funnel_range %}{% include "components/range-control/range-extras.html" %}
+{% set rng = config.funnel_range %}{% set range_fit = true %}{% include "components/range-control/range-extras.html" %}
       <div class="toolbar-field">
         <label for="window_days">Complete within</label>
         <span class="toolbar-cluster" id="window-cluster">

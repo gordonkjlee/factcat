@@ -24,9 +24,8 @@
 {% include "components/event-card/event-card.css" %}
 {% include "components/filter-row/filter-row.css" %}
 {% include "components/event-card/card-shell.css" %}
-    /* The report's own fields follow the range's extras rather than being pushed right by them. */
-    .results-toolbar .toolbar-extras { flex: 0 1 auto; }
-    .results-toolbar .toolbar-extras:not(:has(> :not([hidden]))) { display: none; }
+{% include "components/range-control/range-fit.css" %}
+{% include "components/run-toolbar/label-tops.css" %}
     .summary .linkish { margin: 0 0 0 0.35rem; }
     .summary[hidden], #source-box[hidden], #refresh-events[hidden] { display: none !important; }
     .source-modes { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.8rem; }
@@ -201,9 +200,9 @@
   </div>
 {% include "components/query-panel/query-panel.html" %}
   <div class="results"{% if config.retention_layout_chart_px %} style="--fc-chart-px: {{ config.retention_layout_chart_px }}px"{% endif %}>
-    <div class="results-toolbar">
+    <div class="results-toolbar label-tops">
 {% set range_label = "Cohorts entered" %}{% include "components/range-control/range-field.html" %}
-{% set rng = config.retention_range %}{% include "components/range-control/range-extras.html" %}
+{% set rng = config.retention_range %}{% set range_fit = true %}{% include "components/range-control/range-extras.html" %}
       <div class="toolbar-field">
         <label for="period_choice">Period</label>
         <span class="toolbar-cluster">
