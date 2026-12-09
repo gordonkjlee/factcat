@@ -52,8 +52,6 @@ KNOWN_COPIES = {
     "scheduleEstimate": ("funnel.html index.html retention.html", RUN_TOOLBAR),
     "setEstimatePending": ("funnel.html index.html retention.html", RUN_TOOLBAR),
     "setRunningCopy": ("funnel.html index.html retention.html", RUN_TOOLBAR),
-    "startRunButtonDots": ("funnel.html index.html retention.html", RUN_TOOLBAR),
-    "stopRunButtonDots": ("funnel.html index.html retention.html", RUN_TOOLBAR),
     "syncCostGate": ("funnel.html index.html retention.html", RUN_TOOLBAR),
     "payload": (
         "funnel.html index.html retention.html",
@@ -81,15 +79,10 @@ KNOWN_COPIES = {
         "funnel.html index.html retention.html",
         "each report fills its own table pane under one name; the pane is to become a component",
     ),
-    "selectTab": ("funnel.html retention.html", "Chart/Table/SQL tabs copied between Funnel and Retention"),
     "drawChart": ("funnel.html index.html", "same name, different chart: Events' series and Funnel's bars"),
     "catalogLookbackDays": (
         "funnel.html index.html retention.html",
         "lookback read from the page's hidden field, copied into each report page",
-    ),
-    "cssToken": (
-        "funnel.html index.html retention.html",
-        "theme-token reader copied into each report page; to become a shared helper",
     ),
     "decimalChar": (
         "components/number-format/number-format.js preferences.html",
@@ -122,10 +115,6 @@ KNOWN_COPIES = {
     "readCard": (
         "index.html retention.html",
         "Events and Retention each read their own event card; the card is to be extracted from Events",
-    ),
-    "choiceFromSaved": (
-        "components/report-range/report-range.js index.html",
-        "Events' own range picker beside report-range, reading Events' saved keys",
     ),
     "writeDestReady": (
         "components/mapping-checks/mapping-checks.js setup.html",

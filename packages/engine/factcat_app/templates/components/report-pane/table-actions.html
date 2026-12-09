@@ -1,0 +1,16 @@
+        <span class="pane-actions">
+          <button type="button" id="copy-{{ pane }}" class="icon-btn" disabled title="Copy {{ pane_label }}" aria-label="Copy {{ pane_label }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>
+          <details class="format-pop disabled" id="{{ pane }}-export">
+            <summary class="icon-btn" title="Download {{ pane_label }}" aria-label="Download {{ pane_label }}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M4 19h16"/></svg>
+            </summary>
+            <div class="export-body">
+              <button type="button" data-{{ pane }}-export="csv">CSV</button>
+              <button type="button" data-{{ pane }}-export="tsv">TSV — pastes into Sheets and Excel</button>
+              <button type="button" data-{{ pane }}-export="md">Markdown table</button>
+              <button type="button" data-{{ pane }}-export="json">JSON</button>
+            </div>
+          </details>
+        </span>

@@ -164,6 +164,21 @@ DEFAULTS: dict[str, Any] = {
         "range_unit": "day",
         "include_current": True,
     },
+    # Each report screen's panes and panel, under that screen's own keys
+    # (Events' are the unprefixed ones above). Never part of a saved report.
+    "funnel_pane_chart_open": True,
+    "funnel_pane_table_open": True,
+    "funnel_pane_sql_open": False,
+    "funnel_layout_config_px": 0,
+    "funnel_layout_config_collapsed": False,
+    "funnel_layout_chart_px": 0,
+    "retention_pane_chart_open": True,
+    "retention_pane_cohorts_open": True,
+    "retention_pane_table_open": True,
+    "retention_pane_sql_open": False,
+    "retention_layout_config_px": 0,
+    "retention_layout_config_collapsed": False,
+    "retention_layout_chart_px": 0,
     # The saved report each screen's form came from, or empty.
     "open_report_events": "",
     "open_report_funnel": "",
@@ -223,6 +238,12 @@ RETENTION_KEYS = (
     "retention_cohort_bucket",
     "retention_range",
 )
+# The layout a report screen keeps beside its form: its save endpoint takes
+# these as well, and a saved report never holds them.
+LAYOUT_PREFIX = {"events": "", "funnel": "funnel_", "retention": "retention_"}
+LAYOUT_SAVE_URL = {"events": "/api/save", "funnel": "/api/funnel/save", "retention": "/api/retention/save"}
+FUNNEL_LAYOUT_KEYS = tuple(k for k in DEFAULTS if k.startswith(("funnel_pane_", "funnel_layout_")))
+RETENTION_LAYOUT_KEYS = tuple(k for k in DEFAULTS if k.startswith(("retention_pane_", "retention_layout_")))
 # Catalog calls the Retention screen makes about its own table carry this
 # scope, so their answers never land in Setup's mapping.
 RETENTION_SCOPE = "retention"

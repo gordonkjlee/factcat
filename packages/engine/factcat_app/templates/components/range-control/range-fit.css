@@ -1,0 +1,3 @@
+    /* range_fit: the extras take their own width, so fields after them sit beside them. */
+    .results-toolbar .toolbar-extras.range-fit { flex: 0 1 auto; }
+    .results-toolbar .toolbar-extras.range-fit:not(:has(> :not([hidden]))) { display: none; }

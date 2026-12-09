@@ -51,6 +51,10 @@ from .layout import (
 from .extras import extra_commands, install_command, run_install
 from .config import (
     FUNNEL_KEYS,
+    FUNNEL_LAYOUT_KEYS,
+    LAYOUT_PREFIX,
+    LAYOUT_SAVE_URL,
+    RETENTION_LAYOUT_KEYS,
     RETENTION_KEYS,
     RETENTION_SCOPE,
     WriteRefused,
@@ -233,6 +237,8 @@ def _page(request: Request, template: str, screen: str, cfg: dict) -> HTMLRespon
             "table_steps": table_steps(kind),
             "retention_scope": RETENTION_SCOPE,
             "report": reports_mod.state(screen, cfg, user=user),
+            "layout_prefix": LAYOUT_PREFIX[screen],
+            "layout_save_url": LAYOUT_SAVE_URL[screen],
         },
     )
 
@@ -1217,7 +1223,7 @@ async def api_funnel_save(request: Request) -> JSONResponse:
     form = await request.json()
     if not isinstance(form, dict):
         return JSONResponse({"ok": False, "error": "expected a JSON object"}, status_code=400)
-    save({key: form[key] for key in FUNNEL_KEYS if key in form})
+    save({key: form[key] for key in FUNNEL_KEYS + FUNNEL_LAYOUT_KEYS if key in form})
     return JSONResponse({"ok": True})
 
 
@@ -1282,7 +1288,7 @@ async def api_funnel_run(request: Request) -> JSONResponse:
     return JSONResponse(
         {
             "ok": True,
-            "sql": sql,
+            "sql": _sql_for_pane(sql, form),
             "rows": funnel_rows(list(result.rows)),
             "truncated": len(result.rows) >= limit,
             "limit": limit,
@@ -1299,7 +1305,7 @@ async def api_retention_save(request: Request) -> JSONResponse:
     form = await request.json()
     if not isinstance(form, dict):
         return JSONResponse({"ok": False, "error": "expected a JSON object"}, status_code=400)
-    save({key: form[key] for key in RETENTION_KEYS if key in form})
+    save({key: form[key] for key in RETENTION_KEYS + RETENTION_LAYOUT_KEYS if key in form})
     return JSONResponse({"ok": True})
 
 
@@ -1366,7 +1372,7 @@ async def api_retention_run(request: Request) -> JSONResponse:
     return JSONResponse(
         {
             "ok": True,
-            "sql": sql,
+            "sql": _sql_for_pane(sql, form),
             **shaped,
             "grouping": retention_grouping(form),
             "period_days": retention_period_days(form),

@@ -434,6 +434,13 @@ FUNNEL_VARIANTS = {
     },
     "this_week": {"funnel_range": {"range_mode": "this", "range_unit": "week"}},
     "previous_month": {"funnel_range": {"range_mode": "previous", "range_unit": "month"}},
+    "relative_range": {
+        "funnel_range": {"range_mode": "custom", "custom_kind": "relative", "range_unit": "day",
+                   "rel_start_n": 30, "rel_end_n": 1},
+    },
+    "exclude_today": {
+        "funnel_range": {"range_mode": "last", "range_n": 7, "range_unit": "day", "include_current": False},
+    },
     "zoned_datetime": {"event_time_tz": "Europe/Berlin"},
     "epoch_seconds": {"event_time_epoch": "seconds"},
     "epoch_millis": {"event_time_epoch": "milliseconds"},
@@ -567,6 +574,13 @@ RETENTION_VARIANTS = {
         },
     },
     "previous_month": {"retention_range": {"range_mode": "previous", "range_unit": "month"}},
+    "relative_range": {
+        "retention_range": {"range_mode": "custom", "custom_kind": "relative", "range_unit": "day",
+                   "rel_start_n": 30, "rel_end_n": 1},
+    },
+    "exclude_today": {
+        "retention_range": {"range_mode": "last", "range_n": 7, "range_unit": "day", "include_current": False},
+    },
     "zoned_datetime": {"event_time_tz": "Europe/Berlin"},
     "epoch_seconds": {"event_time_epoch": "seconds"},
     "epoch_millis": {"event_time_epoch": "milliseconds"},

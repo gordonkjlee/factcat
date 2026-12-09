@@ -304,5 +304,9 @@ def test_the_add_control_sits_under_the_event_it_filters(new_page, base_url, scr
     assert abs(box["host"]["left"] - box["event"]["left"]) <= 1, box
     assert box["add"]["top"] >= box["event"]["bottom"], box
     s.add()
-    assert s.page.evaluate(f"""() => document.querySelector("{s.host}").lastElementChild.classList.contains("add-card-filter")""")
+    # The add control follows every row (a card's mode switch may sit after it, never a row).
+    assert s.page.evaluate(f"""() => {{ const kids = [...document.querySelector("{s.host}").children];
+      const add = kids.findIndex((e) => e.classList.contains("add-card-filter"));
+      return add > kids.findLastIndex((e) => e.classList.contains("filter-line"))
+        && kids.slice(add + 1).every((e) => !e.classList.contains("filter-line")); }}""")
     assert s.rows().count() == 2

@@ -1,0 +1,2 @@
+    /* label-tops: fields whose controls differ in height keep their labels on one line. */
+    .results-toolbar.label-tops > .toolbar-field { align-self: flex-start; }

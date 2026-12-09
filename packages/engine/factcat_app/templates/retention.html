@@ -6,30 +6,32 @@
   <script src="/static/save.js"></script>
 {% endblock %}
 {% block extra_css %}
-    .retention-page { flex: 1; min-height: 0; overflow-y: auto; }
-    .retention-form { max-width: 72rem; margin: 0 auto; padding: 1.25rem 1.5rem 3rem; }
-    .retention-form .summary {
-      font-size: 0.8rem; color: var(--fc-slate); margin: 0 0 0.9rem;
-      display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem;
-    }
-    .retention-form .summary .linkish { margin: 0; }
-    .summary[hidden], .source[hidden] { display: none !important; }
-    #refresh-events { margin-left: auto; }
-    #refresh-events[hidden] { display: none !important; }
-    .catalog-status { font-weight: 400; color: var(--fc-slate); font-size: 0.7rem; margin: 0 0 0.5rem; }
-    .catalog-status[hidden] { display: none !important; }
-    .source {
-      border: 1px solid var(--fc-line); border-radius: 0.5rem; background: var(--fc-snow);
-      padding: 0.55rem 0.7rem 0.6rem; margin: 0 0 0.8rem;
-    }
-    .source-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1rem; font-size: 0.8rem; }
-    .source-head label { display: inline-flex; align-items: center; gap: 0.3rem; margin: 0; font-weight: 400; font-size: 0.8rem; }
-    .source-head input[type="radio"] { width: auto; margin: 0; }
-    .source-head .linkish { margin-left: auto; }
-    .source-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-      gap: 0.5rem; margin-top: 0.45rem;
-    }
+{% include "components/query-panel/query-panel.css" %}
+{% include "components/run-toolbar/run-toolbar.css" %}
+{% include "components/range-control/range-control.css" %}
+{% include "components/run-toolbar/run-row.css" %}
+{% include "components/report-pane/report-pane.css" %}
+{% include "components/mascot/mascot.css" %}
+{% include "components/report-pane/pane-motion.css" %}
+    .summary { font-size: 0.75rem; color: var(--fc-slate); margin: 0 0 0.75rem; }
+{% include "components/report-pane/pane-head.css" %}
+{% include "components/estimate-chip/estimate-chip.css" %}
+{% include "components/report-pane/pane-actions.css" %}
+{% include "components/chart-subtitle/chart-subtitle.css" %}
+{% include "components/range-control/range-hidden.css" %}
+{% include "components/event-card/plus.css" %}
+{% include "components/cfg-section/cfg-section.css" %}
+{% include "components/event-card/event-card.css" %}
+{% include "components/filter-row/filter-row.css" %}
+{% include "components/event-card/card-shell.css" %}
+{% include "components/range-control/range-fit.css" %}
+{% include "components/run-toolbar/label-tops.css" %}
+    .summary .linkish { margin: 0 0 0 0.35rem; }
+    .summary[hidden], #source-box[hidden], #refresh-events[hidden] { display: none !important; }
+    .source-modes { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.8rem; }
+    .source-modes label { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0; font-weight: 400; font-size: 0.8rem; }
+    .source-modes input[type="radio"] { width: auto; margin: 0; }
+    .source-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45rem 0.55rem; margin-top: 0.45rem; }
     .source-grid .src-field { min-width: 0; }
     .source-grid label { margin: 0 0 0.2rem; font-size: 0.72rem; }
     .source-grid select, .source-grid input { width: 100%; margin: 0; }
@@ -37,49 +39,9 @@
     #src-tz-wrap { margin-top: 0.45rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: 0.75rem; }
     #src-tz-wrap label { margin: 0; font-size: 0.75rem; }
     #src-tz-wrap select { width: auto; margin: 0; }
-    .source .hint { margin: 0.4rem 0 0; }
-    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: 0.7rem; margin: 0 0 0.4rem; }
-    .card {
-      border: 1px solid var(--fc-line); background: var(--fc-snow);
-      border-radius: 0.5rem; padding: 0.45rem 0.6rem; min-width: 0;
-    }
-    .band-title {
-      font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
-      letter-spacing: 0.04em; color: var(--fc-ink-soft); margin: 0 0 0.3rem;
-    }
-    .card-row { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
-    .card-n {
-      width: 1.3rem; height: 1.3rem; border-radius: 50%; flex: none;
-      background: var(--fc-ink); color: var(--fc-snow);
-      font-size: 0.7rem; display: grid; place-items: center;
-    }
-    .card .card-pick { width: auto; min-width: 9rem; max-width: 18rem; margin: 0; border-radius: 0.4rem; font-size: 0.82rem; }
-    .card .card-sql {
-      flex: 1 1 14rem; margin: 0; border-radius: 0.35rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-      font-size: 0.78rem;
-    }
-    .card-pick[hidden], .card-sql[hidden], .card-filters[hidden], .card .card-mode[hidden] { display: none !important; }
-    .card-filters { margin: 0 0 0 1.75rem; }
-    .card-filters:has(.filter-line) { padding: 0 0 0.2rem 0.55rem; border-left: 2px solid var(--fc-line); }
-{% include "components/filter-row/filter-row.css" %}
-    .card-actions { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; }
-    .card-actions .linkish { margin: 0; }
-    .card .hint { margin: 0.35rem 0 0; font-size: 0.72rem; line-height: 1.45; }
+    #source-box .hint { margin: 0.45rem 0 0; }
     #entry-time { width: auto; min-width: 0; margin: 0 0.15rem; padding: 0.1rem 0.3rem; font-size: 0.72rem; }
-    /* Labels share the top line; controls without a label sit on the control line. */
-    .retention-toolbar {
-      display: flex; align-items: flex-start; flex-wrap: wrap; gap: 0.6rem 1rem;
-      margin: 0.9rem 0 0.25rem;
-    }
-    .toolbar-field label { margin: 0 0 0.2rem; }
-    .toolbar-field select { width: auto; min-width: 7rem; }
-    .toolbar-cluster { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; }
-    .toolbar-cluster[hidden] { display: none !important; }
-    .toolbar-cluster label { display: inline; margin: 0; font-weight: 400; font-size: 0.8rem; }
-    .toolbar-cluster input[type="number"] { width: 4.5rem; }
-    .toolbar-cluster input[type="date"] { width: auto; }
-    .toolbar-field .toolbar-cluster input[type="number"] { width: 4rem; margin: 0; }
+    .results-toolbar .toolbar-field .toolbar-cluster input[type="number"] { width: 4rem; margin: 0; }
     .seg { display: inline-flex; border: 1px solid var(--fc-line); border-radius: 0.4rem; overflow: hidden; }
     .seg button {
       margin: 0; padding: 0.3rem 0.65rem; border: 0; border-radius: 0;
@@ -87,32 +49,17 @@
     }
     .seg button + button { border-left: 1px solid var(--fc-line); }
     .seg button[aria-pressed="true"] { background: var(--fc-ink); color: var(--fc-snow); font-weight: 600; }
-    #run-row { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0 auto; flex-wrap: wrap; }
-    #run-row button { margin: 0; }
-    #run-estimate { font-size: 0.8rem; color: var(--fc-slate); }
-    #cap-override { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; }
-    #cap-override[hidden] { display: none !important; }
-{% include "components/estimate-chip/estimate-chip.css" %}
-    .tabs { display: flex; gap: 1rem; border-bottom: 1px solid var(--fc-line); margin: 0.75rem 0 0.6rem; }
-    .tabs button {
-      margin: 0; padding: 0.3rem 0 0.35rem; background: none; color: var(--fc-ink-soft);
-      border: 0; border-bottom: 2px solid transparent; border-radius: 0; font-size: 0.8rem; cursor: pointer;
-    }
-    .tabs button[aria-selected="true"] { color: var(--fc-ink); font-weight: 600; border-bottom-color: var(--fc-ink); }
-    .tab-panel[hidden] { display: none !important; }
-{% include "components/mascot/mascot.css" %}
-    #chart-empty { min-height: 22rem; }
-    #empty-copy { margin: 0; }
-    #error { margin: 0.6rem 0 0; }
-    .results[hidden] { display: none !important; }
+    #curve[hidden] { display: none !important; }
+    #curve { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
     .curve-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; font-size: 0.72rem; color: var(--fc-ink-soft); margin: 0 0 0.3rem; }
     .curve-legend i { display: inline-block; width: 1rem; height: 2px; vertical-align: middle; margin-right: 0.3rem; }
     .curve-legend [hidden] { display: none !important; }
-    .retention-toolbar > .toolbar-cluster, .retention-toolbar > #run-row { align-self: flex-end; }
-    /* The curve and the grid scroll together, so a point stays over its column. */
+    .retention-caption { font-size: 0.75rem; color: var(--fc-slate); margin: 0.35rem 0 0; line-height: 1.45; }
+    .retention-caption[hidden] { display: none !important; }
+    #cohorts-count { font-size: 0.8rem; color: var(--fc-slate); }
     .hm-wrap { position: relative; overflow-x: auto; }
-    .hm-wrap > .curve-canvas, table.hm { min-width: calc(12.1rem + var(--hm-periods, 8) * 3.2rem); }
-    .curve-canvas { position: relative; height: 12rem; }
+    .hm-wrap[hidden] { display: none !important; }
+    table.hm { min-width: calc(12.1rem + var(--hm-periods, 8) * 3.2rem); }
     table.hm { border-collapse: separate; border-spacing: 2px; font-size: 0.74rem; width: 100%; table-layout: fixed; margin: 0; }
     table.hm td, table.hm th { border: 0; }
     table.hm th { font-weight: 600; color: var(--fc-slate); font-size: 0.68rem; text-align: center; padding: 0.15rem 0; }
@@ -120,8 +67,10 @@
     table.hm th.size, table.hm td.size { text-align: right; padding-right: 0.5rem; }
     table.hm td { text-align: center; padding: 0.3rem 0; border-radius: 3px; font-variant-numeric: tabular-nums; color: var(--fc-ink); }
     table.hm td.size { color: var(--fc-ink-soft); }
+    table.hm tbody tr:not(.avg) { cursor: pointer; }
     table.hm tr.avg td { font-weight: 600; }
-    table.hm tr.on td.l { font-weight: 600; }
+    table.hm tr.on td.l, table.hm tr.on td.size { font-weight: 600; color: var(--fc-ink); }
+    table.hm tr.on td.l { box-shadow: inset 3px 0 0 var(--fc-slate); }
     table.hm td.deep { color: var(--fc-snow); }
     table.hm td.prog {
       background: repeating-linear-gradient(135deg, var(--fc-ochre-wash), var(--fc-ochre-wash) 4px, var(--fc-snow) 4px, var(--fc-snow) 8px);
@@ -134,22 +83,17 @@
     }
     #hm-tip[hidden] { display: none !important; }
     #hm-tip .prog-note { color: var(--fc-ochre); }
-    .retention-caption { font-size: 0.8rem; color: var(--fc-ink-soft); margin: 0.6rem 0 0; line-height: 1.45; }
-    .retention-caption[hidden] { display: none !important; }
     #result-table { width: 100%; margin-top: 0; }
     #result-table th { font-size: 0.72rem; color: var(--fc-slate); }
     #result-table .r { text-align: right; padding-right: 0.5rem; }
-    .empty { color: var(--fc-slate); font-size: 0.85rem; margin: 0; }
-    .empty.fail { color: var(--fc-alert); white-space: pre-wrap; }
-    #sql { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.78rem; white-space: pre-wrap; }
-    #sql.empty { color: var(--fc-slate); }
 {% endblock %}
 {% block body %}
-<main class="retention-page">
+<main class="workspace">
   {% set fc_entities = ((config.entity_label_plural or "Entities") if config.entity_label else "Entities") %}{% set fc_entities = fc_entities[:1]|upper ~ fc_entities[1:] %}
   {% set src = config.retention_source or {} %}
   {% set other = (src.mode == "table") %}
-  <form id="f" class="retention-form">
+  <form id="f" class="workspace-form{% if config.retention_layout_config_collapsed %} config-collapsed{% endif %}"{% if config.retention_layout_config_px %} style="--fc-config-col: {{ config.retention_layout_config_px }}px"{% endif %}>
+  <div class="filters">
     <h1>Retention</h1>
     {% if not mapping_ready %}
     <div id="needs-setup" class="callout">
@@ -159,20 +103,23 @@
     <p class="summary" id="source-setup-line"{% if other or not mapping_ready %} hidden{% endif %}>
       <span>Setup's table: {{ config.table }} · {{ config.entity_label or "Entity" }} ({{ config.entity }}) · {{ config.event_time }}</span>
       <button type="button" id="source-other" class="linkish">Another table…</button>
-      <button type="button" id="refresh-events" class="linkish"{% if not config.event_column %} hidden{% endif %}>Refresh event names</button>
-      <span id="event_value-loading" class="loading" hidden aria-label="Loading"></span>
-      <span id="event_value" hidden></span>
     </p>
-    <p id="event-names-status" class="catalog-status" hidden></p>
 
 {% include "components/mapping-fields/mapping-fields.html" %}
     <input type="hidden" id="catalog_lookback_days" value="{{ config.catalog_lookback_days if config.catalog_lookback_days is not none else 90 }}">
+    <input type="hidden" id="chart-title" value="Retention">
 
-    <div id="source-box" class="source"{% if not other or not mapping_ready %} hidden{% endif %}>
-      <div class="source-head" role="radiogroup" aria-label="Source">
+    <section class="cfg-section" id="source-box"{% if not other or not mapping_ready %} hidden{% endif %}>
+      <div class="cfg-section-head">
+        <span class="cfg-section-title">Source</span>
+        <span class="cfg-section-actions">
+          <button type="button" id="src-refresh" class="linkish">Refresh lists</button>
+        </span>
+      </div>
+      <div class="cfg-section-body">
+      <div class="source-modes" role="radiogroup" aria-label="Source">
         <label><input type="radio" name="retention_source_mode" value="setup" id="source-mode-setup"{% if not other %} checked{% endif %}> Setup's table ({{ config.table }})</label>
         <label><input type="radio" name="retention_source_mode" value="table" id="source-mode-table"{% if other %} checked{% endif %}> <b>Another table</b></label>
-        <button type="button" id="src-refresh" class="linkish">Refresh lists</button>
       </div>
       <div class="source-grid">
         {% for step in table_steps.parts %}
@@ -208,53 +155,70 @@
         <span class="hint">{{ (type_sets[config.kind or "bigquery"].event_time_wallclock or [])|join(" / ") }} values have no zone on the column.</span>
       </div>
       <p class="hint">Saved with this screen only; Events, Funnel and Setup keep their table. The event-name list belongs to Setup's table, so both cards below are SQL conditions here.</p>
-    </div>
+      </div>
+    </section>
 
-    <div class="cards">
-      <section class="card" id="card-start" aria-labelledby="card-start-title">
-        <p class="band-title" id="card-start-title">Entered when</p>
-        <div class="card-row">
+    <section class="cfg-section" id="start-band" aria-labelledby="card-start-title">
+      <div class="cfg-section-head">
+        <span class="cfg-section-title" id="card-start-title">Entered when <span id="event_value-loading" class="loading" hidden aria-label="Loading"></span></span>
+        <span id="event_value" hidden></span>
+        <span class="cfg-section-actions">
+          <button type="button" id="refresh-events" class="linkish"{% if not config.event_column or other %} hidden{% endif %}>Refresh event names</button>
+        </span>
+      </div>
+      <div class="cfg-section-body">
+      <p id="event-names-status" class="catalog-status" hidden></p>
+      <section class="event-card" id="card-start">
+        <div class="event-card-head">
           <span class="card-n" aria-hidden="true">1</span>
-          <select class="card-pick" aria-label="Entered when"></select>
+          <select class="card-pick event-card-name" aria-label="Entered when"></select>
           <input class="card-sql" autocomplete="off" spellcheck="false" placeholder="event_name = 'signup_completed'" aria-label="Entered when, SQL condition">
-          <span class="card-actions">
-            <button type="button" class="linkish card-mode"></button>
-          </span>
         </div>
-        <div class="card-filters"></div>
-        <p class="hint" id="start-hint"><span id="entry-time-wrap">Entry time:<select id="entry-time" aria-label="Entry time"></select>· </span><span id="start-hint-text"></span></p>
+        <div class="card-filters event-card-filters"></div>
       </section>
-      <section class="card" id="card-return" aria-labelledby="card-return-title">
-        <p class="band-title" id="card-return-title">Counts as retained when</p>
-        <div class="card-row">
-          <span class="card-n" aria-hidden="true">2</span>
-          <select class="card-pick" aria-label="Counts as retained when"></select>
-          <input class="card-sql" autocomplete="off" spellcheck="false" placeholder="status = 'collected' AND within_period_offset <= 5" aria-label="Counts as retained when, SQL condition">
-          <span class="card-actions">
-            <button type="button" class="linkish card-mode"></button>
-          </span>
-        </div>
-        <div class="card-filters"></div>
-        <p class="hint" id="return-hint"></p>
-      </section>
-    </div>
+      <p class="hint" id="start-hint"><span id="entry-time-wrap">Entry time:<select id="entry-time" aria-label="Entry time"></select>· </span><span id="start-hint-text"></span></p>
+      </div>
+    </section>
 
-    <div class="retention-toolbar">
-{% set range_label = "Cohorts entered" %}{% include "components/report-range/report-range.html" %}
+    <section class="cfg-section" id="return-band" aria-labelledby="card-return-title">
+      <div class="cfg-section-head">
+        <span class="cfg-section-title" id="card-return-title">Counts as retained when</span>
+      </div>
+      <div class="cfg-section-body">
+      <section class="event-card" id="card-return">
+        <div class="event-card-head">
+          <span class="card-n" aria-hidden="true">2</span>
+          <select class="card-pick event-card-name" aria-label="Counts as retained when"></select>
+          <input class="card-sql" autocomplete="off" spellcheck="false" placeholder="status = 'collected' AND within_period_offset <= 5" aria-label="Counts as retained when, SQL condition">
+        </div>
+        <div class="card-filters event-card-filters"></div>
+      </section>
+      <p class="hint" id="return-hint"></p>
+      </div>
+    </section>
+    <p id="error"></p>
+  </div>
+{% include "components/query-panel/query-panel.html" %}
+  <div class="results"{% if config.retention_layout_chart_px %} style="--fc-chart-px: {{ config.retention_layout_chart_px }}px"{% endif %}>
+    <div class="results-toolbar label-tops">
+{% set range_label = "Cohorts entered" %}{% include "components/range-control/range-field.html" %}
+{% set rng = config.retention_range %}{% set range_fit = true %}{% include "components/range-control/range-extras.html" %}
       <div class="toolbar-field">
         <label for="period_choice">Period</label>
-        <select id="period_choice">
-          <option value="1">1 day</option>
-          <option value="7">7 days</option>
-          <option value="14">14 days</option>
-          <option value="30">30 days</option>
-          <option value="35">35 days</option>
-          <option value="custom">Custom…</option>
-        </select>
-      </div>
-      <div id="period-custom" class="toolbar-cluster" hidden>
-        <input id="period_days" type="number" min="1" max="365" step="1" aria-label="Period length in days">
-        <span>days</span>
+        <span class="toolbar-cluster">
+          <select id="period_choice">
+            <option value="1">1 day</option>
+            <option value="7">7 days</option>
+            <option value="14">14 days</option>
+            <option value="30">30 days</option>
+            <option value="35">35 days</option>
+            <option value="custom">Custom…</option>
+          </select>
+          <span id="period-custom" class="toolbar-cluster" hidden>
+            <input id="period_days" type="number" min="1" max="365" step="1" aria-label="Period length in days">
+            <span>days</span>
+          </span>
+        </span>
       </div>
       <div class="toolbar-field">
         <label for="n_periods">Show periods</label>
@@ -275,62 +239,74 @@
           <option value="month">Month</option>
         </select>
       </div>
-      <div id="run-row">
-        <span id="run-estimate-wrap" hidden>
-          <span id="run-estimate-bar" aria-hidden="true"><span id="run-estimate-fill"></span></span>
-          <span id="run-estimate"></span>
+{% include "components/run-toolbar/run-toolbar.html" %}
+    </div>
+    <section class="pane pane-chart{% if not config.retention_pane_chart_open %} closed{% endif %}">
+      <div class="pane-head">
+{% set pane = "chart" %}{% set pane_label = "chart" %}{% include "components/report-pane/pane-toggle.html" %}
+        <h2>Chart</h2>
+        <span class="pane-actions">
+{% include "components/report-pane/chart-actions.html" %}
         </span>
-        <div id="cap-override" hidden>
-          <input type="checkbox" id="override_cap" style="width:auto">
-          <label for="override_cap" style="margin:0">Override cap</label>
-        </div>
-        <button type="submit" id="run"{% if not mapping_ready %} disabled{% endif %}>Run</button>
       </div>
-    </div>
-    <p id="error"></p>
-
-    <div class="tabs" role="tablist" aria-label="Result">
-      <button type="button" role="tab" id="tab-chart" aria-controls="panel-chart" aria-selected="true">Chart</button>
-      <button type="button" role="tab" id="tab-table" aria-controls="panel-table" aria-selected="false">Table</button>
-      <button type="button" role="tab" id="tab-sql" aria-controls="panel-sql" aria-selected="false">SQL</button>
-    </div>
-    <section class="tab-panel" id="panel-chart" role="tabpanel" aria-labelledby="tab-chart">
-      <div id="chart-empty" class="empty-state">
-        <img id="waiting-cat" src="/static/waiting.jpg" width="160" height="160" alt="">
-        <p id="empty-copy">{% if mapping_ready %}Say what counts as retained.{% else %}Map a table on Setup before Retention can run.{% endif %}</p>
-      </div>
-      <div id="results" class="results" hidden>
-        <div class="curve-legend">
-          <span><i style="background:var(--fc-ochre)"></i>Average, completed periods</span>
-          <span id="legend-row" hidden><i style="background:var(--fc-slate)"></i><span id="legend-row-text"></span></span>
+      <div class="pane-body chart-body" id="chart-pane-body">
+        <p id="chart-subtitle" class="chart-subtitle" hidden></p>
+        <div id="chart-empty" class="empty-state">
+          <img id="waiting-cat" src="/static/waiting.jpg" width="160" height="160" alt="">
+          <p id="empty-copy">{% if mapping_ready %}Say what counts as retained.{% else %}Map a table on Setup before Retention can run.{% endif %}</p>
         </div>
-        <div class="hm-wrap" id="hm-wrap">
-          <div class="curve-canvas"><canvas id="chart"></canvas></div>
+        <div id="curve" hidden>
+          <div class="curve-legend">
+            <span><i style="background:var(--fc-ochre)"></i>Average, completed periods</span>
+            <span id="legend-row" hidden><i style="background:var(--fc-slate)"></i><span id="legend-row-text"></span></span>
+          </div>
+          <div class="chart-canvas"><canvas id="chart"></canvas></div>
+        </div>
+        <p id="retention-caption" class="retention-caption" hidden></p>
+      </div>
+    </section>
+    <div id="row-divider" class="row-divider" role="separator" aria-orientation="horizontal" aria-label="Resize the chart"{% if not config.retention_pane_chart_open or not (config.retention_pane_cohorts_open or config.retention_pane_table_open) %} hidden{% endif %}></div>
+    <section class="pane pane-cohorts{% if not config.retention_pane_cohorts_open %} closed{% endif %}">
+      <div class="pane-head">
+{% set pane = "cohorts" %}{% set pane_label = "cohorts" %}{% include "components/report-pane/pane-toggle.html" %}
+        <h2>Cohorts</h2>
+        <span id="cohorts-count"></span>
+{% include "components/report-pane/table-actions.html" %}
+      </div>
+      <div class="pane-body" id="cohorts-pane-body">
+        <p class="empty" id="cohorts-empty">Run to fill the cohorts. Click a cohort to plot its line on the chart.</p>
+        <div class="hm-wrap" id="hm-wrap" hidden>
           <table class="hm" id="heatmap"></table>
           <div id="hm-tip" role="tooltip" hidden></div>
         </div>
       </div>
-      <p id="retention-caption" class="retention-caption" hidden></p>
     </section>
-    <section class="tab-panel" id="panel-table" role="tabpanel" aria-labelledby="tab-table" hidden>
-      <p class="empty" id="table-empty">Run to fill the table.</p>
-      <table id="result-table" hidden>
-        <thead>
-          <tr>
-            <th>Cohort</th>
-            <th class="r">Period</th>
-            <th class="r" id="table-entities">{{ fc_entities }}</th>
-            <th class="r">Retained</th>
-            <th class="r">%</th>
-            <th>State</th>
-          </tr>
-        </thead>
-        <tbody id="rows"></tbody>
-      </table>
+    <section class="pane pane-table{% if not config.retention_pane_table_open %} closed{% endif %}">
+      <div class="pane-head">
+{% set pane = "table" %}{% set pane_label = "table" %}{% include "components/report-pane/pane-toggle.html" %}
+        <h2>Table</h2>
+        <span id="table-count"></span>
+{% include "components/report-pane/table-actions.html" %}
+      </div>
+      <div class="pane-body" id="table-pane-body">
+        <p class="empty" id="table-empty">Run to fill the table.</p>
+        <table id="result-table" hidden>
+          <thead>
+            <tr>
+              <th>Cohort</th>
+              <th class="r">Period</th>
+              <th class="r" id="table-entities">{{ fc_entities }}</th>
+              <th class="r">Retained</th>
+              <th class="r">%</th>
+              <th>State</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
     </section>
-    <section class="tab-panel" id="panel-sql" role="tabpanel" aria-labelledby="tab-sql" hidden>
-      <pre id="sql" class="empty">SQL updates as you change the form.</pre>
-    </section>
+{% include "components/report-pane/sql-pane.html" %}
+  </div>
   </form>
   <div id="status" class="save-toast" role="status" aria-live="polite" hidden></div>
 </main>
@@ -350,7 +326,7 @@ const COLUMNS_STEP = {{ table_steps.columns|tojson }};
 const RETENTION_SCOPE = {{ retention_scope|tojson }};
 const PERIOD_PRESETS = [1, 7, 14, 30, 35];
 const AUTO_GROUPING = {1: "day", 7: "week", 30: "month"};
-const saved = {
+const saved = Object.assign(savedRangeKeys({{ (config.retention_range or {})|tojson }}), {
   source: {{ (config.retention_source or {})|tojson }},
   start: {{ (config.retention_start or {})|tojson }},
   ret: {{ (config.retention_return or {})|tojson }},
@@ -358,12 +334,14 @@ const saved = {
   nPeriods: {{ (config.retention_n_periods or 7)|tojson }},
   onOrAfter: {{ (config.retention_on_or_after or false)|tojson }},
   bucket: {{ (config.retention_cohort_bucket or "auto")|tojson }},
-  range: {{ (config.retention_range or {})|tojson }},
-};
+});
 const cachedEventNames = {{ (config.event_names or [])|tojson }};
 const cachedColumns = {{ (config.columns or [])|tojson }};
 let eventNameCacheMeta = {{ (config.event_name_cache or {})|tojson }};
+{% include "components/range-control/range-consts.js" %}
 const form = document.getElementById("f");
+{% include "components/range-control/range-els.js" %}
+const titleEl = document.getElementById("chart-title");
 const KIND = document.getElementById("kind").value || "bigquery";
 const HAS_EVENT_COLUMN = !!document.getElementById("event_column").value;
 const startEl = document.getElementById("card-start");
@@ -514,6 +492,7 @@ function syncSourceChrome() {
   const other = otherTable();
   document.getElementById("source-box").hidden = !MAPPING_READY || !other;
   document.getElementById("source-setup-line").hidden = !MAPPING_READY || other;
+  document.getElementById("refresh-events").hidden = !HAS_EVENT_COLUMN || other;
   document.getElementById("source-mode-setup").checked = !other;
   document.getElementById("source-mode-table").checked = other;
   document.getElementById("table-entities").textContent = entitiesWord();
@@ -726,7 +705,7 @@ function setCardMode(card, mode) {
   card.dataset.mode = sql ? "sql" : "event";
   card.querySelector(".card-pick").hidden = sql;
   card.querySelector(".card-sql").hidden = !sql;
-  card.querySelector(".card-filters").hidden = sql || otherTable();
+  card.classList.toggle("no-filters", sql || otherTable());
   const toggle = card.querySelector(".card-mode");
   toggle.textContent = sql ? (hasEventList() ? "Event" : "Pick") : "SQL";
   toggle.title = sql ? "Pick from the list instead" : "Write a SQL condition instead";
@@ -738,6 +717,10 @@ function initCard(card, data) {
   card.querySelector(".card-sql").value = d.sql || "";
   const filtersEl = card.querySelector(".card-filters");
   addFilterControl(filtersEl);
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "linkish card-mode";
+  filtersEl.appendChild(toggle);
   (Array.isArray(d.filters) ? d.filters : []).forEach((f) => addFilterLine(filtersEl, f));
   card.querySelector(".card-mode").addEventListener("click", () => {
     setCardMode(card, card.dataset.mode === "sql" ? "event" : "sql");
@@ -791,7 +774,7 @@ function syncCards() {
   [startEl, returnEl].forEach((card) => {
     fillPick(card.querySelector(".card-pick"));
     setCardMode(card, card.dataset.mode);
-    card.querySelector(".card-filters").hidden = card.dataset.mode === "sql" || otherTable();
+    card.classList.toggle("no-filters", card.dataset.mode === "sql" || otherTable());
     card.querySelectorAll(".filter-line").forEach(syncFilterLine);
   });
   document.getElementById("entry-time-wrap").hidden = otherTable();
@@ -819,8 +802,15 @@ function syncCards() {
   }
 }
 
-// --- Period, periods, mode, grouping, range ---------------------------
-{% include "components/report-range/report-range.js" %}
+// --- Range: Events' control at day grain (cohorts are grouped by their own setting) ---
+function currentGrain() {
+  return "day";
+}
+{% include "components/range-control/range-control.js" %}
+{% include "components/range-control/range-object.js" %}
+seedRangeChoice();
+
+// --- Period, periods, mode, grouping ----------------------------------
 function periodDays() {
   const raw = periodChoiceEl.value === "custom" ? periodDaysEl.value : periodChoiceEl.value;
   const n = Number(raw);
@@ -852,7 +842,7 @@ function sourcePayload() {
   return Object.assign({}, source);
 }
 function payload() {
-  const d = Object.fromEntries(new FormData(form).entries());
+  const d = withoutRangeFields(Object.fromEntries(new FormData(form).entries()));
   delete d.retention_source_mode;
   d.retention_source = sourcePayload();
   d.retention_start = Object.assign(readCard(startEl), {entry_time: entryChoice});
@@ -874,10 +864,7 @@ function formIncomplete(body) {
   if (cards) return cards;
   if (periodDays() == null) return "Period must be a whole number of days, 1 to 365.";
   if (nPeriods() == null) return "Show periods must be 1 to 60.";
-  if (body.retention_range.range_mode === "custom" && !(body.retention_range.start_date && body.retention_range.end_date)) {
-    return "Pick a start and end date";
-  }
-  return "";
+  return rangeIncomplete(body.retention_range);
 }
 const RETENTION_SAVE = [
   "retention_source", "retention_start", "retention_return", "retention_period_days",
@@ -1004,10 +991,12 @@ document.getElementById("override_cap").addEventListener("change", () => {
 });
 
 // --- SQL pane ---------------------------------------------------------
+{% include "components/report-pane/export-enabled.js" %}
 function showSql(text) {
   const el = document.getElementById("sql");
   el.textContent = text || "SQL updates as you change the form.";
   el.classList.toggle("empty", !text);
+  setExportEnabled("copy-sql", "sql-export", !!text);
 }
 let sqlGen = 0;
 async function compileSql() {
@@ -1036,6 +1025,7 @@ function scheduleEstimate() {
 function formChanged() {
   if (suppressChange) return;
   dirty = true;
+  syncRetentionTitle();
   autosave.schedule();
   syncCostGate();
   scheduleEstimate();
@@ -1043,7 +1033,6 @@ function formChanged() {
 }
 form.addEventListener("change", (e) => {
   if (e.target && e.target.id === "override_cap") return;
-  if (e.target && e.target.id === "range_choice") syncRangeChrome();
   if (e.target === periodChoiceEl) {
     if (periodChoiceEl.value === "custom" && !periodDaysEl.value) periodDaysEl.value = "35";
     syncPeriodChrome();
@@ -1131,7 +1120,7 @@ function setChartEmpty(kind) {
     return;
   }
   empty.hidden = false;
-  document.getElementById("results").hidden = true;
+  document.getElementById("curve").hidden = true;
   empty.classList.toggle("fail", kind === "fail");
   document.getElementById("waiting-cat").hidden = false;
   if (kind === "running") setRunningCopy(copy);
@@ -1152,28 +1141,14 @@ function setChartEmpty(kind) {
     startIdleCat();
   }
 }
-let runBtnTimer = 0;
-function startRunButtonDots() {
-  const btn = document.getElementById("run");
-  btn.textContent = "Running";
-  btn.appendChild(buildRunDots());
-  let n = 1;
-  const step = () => {
-    btn.querySelectorAll(".run-dots span").forEach((d, i) => d.classList.toggle("on", i < n));
-    n = n >= 3 ? 1 : n + 1;
-    runBtnTimer = setTimeout(step, 550);
-  };
-  step();
-}
-function stopRunButtonDots() {
-  clearTimeout(runBtnTimer);
-  runBtnTimer = 0;
-}
+{% include "components/run-toolbar/run-toolbar.js" %}
 
 // --- Results ----------------------------------------------------------
 let chart = null;
 let lastRun = null;
 let lastData = null;
+// The cohort whose own line is on the chart, picked by a click on its row.
+let pickedCohort = "";
 function cssToken(name, fallback) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
@@ -1228,7 +1203,7 @@ function renderHeatmap(data) {
   const table = document.getElementById("heatmap");
   table.innerHTML = "";
   const n = (data.average || []).length;
-  document.getElementById("hm-wrap").style.setProperty("--hm-periods", String(n));
+  table.style.setProperty("--hm-periods", String(n));
   const p = data.period_days;
   const word = (data.entities_label || entitiesWord());
   const colgroup = document.createElement("colgroup");
@@ -1265,7 +1240,8 @@ function renderHeatmap(data) {
     avg.appendChild(td);
   });
   body.appendChild(avg);
-  cohortsOf(data).forEach((c) => {
+  const cohorts = cohortsOf(data);
+  cohorts.forEach((c) => {
     const tr = document.createElement("tr");
     tr.dataset.cohort = c.cohort;
     const label = cohortLabel(c.cohort, data.grouping, data.asked_on);
@@ -1298,6 +1274,10 @@ function renderHeatmap(data) {
     body.appendChild(tr);
   });
   table.appendChild(body);
+  document.getElementById("hm-wrap").hidden = false;
+  document.getElementById("cohorts-empty").hidden = true;
+  document.getElementById("cohorts-count").textContent = cohorts.length + (cohorts.length === 1 ? " cohort" : " cohorts");
+  setExportEnabled("copy-cohorts", "cohorts-export", true);
 }
 function curveValues(cells, n) {
   const out = [];
@@ -1307,16 +1287,13 @@ function curveValues(cells, n) {
   }
   return out;
 }
-// The curve's points sit over the heatmap's period columns, so one reads against the other.
-function labelColumnsWidth() {
-  const table = document.getElementById("heatmap");
-  const first = table.querySelector("thead th:nth-child(3)");
-  if (!first) return 0;
-  return first.getBoundingClientRect().left - table.getBoundingClientRect().left;
+function pickedValues(data) {
+  const c = pickedCohort && cohortsOf(data).find((x) => x.cohort === pickedCohort);
+  return c ? curveValues(c.cells, (data.average || []).length) : [];
 }
 let curveStale = false;
 function drawCurve(data) {
-  if (document.getElementById("panel-chart").hidden) {
+  if (paneFor("chart").classList.contains("closed")) {
     curveStale = true;
     return;
   }
@@ -1333,7 +1310,6 @@ function drawCurve(data) {
   const snow = cssToken("--fc-snow", "#FFFCF7");
   const ochre = cssToken("--fc-ochre", "#C4841D");
   const slate = cssToken("--fc-slate", "#5C6B73");
-  const left = labelColumnsWidth();
   chart = new Chart(document.getElementById("chart").getContext("2d"), {
     type: "line",
     data: {
@@ -1341,23 +1317,22 @@ function drawCurve(data) {
       datasets: [
         {label: "Average", data: (data.average || []).map((a) => a.retention_pct), borderColor: ochre,
           backgroundColor: ochre, borderWidth: 2, pointRadius: 3, spanGaps: false},
-        {label: "Cohort", data: [], borderColor: slate, backgroundColor: slate, borderWidth: 1.5,
-          pointRadius: 0, spanGaps: false},
+        {label: "Cohort", data: pickedValues(data), borderColor: slate, backgroundColor: slate, borderWidth: 1.5,
+          pointRadius: 2, spanGaps: false},
       ],
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
       animation: false,
-      layout: {padding: {top: 6, right: 0, left: 0}},
+      layout: {padding: {top: 6}},
       interaction: {mode: "index", intersect: false},
       scales: {
-        x: {offset: true, display: false, grid: {display: false}},
+        x: {ticks: {color: ink}, border: {color: line}, grid: {display: false}},
         y: {
           min: 0, max: 100,
           ticks: {color: ink, stepSize: 25, callback: (v) => v + "%"},
           border: {color: line}, grid: {color: line},
-          afterFit: (scale) => { if (left > 0) scale.width = left; },
         },
       },
       plugins: {
@@ -1374,55 +1349,59 @@ function drawCurve(data) {
       },
     },
   });
+  setExportEnabled("copy-chart", "chart-export", true);
 }
-function overlayCohort(tr) {
+// A click on a cohort's row plots its line on the chart above; a second click takes it off.
+function pickCohort(cohort) {
   const data = lastData;
-  if (!data || !chart) return;
-  document.querySelectorAll("#heatmap tr.on").forEach((r) => r.classList.remove("on"));
+  if (!data) return;
+  pickedCohort = cohort || "";
+  document.querySelectorAll("#heatmap tbody tr").forEach((r) => {
+    r.classList.toggle("on", !!pickedCohort && r.dataset.cohort === pickedCohort);
+  });
   const legend = document.getElementById("legend-row");
-  if (!tr || !tr.dataset.cohort) {
-    chart.data.datasets[1].data = [];
-    legend.hidden = true;
-    chart.update("none");
-    return;
-  }
-  tr.classList.add("on");
-  const c = cohortsOf(data).find((x) => x.cohort === tr.dataset.cohort);
-  chart.data.datasets[1].data = c ? curveValues(c.cells, (data.average || []).length) : [];
-  document.getElementById("legend-row-text").textContent = cohortLabel(tr.dataset.cohort, data.grouping, data.asked_on) + " (row under the pointer)";
-  legend.hidden = false;
+  legend.hidden = !pickedCohort;
+  document.getElementById("legend-row-text").textContent = pickedCohort
+    ? cohortLabel(pickedCohort, data.grouping, data.asked_on) : "";
+  if (!chart) return;
+  chart.data.datasets[1].data = pickedValues(data);
   chart.update("none");
 }
 const heatmapEl = document.getElementById("heatmap");
+heatmapEl.addEventListener("click", (e) => {
+  const tr = e.target.closest("tbody tr");
+  if (!tr || tr.classList.contains("avg") || !tr.dataset.cohort) return;
+  pickCohort(tr.dataset.cohort === pickedCohort ? "" : tr.dataset.cohort);
+});
 heatmapEl.addEventListener("mouseover", (e) => {
   const td = e.target.closest("td");
-  const tr = e.target.closest("tbody tr");
-  overlayCohort(tr && !tr.classList.contains("avg") ? tr : null);
   if (td && td.dataset.tip) showTip(td, td.dataset.tip);
   else document.getElementById("hm-tip").hidden = true;
 });
 heatmapEl.addEventListener("mouseleave", () => {
   document.getElementById("hm-tip").hidden = true;
-  overlayCohort(null);
 });
 const STATE_WORDS = {complete: "complete", in_progress: "in progress", not_started: "not started"};
+function retentionCells(r) {
+  return [
+    r.cohort ? dayLabel(r.cohort, true) : "–",
+    String(r.period_index),
+    fmtInt(r.cohort_size),
+    r.retained_entities == null ? "" : fmtInt(r.retained_entities),
+    r.retention_pct == null ? "" : fmtPct(r.retention_pct),
+    STATE_WORDS[r.state] || r.state,
+  ];
+}
 function renderTable(data) {
   const tbody = document.getElementById("rows");
   tbody.innerHTML = "";
   const rows = (data && data.rows) || [];
   rows.forEach((r) => {
     const tr = document.createElement("tr");
-    [
-      [r.cohort ? dayLabel(r.cohort, true) : "–", ""],
-      [String(r.period_index), "r"],
-      [fmtInt(r.cohort_size), "r"],
-      [r.retained_entities == null ? "" : fmtInt(r.retained_entities), "r"],
-      [r.retention_pct == null ? "" : fmtPct(r.retention_pct), "r"],
-      [STATE_WORDS[r.state] || r.state, ""],
-    ].forEach(([text, cls]) => {
+    retentionCells(r).forEach((text, i) => {
       const td = document.createElement("td");
       td.textContent = text;
-      if (cls) td.className = cls;
+      if (i > 0 && i < 5) td.className = "r";
       tr.appendChild(td);
     });
     tbody.appendChild(tr);
@@ -1433,18 +1412,83 @@ function renderTable(data) {
   empty.hidden = !!rows.length;
   empty.classList.remove("fail");
   empty.textContent = rows.length ? "" : "No rows.";
+  document.getElementById("table-count").textContent = rows.length
+    ? fmtInt(rows.length) + (rows.length === 1 ? " row" : " rows") : "";
+  setExportEnabled("copy-table", "table-export", !!rows.length);
 }
-function selectTab(name) {
-  ["chart", "table", "sql"].forEach((t) => {
-    const on = t === name;
-    document.getElementById("tab-" + t).setAttribute("aria-selected", on ? "true" : "false");
-    document.getElementById("panel-" + t).hidden = !on;
+function headOf(selector) {
+  return [...document.querySelectorAll(selector)].map((th) => th.textContent.trim());
+}
+// The cohort grid as rows: the Average first, then each cohort; a cell is its percentage.
+function cohortGrid(raw) {
+  const data = lastData;
+  const n = (data.average || []).length;
+  const out = [["Average", raw ? data.entities : fmtInt(data.entities)].concat(
+    (data.average || []).map((a) => (raw ? a.retention_pct : (a.retention_pct == null ? "–" : fmtPct(a.retention_pct)))))];
+  cohortsOf(data).forEach((c) => {
+    const vals = curveValues(c.cells, n).map((v) => (raw ? v : (v == null ? "" : fmtPct(v))));
+    out.push([raw ? c.cohort : cohortLabel(c.cohort, data.grouping, data.asked_on), raw ? c.size : fmtInt(c.size)].concat(vals));
   });
-  if (name === "chart" && curveStale && lastData) requestAnimationFrame(() => drawCurve(lastData));
-  else if (name === "chart" && chart) requestAnimationFrame(() => chart.resize());
+  return out;
 }
-["chart", "table", "sql"].forEach((t) => {
-  document.getElementById("tab-" + t).addEventListener("click", () => selectTab(t));
+// Machine formats carry the run's raw numbers; Markdown and the copy carry what the pane shows.
+function exportRows(kind, head, raw, shown, json) {
+  const slug = exportSlug();
+  if (kind === "json") {
+    downloadBlob(JSON.stringify(json(), null, 2), slug + ".json", "application/json");
+    return;
+  }
+  if (kind === "csv" || kind === "tsv") {
+    const sep = kind === "csv" ? "," : "\t";
+    const cell = kind === "csv" ? csvCell : tsvCell;
+    const lines = [head.map(cell).join(sep)].concat(raw.map((r) => r.map(cell).join(sep)));
+    downloadBlob(lines.join("\n"), slug + "." + kind, kind === "csv" ? "text/csv" : "text/tab-separated-values");
+    return;
+  }
+  const md = ["| " + head.map(mdCell).join(" | ") + " |", "| " + head.map(() => "---").join(" | ") + " |"]
+    .concat(shown.map((r) => "| " + r.map(mdCell).join(" | ") + " |"));
+  downloadBlob(md.join("\n"), slug + ".md", "text/markdown");
+}
+function tableRowsRaw() {
+  return ((lastData && lastData.rows) || []).map((r) => [r.cohort, r.period_index, r.cohort_size,
+    r.retained_entities, r.retention_pct, r.state]);
+}
+function exportRetentionTable(kind) {
+  const rows = (lastData && lastData.rows) || [];
+  exportRows(kind, headOf("#result-table thead th"), tableRowsRaw(), rows.map(retentionCells), () => rows);
+}
+function exportCohorts(kind) {
+  if (!lastData) return;
+  exportRows(kind, headOf("#heatmap thead th"), cohortGrid(true), cohortGrid(false), () => ({
+    average: lastData.average || [],
+    cohorts: cohortsOf(lastData).map((c) => ({cohort: c.cohort, size: c.size,
+      retention_pct: curveValues(c.cells, (lastData.average || []).length)})),
+  }));
+}
+document.querySelectorAll("[data-table-export]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    exportRetentionTable(btn.getAttribute("data-table-export"));
+    btn.closest("details").removeAttribute("open");
+  });
+});
+document.querySelectorAll("[data-cohorts-export]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    exportCohorts(btn.getAttribute("data-cohorts-export"));
+    btn.closest("details").removeAttribute("open");
+  });
+});
+document.getElementById("copy-table").addEventListener("click", async () => {
+  const rows = (lastData && lastData.rows) || [];
+  if (!rows.length) return;
+  const lines = [headOf("#result-table thead th").join("\t")].concat(rows.map((r) => retentionCells(r).join("\t")));
+  await navigator.clipboard.writeText(lines.join("\n") + "\n");
+  flashCopied(document.getElementById("copy-table"));
+});
+document.getElementById("copy-cohorts").addEventListener("click", async () => {
+  if (!lastData) return;
+  const lines = [headOf("#heatmap thead th").join("\t")].concat(cohortGrid(false).map((r) => r.join("\t")));
+  await navigator.clipboard.writeText(lines.join("\n") + "\n");
+  flashCopied(document.getElementById("copy-cohorts"));
 });
 // The server sends caller SQL as its own segment: shown as code, never parsed.
 function setCaption(segments) {
@@ -1468,9 +1512,56 @@ function clearResults() {
     chart = null;
   }
   lastData = null;
-  document.getElementById("results").hidden = true;
+  pickedCohort = "";
+  document.getElementById("legend-row").hidden = true;
+  document.getElementById("curve").hidden = true;
   document.getElementById("heatmap").innerHTML = "";
+  document.getElementById("hm-wrap").hidden = true;
+  document.getElementById("cohorts-empty").hidden = false;
+  document.getElementById("cohorts-count").textContent = "";
+  setExportEnabled("copy-chart", "chart-export", false);
+  setExportEnabled("copy-cohorts", "cohorts-export", false);
 }
+// Names the export files and the SQL download's heading.
+function syncRetentionTitle() {
+  const start = readCard(startEl);
+  titleEl.value = "Retention" + (start.mode === "event" && start.event ? " " + start.event : "");
+}
+
+// --- Layout: the query panel and the panes, under this screen's keys ----
+{% include "components/query-panel/query-panel.js" %}
+{% include "components/report-pane/row-divider.js" %}
+function syncRowDivider() {
+  const open = (name) => !paneFor(name).classList.contains("closed");
+  document.getElementById("row-divider").hidden = !open("chart") || !(open("cohorts") || open("table"));
+}
+function setPaneOpen(name, open, persist) {
+  const pane = paneFor(name);
+  pane.classList.toggle("closed", !open);
+  const btn = pane.querySelector(".pane-toggle");
+  btn.setAttribute("aria-expanded", open ? "true" : "false");
+  btn.title = (open ? "Collapse " : "Expand ") + ({sql: "SQL"}[name] || name);
+  syncRowDivider();
+  if (name === "chart" && open) {
+    requestAnimationFrame(() => {
+      if (curveStale && lastData) drawCurve(lastData);
+      else if (chart) chart.resize();
+    });
+  }
+  if (persist) saveLayout({["{{ layout_prefix }}pane_" + name + "_open"]: open});
+}
+{% include "components/report-pane/report-pane.js" %}
+{% include "components/report-pane/csv-cell.js" %}
+{% include "components/report-pane/export-file.js" %}
+{% include "components/report-pane/sql-export.js" %}
+{% include "components/report-pane/pop-close.js" %}
+{% include "components/chart-subtitle/chart-subtitle.js" %}
+// What the exported chart says under the picture: the caption shown there.
+function exportFootnotes() {
+  const el = document.getElementById("retention-caption");
+  return el && !el.hidden && el.textContent.trim() ? [el.textContent.trim()] : [];
+}
+{% include "components/report-pane/chart-export.js" %}
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -1516,12 +1607,13 @@ form.addEventListener("submit", async (e) => {
       renderTable(null);
       document.getElementById("table-empty").classList.add("fail");
       setChartEmpty("fail");
-      // The chart tab is the only place the reason is shown; elsewhere say it here.
-      setError(document.getElementById("panel-chart").hidden ? msg : "");
+      // The chart pane is the only place the reason is shown; closed, say it here.
+      setError(paneFor("chart").classList.contains("closed") ? msg : "");
       return;
     }
     capBlock = null;
     lastRun = body;
+    lastData = data;
     renderTable(data);
     if (!(data.rows || []).length) {
       clearResults();
@@ -1529,11 +1621,12 @@ form.addEventListener("submit", async (e) => {
       setCaption(data.empty);
       return;
     }
-    lastData = data;
+    if (pickedCohort && !cohortsOf(data).some((c) => c.cohort === pickedCohort)) pickedCohort = "";
     setChartEmpty("none");
-    document.getElementById("results").hidden = false;
+    document.getElementById("curve").hidden = false;
     renderHeatmap(data);
     drawCurve(data);
+    pickCohort(pickedCohort);
     setCaption((data.caption || []).concat(data.truncated
       ? [{text: " Only the most recent cohorts are shown: the result reached the " + fmtInt(data.limit) + "-row limit."}]
       : []));
@@ -1547,18 +1640,9 @@ form.addEventListener("submit", async (e) => {
     document.getElementById("run").textContent = "Run";
   }
 });
-window.addEventListener("resize", () => {
-  if (lastData && !document.getElementById("panel-chart").hidden) drawCurve(lastData);
-});
 
 // --- Boot -------------------------------------------------------------
 (function boot() {
-  const r = saved.range && Object.keys(saved.range).length ? saved.range : {range_mode: "last", range_n: 30};
-  document.getElementById("range_choice").value = choiceFromSaved(r);
-  if (document.getElementById("range_choice").value === "last:n") document.getElementById("range_n").value = r.range_n || 30;
-  document.getElementById("start_date").value = r.start_date || "";
-  document.getElementById("end_date").value = r.end_date || "";
-  syncRangeChrome();
   const p = Number(saved.periodDays) || 1;
   if (PERIOD_PRESETS.includes(p)) {
     periodChoiceEl.value = String(p);
@@ -1575,6 +1659,7 @@ window.addEventListener("resize", () => {
   bindSource();
   syncSourceChrome();
   syncCards();
+  syncRetentionTitle();
   ensureSourceLists();
   prefetchCat();
   setChartEmpty("wait");

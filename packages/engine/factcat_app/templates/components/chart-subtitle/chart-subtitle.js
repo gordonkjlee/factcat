@@ -1,7 +1,7 @@
 {#- The line under a chart's title: what the chart counted that its picture does not show.
     Requires: FILTER_UI, #chart-subtitle
     Provides: setChartSubtitle, fitChartSubtitle, subtitleSegments, appendSegments, segmentsText, .chart-subtitle
-    Used by: index.html
+    Used by: index.html, funnel.html, retention.html
 -#}
 // The clauses come from the server's chart_subtitle, for the form that ran.
 // At most two lines: the shared filters that do not fit fold into "+N more".

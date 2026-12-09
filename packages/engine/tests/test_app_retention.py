@@ -746,7 +746,7 @@ def test_retention_page_renders_after_funnel_in_the_rail(tmp_path):
 def test_another_table_renders_its_source_box(tmp_path):
     _mapped(tmp_path, retention_source={**PAYMENTS_SOURCE})
     html = TestClient(app).get("/retention").text
-    assert 'id="source-box" class="source">' in html
+    assert '<section class="cfg-section" id="source-box">' in html
     assert 'id="source-setup-line" hidden>' in html
     assert "both cards below are SQL conditions here" in html
 
@@ -767,8 +767,11 @@ def test_retention_page_includes_the_shared_partials_never_copies_them():
     for partial in ("mascot/mascot.js", "mascot/mascot.css", "estimate-chip/estimate-chip.js",
                     "estimate-chip/estimate-chip.css", "mapping-fields/mapping-fields.html",
                     "mapping-checks/mapping-checks.js", "filter-row/filter-row.js",
-                    "filter-row/filter-row.css", "report-range/report-range.html",
-                    "report-range/report-range.js"):
+                    "filter-row/filter-row.css", "range-control/range-field.html",
+                    "range-control/range-extras.html", "range-control/range-control.js",
+                    "range-control/range-object.js", "query-panel/query-panel.js",
+                    "report-pane/report-pane.js", "report-pane/sql-pane.html",
+                    "run-toolbar/run-toolbar.html"):
         partial = f"components/{partial}"
         assert f'{{% include "{partial}" %}}' in text, partial
     for defined in ("function setCatSrc", "function paintEstimate", "function writeDestReady",

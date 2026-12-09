@@ -1,0 +1,16 @@
+    .pane-head { display: flex; align-items: center; justify-content: flex-start; gap: 0.5rem; padding-right: 0.5rem; }
+    .pane-head .pane-actions { margin-left: auto; }
+    .pane-head h2 { padding-left: 0; }
+    .pane-head h2 { border-bottom: none; padding: 0.45rem 0.75rem; }
+    .pane-actions { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+    .pane-actions button, .pane-actions select { margin: 0; padding: 0.2rem 0.5rem; font-size: 0.7rem; width: auto; }
+    .pane-actions label { margin: 0; font-weight: 400; display: flex; align-items: center; gap: 0.25rem; }
+    .chart-title {
+      flex: 1; min-width: 8rem; margin: 0; padding: 0.35rem 0.75rem;
+      border: none; border-bottom: 1px solid var(--fc-line); font-size: 0.8rem;
+      font-weight: 600; background: transparent;
+    }
+    #exact-wrap[hidden] { display: none !important; }
+    #run-row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap; }
+    #run-row button { margin-top: 0; }
+    #run-estimate, #table-count { font-size: 0.8rem; color: var(--fc-slate); }
