@@ -50,7 +50,8 @@ def test_saved_reports_are_described_on_both(readme: str):
     assert "never its results" in flat
     assert "Opening a report runs nothing" in flat
     assert "`.factcat.reports.json`" in flat
-    assert "saving is on events so far" in flat.lower()
+    assert "events, funnel and retention" in flat.lower()
+    assert "saving is on events" not in flat.lower()
 
 
 def test_pypi_page_names_the_launch_path():

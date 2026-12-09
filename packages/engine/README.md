@@ -26,7 +26,7 @@ reads "no base" when the earlier value is 0 or missing, and a partial period is
 not given a percentage. Save keeps the chart under a name (the form and its chart
 settings, never its results) and Reports lists what you have saved. Opening a
 report runs nothing. Saved reports live in `.factcat.reports.json` beside your
-mapping, not in your warehouse; saving is on Events so far.
+mapping, not in your warehouse; Events, Funnel and Retention can all be saved.
 
 Product analytics tools make your modelling decisions for you: `entity = a user`,
 `period = a calendar bucket`, `retained = did an event`. Real definitions violate
