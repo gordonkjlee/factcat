@@ -161,6 +161,7 @@ def _filter_row(g, theme, shot):
     shot(page, "date", "A date column: date part, operator, a date box", f"{row}:nth-child(2)", pad_top=2)
     s.row(1).locator(".filter-part").select_option("month")
     s.row(1).locator(".filter-month").fill("2026-05")
+    page.evaluate("() => document.activeElement.blur()")
     shot(page, "date-part", "A date part (month) with its month picker", f"{row}:nth-child(2)", pad_top=2)
     shot(page, "pills", "A list operator: values as pills", f"{row}:nth-child(3)", pad_top=2)
     shot(page, "text", "A text column: operator, value, Case sensitive", f"{row}:nth-child(4)", pad_top=2)
