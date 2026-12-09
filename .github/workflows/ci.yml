@@ -86,8 +86,9 @@ jobs:
           PY
 
   # Browser tests with the warehouse mocked: main-flow screenshots (fails on a
-  # page script error or horizontal overflow, uploads the PNGs for review) and
-  # Setup's job-access gate holding back autosave.
+  # page script error or horizontal overflow, uploads the PNGs for review),
+  # the components gallery (test-results/ui/gallery/index.html) and Setup's
+  # job-access gate holding back autosave.
   ui-screenshots:
     runs-on: ubuntu-latest
     steps:
