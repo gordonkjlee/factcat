@@ -843,7 +843,7 @@ function sourcePayload() {
   return Object.assign({}, source);
 }
 function payload() {
-  const d = Object.fromEntries(new FormData(form).entries());
+  const d = withoutRangeFields(Object.fromEntries(new FormData(form).entries()));
   delete d.retention_source_mode;
   d.retention_source = sourcePayload();
   d.retention_start = Object.assign(readCard(startEl), {entry_time: entryChoice});

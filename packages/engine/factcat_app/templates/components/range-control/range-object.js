@@ -1,7 +1,17 @@
 // A report screen saves the range as one object of its own, never the Events
 // range keys, holding only the keys its mode reads.
 function savedRangeKeys(r) {
-  return Object.assign({range_mode: "last", range_n: 30, range_unit: "day"}, r || {});
+  const out = Object.assign({range_mode: "last", range_n: 30, range_unit: "day"}, r || {});
+  // The control seeds a day range from exclude_current, which the object never stores.
+  if (out.exclude_current == null) out.exclude_current = out.include_current === false;
+  return out;
+}
+// The control's inputs carry Events' field names; a report screen posts its range as the object only.
+const RANGE_FIELDS = ["range_mode", "range_n", "range_unit", "include_current", "exclude_current",
+  "custom_kind", "start_date", "end_date", "rel_start_n", "rel_end_n"];
+function withoutRangeFields(d) {
+  RANGE_FIELDS.forEach((k) => { delete d[k]; });
+  return d;
 }
 function readRange() {
   const mode = rangeModeEl.value || "last";

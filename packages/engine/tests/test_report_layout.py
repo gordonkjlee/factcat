@@ -121,3 +121,18 @@ def test_each_pane_reads_its_own_key(screen):
         for pane, open_ in want.items():
             assert _closed(html, pane) is not open_, (flip, pane)
             assert f'data-pane="{pane}" aria-expanded="{"true" if open_ else "false"}"' in html, (flip, pane)
+
+
+@pytest.mark.parametrize("screen", ["funnel", "retention"])
+def test_a_report_screen_never_writes_events_range_keys(screen, monkeypatch):
+    """The page drops the control's Events-named fields; the server would ignore them anyway."""
+    _write(range_mode="last", range_n=30)
+    html = TestClient(app).get(f"/{screen}").text
+    assert "const d = withoutRangeFields(Object.fromEntries(new FormData(form).entries()));" in html
+    flat = {"range_mode": "custom", "range_n": 3, "start_date": "2026-01-01", "end_date": "2026-01-02",
+            "custom_kind": "absolute", "include_current": "on"}
+    assert TestClient(app).post(f"/api/{screen}/save", json={**flat, f"{screen}_range": {
+        "range_mode": "last", "range_n": 7, "range_unit": "day", "include_current": False}}).json()["ok"]
+    stored = json.loads(config_path().read_text(encoding="utf-8"))
+    assert stored["range_mode"] == "last" and stored["range_n"] == 30
+    assert stored[f"{screen}_range"]["include_current"] is False

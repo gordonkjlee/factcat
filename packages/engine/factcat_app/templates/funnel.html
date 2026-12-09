@@ -356,7 +356,7 @@ function windowDays() {
 
 // --- Payload, autosave ------------------------------------------------
 function payload() {
-  const d = Object.fromEntries(new FormData(form).entries());
+  const d = withoutRangeFields(Object.fromEntries(new FormData(form).entries()));
   d.funnel_steps = collectSteps();
   d.funnel_range = readRange();
   d.funnel_no_limit = noLimit();

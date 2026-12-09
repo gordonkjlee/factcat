@@ -349,6 +349,7 @@ def test_the_cost_gate_bars_run_until_overridden(new_page, base_url, screen):
 RANGES = [
     {"range_mode": "last", "range_n": 30, "range_unit": "day", "include_current": True},
     {"range_mode": "last", "range_n": 45, "range_unit": "day", "include_current": True},
+    {"range_mode": "last", "range_n": 7, "range_unit": "day", "include_current": False},
     {"range_mode": "this", "range_unit": "week"},
     {"range_mode": "previous", "range_unit": "month"},
     {"range_mode": "custom", "range_unit": "day", "custom_kind": "absolute",
