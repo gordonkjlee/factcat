@@ -1,4 +1,9 @@
-    <input type="hidden" name="kind" id="kind" value="{{ config.kind or 'bigquery' }}">
+{#- Hidden inputs carrying Setup's mapping and Preferences' calendar and number format into a report's form.
+    Requires: none
+    Context: config, prefs
+    Provides: #kind, #location, #table, #entity, #event_time, #event_column, #week_start, #reporting_timezone, #thousand_sep, #decimal_sep, #bytes_cap_gb, #query_row_limit, #write_project, #write_dataset, #write_database, #write_schema
+    Used by: index.html, funnel.html, retention.html
+#}    <input type="hidden" name="kind" id="kind" value="{{ config.kind or 'bigquery' }}">
     <input type="hidden" name="project" id="project" value="{{ config.project }}">
     <input type="hidden" name="data_project" id="data_project" value="{{ config.data_project }}">
     <input type="hidden" name="location" id="location" value="{{ config.location }}">

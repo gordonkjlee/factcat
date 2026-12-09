@@ -65,7 +65,7 @@
     }
     .card-pick[hidden], .card-sql[hidden], .step-chips[hidden], .card .add-filter[hidden], .card .card-mode[hidden] { display: none !important; }
     .step-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; max-width: 100%; }
-{% include "_filter_chips.css" %}
+{% include "components/filter-chips/filter-chips.css" %}
     .card-actions { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; }
     .card-actions .linkish { margin: 0; }
     .card .hint { margin: 0.35rem 0 0; font-size: 0.72rem; line-height: 1.45; }
@@ -95,7 +95,7 @@
     #run-estimate { font-size: 0.8rem; color: var(--fc-slate); }
     #cap-override { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; }
     #cap-override[hidden] { display: none !important; }
-{% include "_estimate_chip.css" %}
+{% include "components/estimate-chip/estimate-chip.css" %}
     .tabs { display: flex; gap: 1rem; border-bottom: 1px solid var(--fc-line); margin: 0.75rem 0 0.6rem; }
     .tabs button {
       margin: 0; padding: 0.3rem 0 0.35rem; background: none; color: var(--fc-ink-soft);
@@ -103,7 +103,7 @@
     }
     .tabs button[aria-selected="true"] { color: var(--fc-ink); font-weight: 600; border-bottom-color: var(--fc-ink); }
     .tab-panel[hidden] { display: none !important; }
-{% include "_chart_empty.css" %}
+{% include "components/mascot/mascot.css" %}
     #chart-empty { min-height: 22rem; }
     #empty-copy { margin: 0; }
     #error { margin: 0.6rem 0 0; }
@@ -168,7 +168,7 @@
     </p>
     <p id="event-names-status" class="catalog-status" hidden></p>
 
-{% include "_mapping_fields.html" %}
+{% include "components/mapping-fields/mapping-fields.html" %}
     <input type="hidden" id="catalog_lookback_days" value="{{ config.catalog_lookback_days if config.catalog_lookback_days is not none else 90 }}">
 
     <div id="source-box" class="source"{% if not other or not mapping_ready %} hidden{% endif %}>
@@ -245,7 +245,7 @@
     </div>
 
     <div class="retention-toolbar">
-{% set range_label = "Cohorts entered" %}{% include "_report_range.html" %}
+{% set range_label = "Cohorts entered" %}{% include "components/report-range/report-range.html" %}
       <div class="toolbar-field">
         <label for="period_choice">Period</label>
         <select id="period_choice">
@@ -687,7 +687,7 @@ function setSourceMode(mode) {
 }
 
 // --- Cards ------------------------------------------------------------
-{% include "_filter_chips.js" %}
+{% include "components/filter-chips/filter-chips.js" %}
 const ANY = "__any__";
 function anyLabel() {
   return hasEventList() ? "(any event)" : "(any row)";
@@ -822,7 +822,7 @@ function syncCards() {
 }
 
 // --- Period, periods, mode, grouping, range ---------------------------
-{% include "_report_range.js" %}
+{% include "components/report-range/report-range.js" %}
 function periodDays() {
   const raw = periodChoiceEl.value === "custom" ? periodDaysEl.value : periodChoiceEl.value;
   const n = Number(raw);
@@ -906,7 +906,7 @@ window.addEventListener("pagehide", () => {
 });
 
 // --- Estimate and cost gate -------------------------------------------
-{% include "_estimate_chip.js" %}
+{% include "components/estimate-chip/estimate-chip.js" %}
 let estimateGen = 0;
 let estimateTimer = 0;
 let estimatePending = false;
@@ -1070,7 +1070,7 @@ form.addEventListener("input", (e) => {
 });
 
 // --- Event names (same cache and refresh as Events) -------------------
-{% include "_mapping_checks.js" %}
+{% include "components/mapping-checks/mapping-checks.js" %}
 function catalogLookbackDays() {
   const n = Number(document.getElementById("catalog_lookback_days").value);
   return Number.isFinite(n) && n >= 0 ? n : 90;
@@ -1112,7 +1112,7 @@ if (HAS_EVENT_COLUMN) {
 }
 
 // --- Mascot (the Events cat, same kinds) ------------------------------
-{% include "_mascot.js" %}
+{% include "components/mascot/mascot.js" %}
 let failCopy = null;
 function setRunningCopy(copy) {
   if (!catReduceMotion()) {

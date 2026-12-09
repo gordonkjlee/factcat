@@ -474,7 +474,7 @@ def test_the_closed_head_says_the_same_thing_server_side_and_in_js():
     from pathlib import Path
 
     templates = Path(__file__).resolve().parents[1] / "factcat_app" / "templates"
-    html = (templates / "_volume_pane.html").read_text(encoding="utf-8")
-    js = (templates / "_volume_pane.js").read_text(encoding="utf-8")
+    html = (templates / "components" / "volume-pane" / "volume-pane.html").read_text(encoding="utf-8")
+    js = (templates / "components" / "volume-pane" / "volume-pane.js").read_text(encoding="utf-8")
     copy = "Not counted while closed"
     assert copy in html and f'el.textContent = "{copy}";' in js

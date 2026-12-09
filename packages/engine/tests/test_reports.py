@@ -183,7 +183,7 @@ def test_form_key_lists_are_disjoint_and_every_mapping_key_is_placed():
 def _events_page_posts() -> set[str]:
     page = (TEMPLATES / "index.html").read_text(encoding="utf-8")
     form = page[page.index('<form id="f"'):page.index("</form>")]
-    for partial in re.findall(r'{% include "(_[a-z_]+\.html)" %}', form):
+    for partial in re.findall(r'{% include "(components/[a-z-]+/[a-z-]+\.html)" %}', form):
         form += (TEMPLATES / partial).read_text(encoding="utf-8")
     body = page[page.index("function payload() {"):]
     body = body[:body.index("\n}\n")]

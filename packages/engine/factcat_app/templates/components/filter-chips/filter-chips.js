@@ -1,3 +1,8 @@
+{#- Filter chips on a report card: column, operator and value, with operators from FILTER_UI.
+    Requires: chipColumns, formChanged, FILTER_UI
+    Provides: columnType, filterFamily, fillOps, syncChip, addChip, readChip, .chip
+    Used by: funnel.html, retention.html
+-#}
 // Filter chips on a report card: column, operator, value. The page supplies
 // chipColumns() (the table the card reads) and formChanged().
 function columnType(name) {

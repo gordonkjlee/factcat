@@ -1,5 +1,10 @@
-{# The saved-report strip: name, state, Save and a menu. fcReportStrip() repaints
-   the same branches after each change, so the two must stay in step. #}
+{#- The saved-report strip: name, state, Save and a menu. fcReportStrip() repaints
+    the same branches after each change, so the two must stay in step.
+    Requires: fcReportStrip, report_title
+    Context: report
+    Provides: #report-strip, #report-name, #report-state, #report-save, #report-menu, #report-ask, .report-strip
+    Used by: index.html, reports.html
+#}
 {% set off = 'true' if report.error or not report.id else 'false' %}
     <div id="report-strip" class="report-strip" data-kind="{{ report.kind }}" data-id="{{ report.id }}" data-name="{{ report.name }}" data-state="{{ report.state }}">
       <input id="report-name" class="report-name" type="text" aria-label="Report name" maxlength="120" autocomplete="off" spellcheck="false" value="{{ report.name }}" placeholder="{{ report_title }}" title="{{ report.name or report_title }}">
