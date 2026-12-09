@@ -305,12 +305,12 @@ CHROME = {
         "event_or": "or",
         "add_group_event": "Add event",
         "breakdown": "Break down by",
-        "breakdown_each": "Break down each series",
+        "breakdown_each": "Break down each series separately",
         "series_th": "Series",
         "add_breakdown": "Add breakdown",
         "sql_expr": "SQL expression",
         "sql_expr_ellipsis": "SQL expression…",
-        "bd_value_at": "Value at",
+        "bd_value_at": "Value as of",
         "bd_at_event": "each event",
         "bd_at_range_start": "range start",
         "bd_at_range_end": "range end",
@@ -319,7 +319,7 @@ CHROME = {
         "bd_if_missing": "If missing",
         "bd_missing_null": "leave (null)",
         "bd_missing_fill": "fill from history",
-        "bd_fill_from": "Fill from",
+        "bd_fill_from": "Take value from",
         "bd_fill_any": "(any event)",
         "bd_fill_charted": "(charted events)",
         "bd_fill_series": "(this series' events)",
@@ -349,12 +349,12 @@ CHROME = {
         "event_or": "`OR`",
         "add_group_event": "Add event",
         "breakdown": "`GROUP BY`",
-        "breakdown_each": "`GROUP BY` each series",
+        "breakdown_each": "`GROUP BY` per series",
         "series_th": "`series`",
         "add_breakdown": "`GROUP BY`",
         "sql_expr": "`SQL`",
         "sql_expr_ellipsis": "`SQL`…",
-        "bd_value_at": "value at",
+        "bd_value_at": "value as of",
         "bd_at_event": "each row",
         "bd_at_range_start": "range start",
         "bd_at_range_end": "range end",
@@ -363,7 +363,7 @@ CHROME = {
         "bd_if_missing": "if `NULL`",
         "bd_missing_null": "keep `NULL`",
         "bd_missing_fill": "fill from history",
-        "bd_fill_from": "fill from",
+        "bd_fill_from": "take value from",
         # Same in both vocabs: this select's register is events (its
         # neighbours are "(charted events)" and literal event names), and
         # "any row" hid the load-bearing fact that the search spans
@@ -394,6 +394,165 @@ CHROME = {
         "filter_sql": "`SQL`",
     },
 }
+
+# What a control's current choice does (desc_*), the concept behind it (tip_*,
+# a list of paragraphs and [term, text] bullets), the chart subtitle (sub_*) and
+# the chart footnotes (foot_*). The page fills {entity}, {An_entity},
+# {an_entity}, {event} and {n}; the server fills the subtitle and footnotes.
+_EXPLAIN_COMMON: dict[str, Any] = {
+    "desc_each_off": "Off: every series is split by the same column below.",
+    "desc_each_on": "On: each series card has its own breakdown.",
+    "desc_at_range_start": "Each {entity} counts in one group: its value at the start of the range.",
+    "desc_at_range_end": "Each {entity} counts in one group: its value at the end of the range.",
+    "desc_at_first_record": "Each {entity} counts in one group: the first value it ever had, even before this range.",
+    "desc_at_latest_record": (
+        "Each {entity} counts in one group: its latest value, even after this range. "
+        "Can change as new data arrives."
+    ),
+    "desc_fill_any": "Any event of this {entity} may supply it, including events not on this chart.",
+    "desc_fill_charted": "Only events charted here supply it; series filters do not narrow it.",
+    "desc_fill_series": "Only this series' events supply it.",
+    "desc_fill_expr": "Only rows matching this condition supply it.",
+    "desc_top": "Up to {n} lines, plus (other) and (null) when present.",
+    "desc_top_no_other": "Up to {n} lines, plus (null) when present.",
+    "tip_other": [
+        "On: the groups past the top N are counted together as one (other) line.",
+        "Off: they are left off the chart, which then shows the top N only.",
+        "(null) is never folded into (other).",
+    ],
+    "sub_top_other": "Top {n} {col} values; the rest in (other)",
+    "sub_top_hidden": "Top {n} {col} values; the rest not shown",
+    "sub_as_of": "{col} as of {at}",
+    "sub_filled": ", filled from {source}",
+    "sub_fill_charted": "charted events",
+    "sub_fill_series": "this series' events",
+    "sub_fill_expr": "rows matching {expr}",
+    "sub_more_one": "+{n} more filter",
+    "sub_more": "+{n} more filters",
+    "foot_approx": "Uniques approximate (about ±1%).",
+    "foot_zone": "Times in {zone}.",
+    "foot_week": "Weeks start on {day}.",
+    # The export's own: on screen the partial point's tooltip says it.
+    "foot_partial": "Last point is partial, through today.",
+    "foot_partial_hour": "Last point is partial, through this hour.",
+}
+
+EXPLAIN: dict[str, dict[str, Any]] = {
+    "plain": {
+        **_EXPLAIN_COMMON,
+        "desc_at_event": (
+            "Each event counts under the value it carries. "
+            "{An_entity} that changed counts in both groups."
+        ),
+        "desc_missing_null": "An event with no value counts under (null).",
+        "desc_missing_fill": "An event with no value takes this {entity}'s last earlier value.",
+        "desc_fill_named": "Only {event} events supply that value.",
+        "tip_section": [
+            "Splits each series into one line per value of a column, such as country or plan.",
+            "Top N keeps the biggest groups. (null) is its own group: events with no value. "
+            "To leave it out, filter the column with is not null.",
+        ],
+        "tip_value_at": [
+            "A column such as plan or country can change over time. "
+            "This picks which of {an_entity}'s values decides its group.",
+            ["each event", "the value on the event itself. {An_entity} that changed counts in both groups."],
+            ["range start / end", "the value the {entity} had then, so it counts once."],
+            [
+                "first / latest ever",
+                "from its whole history, even outside the range. Latest can change as new data arrives.",
+            ],
+            "All but the first read the column's full history; the estimate shows the cost.",
+        ],
+        "tip_if_missing": [
+            "Only for events that carry no value in this column.",
+            ["leave (null)", "the event counts under (null)."],
+            [
+                "fill from history",
+                "it takes the most recent earlier value in this {entity}'s history. At range start "
+                "or end, {an_entity} with none takes its first recorded value, possibly after the range.",
+            ],
+        ],
+        "tip_fill_from": [
+            "Where the value is looked up. The event's own value still wins when it has one.",
+            ["(any event)", "any event of the {entity}, including events not on this chart."],
+            ["(charted events)", "the events charted here; series filters do not narrow it."],
+            ["(this series' events)", "in a series card, that series' events only."],
+            ["an event name", "that event only."],
+            ["SQL expression…", "only rows matching a condition you write."],
+        ],
+        "sub_at_range_start": "range start",
+        "sub_at_range_end": "range end",
+        "sub_at_first_record": "first ever",
+        "sub_at_latest_record": "latest ever",
+    },
+    "sql": {
+        **_EXPLAIN_COMMON,
+        "desc_at_event": (
+            "Each row counts under the value it carries. "
+            "{An_entity} that changed counts in both groups."
+        ),
+        "desc_missing_null": "A `NULL` counts under (null).",
+        "desc_missing_fill": "A `NULL` takes this {entity}'s last earlier value.",
+        "desc_fill_named": "Only `{event}` events supply that value.",
+        "tip_section": [
+            "One line per value of the `GROUP BY` column, in each series.",
+            "Top N keeps the biggest groups. `NULL` is its own group, (null). "
+            "To leave it out, filter the column with `IS NOT NULL`.",
+        ],
+        "tip_value_at": [
+            "A column such as plan or country can change over time. "
+            "This picks which of {an_entity}'s values decides its group.",
+            [
+                "each row",
+                "the value on the row itself, as a plain `GROUP BY`. "
+                "{An_entity} that changed counts in both groups.",
+            ],
+            ["range start / end", "the value the {entity} had then, so it counts once."],
+            [
+                "first / last non-null ever",
+                "from its whole history, even outside the range. The last can change as new data arrives.",
+            ],
+            "All but the first read the column's full history; the estimate shows the cost.",
+        ],
+        "tip_if_missing": [
+            "Only for rows where the column is `NULL`.",
+            ["keep `NULL`", "the row counts under (null)."],
+            [
+                "fill from history",
+                "it takes the most recent earlier value in this {entity}'s history. At range start "
+                "or end, {an_entity} with none takes its first recorded value, possibly after the range.",
+            ],
+        ],
+        "tip_fill_from": [
+            "Where the value is looked up. The row's own value still wins when it has one.",
+            ["(any event)", "any event of the {entity}, including events not on this chart."],
+            ["(charted events)", "the events charted here; series filters do not narrow it."],
+            ["(this series)", "in a series card, that series' events only."],
+            ["an event name", "that event only."],
+            ["`SQL`…", "only rows matching a condition you write."],
+        ],
+        "sub_at_range_start": "range start",
+        "sub_at_range_end": "range end",
+        "sub_at_first_record": "first non-null ever",
+        "sub_at_latest_record": "last non-null ever",
+    },
+}
+
+
+def _cased(value: Any, case: str) -> Any:
+    if isinstance(value, str):
+        return _sql_letter_case(value, case)
+    if isinstance(value, list):
+        return [_cased(v, case) for v in value]
+    return value
+
+
+def explain_copy(vocab: str = "plain", sql_case: str = "upper") -> dict[str, Any]:
+    """The EXPLAIN table in one wording, SQL marks letter-cased as the chrome is."""
+    if vocab != "sql":
+        return dict(EXPLAIN["plain"])
+    return {key: _cased(value, sql_case) for key, value in EXPLAIN["sql"].items()}
+
 
 FILTER_TYPE_FAMILY: dict[str, str] = {
     "STRING": "string",
@@ -521,6 +680,7 @@ def filter_ui(prefs: dict[str, Any] | None = None) -> dict[str, Any]:
         "chrome": chrome,
         "chrome_html": {key: str(sql_chrome(value)) for key, value in chrome.items()},
         "chrome_plain": {key: sql_plain(value) for key, value in chrome.items()},
+        "explain": explain_copy(vocab, sql_case),
         "vocab": vocab,
         "sql_case": sql_case,
         "sql_neq": sql_neq,

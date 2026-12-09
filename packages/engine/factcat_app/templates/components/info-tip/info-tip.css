@@ -1,0 +1,19 @@
+    /* The help (i) and its toggletip. button.info-tip-btn outranks the global
+       button rule (margin, padding, fill), as .linkish does. */
+    button.info-tip-btn {
+      display: inline-flex; align-items: center; justify-content: center; flex: none;
+      width: 1rem; height: 1rem; margin: 0 0 0 0.3rem; padding: 0;
+      border: 1px solid var(--fc-slate); border-radius: 50%; background: transparent;
+      color: var(--fc-slate); font: 600 0.62rem/1 Georgia, serif; vertical-align: middle; cursor: pointer;
+    }
+    button.info-tip-btn[aria-expanded="true"] { background: var(--fc-ink); border-color: var(--fc-ink); color: var(--fc-snow); }
+    .info-tip {
+      margin: 0.3rem 0 0.4rem; padding: 0.5rem 0.6rem; background: var(--fc-snow);
+      border: 1px solid var(--fc-line); border-left: 3px solid var(--fc-ochre);
+      font-size: 0.74rem; line-height: 1.4; color: var(--fc-ink); font-weight: 400;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); text-transform: none; letter-spacing: normal;
+    }
+    .info-tip[hidden] { display: none !important; }
+    .info-tip p { margin: 0 0 0.35rem; }
+    .info-tip p:last-child, .info-tip ul:last-child { margin-bottom: 0; }
+    .info-tip ul { margin: 0 0 0.35rem 1rem; padding: 0; }

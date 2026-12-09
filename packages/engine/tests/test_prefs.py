@@ -118,8 +118,8 @@ def test_filter_ui_sql_vocab():
     assert ui["chrome"]["breakdown"] == "`GROUP BY`"
     assert ui["chrome_plain"]["breakdown"] == "GROUP BY"
     assert ui["chrome"]["add_breakdown"] == "`GROUP BY`"
-    assert ui["chrome"]["breakdown_each"] == "`GROUP BY` each series"
-    assert ui["chrome_plain"]["breakdown_each"] == "GROUP BY each series"
+    assert ui["chrome"]["breakdown_each"] == "`GROUP BY` per series"
+    assert ui["chrome_plain"]["breakdown_each"] == "GROUP BY per series"
     assert ui["chrome"]["any_of"] == "`OR`"
     assert ui["chrome"]["event_or"] == "`OR`"
     assert ui["chrome"]["add_group_event"] == "Add event"
@@ -135,7 +135,7 @@ def test_filter_ui_sql_vocab():
     assert ui["chrome"]["property_median"] == "`MEDIAN(x)`"
     assert ui["chrome"]["property_distinct"] == "`AVG(COUNT(DISTINCT x))`"
     assert "fc-sql" in ui["chrome_html"]["breakdown_each"]
-    assert "each series" in ui["chrome_html"]["breakdown_each"]
+    assert "per series" in ui["chrome_html"]["breakdown_each"]
     assert ui["sql_case"] == "upper"
     assert ui["weekdays"][0] == "Mon"
     assert ui["months"][0] == "Jan"
@@ -181,7 +181,7 @@ def test_filter_ui_sql_case_lower():
     assert ui["chrome"]["event_or"] == "`or`"
     assert ui["chrome"]["breakdown"] == "`group by`"
     assert ui["chrome"]["add_breakdown"] == "`group by`"
-    assert ui["chrome"]["breakdown_each"] == "`group by` each series"
+    assert ui["chrome"]["breakdown_each"] == "`group by` per series"
     assert ui["chrome"]["add_group_event"] == "Add event"
     assert ui["chrome_plain"]["volume"] == "count(*)"
     assert ui["chrome_plain"]["unique"] == "count(distinct id)"

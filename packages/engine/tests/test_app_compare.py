@@ -1256,6 +1256,8 @@ def test_without_a_comparison_the_run_is_what_it_was(api):
         "active_note": None,
         "rows": [dict(row, incomplete=False) for row in PLAIN_ROWS],
         "series_order": [],
+        "subtitle": [],
+        "footnotes": [],
         "truncated": False,
         "limit": 1_000_000,
     }

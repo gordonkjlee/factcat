@@ -23,6 +23,8 @@ the includes to each other.
 | [report-range](report-range/) | A report screen's date range, saved as that screen's own object | `{% set range_label %}` | funnel.html, retention.html |
 | [report-strip](report-strip/) | The saved-report strip: name, state, Save and the actions menu | `fcReportStrip` (static/reports.js), `{% set report_title %}`, route context `report` | index.html (Events), reports.html |
 | [volume-pane](volume-pane/) | Event volume: rows per charted event per period, under the chart | the Events run machinery (`payload`, `estimateKey`, `syncCostGate`, …; full list in the contract) | index.html (Events) |
+| [info-tip](info-tip/) | A help (i) beside a control's label, opening a toggletip in flow under the control; one open at a time, Esc closes | `appendMarked`; the page fills a tip's text on `info-tip-open` | index.html (Events) |
+| [chart-subtitle](chart-subtitle/) | The line under a chart's title: the server's clauses for what was counted, at most two lines | `FILTER_UI`, `#chart-subtitle`; clauses from `chart_subtitle` in the run response | index.html (Events) |
 
 ## Shared scripts
 
