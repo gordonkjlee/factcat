@@ -14,7 +14,8 @@ an indented one lives inside an IIFE or another function and cannot collide
 Mutations that must fail:
 - delete a component's row from the README -> test_every_component_has_an_index_row
 - delete a contract's ``Provides:`` line -> test_every_component_states_its_contract
-- add ``function fmtInt`` to reports.html -> test_duplicated_page_functions_only_shrink
+- add ``function fmtInt`` (a third copy) or ``function readRange`` (a new one) to
+  reports.html -> test_duplicated_page_functions_only_shrink
 - delete retention.html's ``fmtPct`` (leaving its KNOWN_COPIES entry) -> same test
 - name a function under ``Provides:`` that the component lacks -> test_provides_are_defined
 - drop ``chipColumns`` from funnel.html -> test_requires_are_defined_by_every_including_page
@@ -36,46 +37,122 @@ INDEX = COMPONENTS / "README.md"
 RUN_TOOLBAR = "run/estimate toolbar copied into each report page; to become a component"
 
 # Page functions defined in more than one file that are copies (or name
-# collisions), not hooks a component requires. Only ever remove entries.
+# collisions), not hooks a component requires: name -> (the files, why).
+# Entries only ever shrink: a new file with the name fails as surely as a new name.
 KNOWN_COPIES = {
-    "authBody": "Events and Setup each build the catalog connection body; Setup's covers every kind",
-    "cancelEstimate": RUN_TOOLBAR,
-    "capBlocked": RUN_TOOLBAR,
-    "estimateKey": RUN_TOOLBAR,
-    "hideEstimate": RUN_TOOLBAR,
-    "runEstimate": RUN_TOOLBAR,
-    "scheduleEstimate": RUN_TOOLBAR,
-    "setEstimatePending": RUN_TOOLBAR,
-    "setRunningCopy": RUN_TOOLBAR,
-    "startRunButtonDots": RUN_TOOLBAR,
-    "stopRunButtonDots": RUN_TOOLBAR,
-    "syncCostGate": RUN_TOOLBAR,
-    "payload": "each report's request body; a Requires hook once the run toolbar is a component",
-    "formIncomplete": "each report's own form check; a Requires hook once the run toolbar is a component",
-    "compileSql": "SQL pane copied into each report page; to become a component",
-    "showSql": "SQL pane copied into each report page; to become a component",
-    "renderTable": "each report fills its own table pane under one name; the pane is to become a component",
-    "selectTab": "Chart/Table/SQL tabs copied between Funnel and Retention",
-    "drawChart": "same name, different chart: Events' series and Funnel's bars",
-    "catalogLookbackDays": "lookback read from the page's hidden field, copied into each report page",
-    "cssToken": "theme-token reader copied into each report page; to become a shared helper",
-    "decimalChar": "Preferences' decimal separator read, copied into each page; to become a shared helper",
-    "thousandChar": "Preferences' thousands separator read, copied into each page; to become a shared helper",
-    "fmtInt": "number formatting copied between Funnel and Retention; to become a shared helper",
-    "fmtPct": "percentage formatting copied between Funnel and Retention; to become a shared helper",
-    "dayLabel": "date label copied between Funnel and Retention, each with its own year rule",
-    "fillSelect": "three different select fillers under one name (Events, Retention, Setup)",
-    "setError": "the form's error line, copied into every page; Setup and Preferences also toast it",
-    "readCard": "Events and Retention each read their own event card; the card is to be extracted from Events",
-    "columnType": "Events' filter row keeps its own lookup beside filter-chips, which it should replace",
-    "choiceFromSaved": "Events' own range picker beside report-range, reading Events' saved keys",
-    "writeDestReady": "Setup checks its own form fields; mapping-checks reads a report page's hidden ones",
-    "loadStep": "Retention's another-table picker copies Setup's catalog steps; to become a component",
-    "stepReady": "Retention's another-table picker copies Setup's catalog steps; to become a component",
-    "typeSet": "Retention's another-table picker copies Setup's column-type sets; to become a component",
-    "setLoading": "Retention's another-table picker copies Setup's loading hint; to become a component",
-    "scheduleSave": "Setup and Preferences each wrap save.js's autosave; to move into save.js",
-    "setStatus": "Setup and Preferences each wrap save.js's save toast; to move into save.js",
+    "authBody": (
+        "index.html setup.html",
+        "Events and Setup each build the catalog connection body; Setup's covers every kind",
+    ),
+    "cancelEstimate": ("funnel.html index.html retention.html", RUN_TOOLBAR),
+    "capBlocked": ("funnel.html index.html retention.html", RUN_TOOLBAR),
+    "estimateKey": ("funnel.html index.html retention.html", RUN_TOOLBAR),
+    "hideEstimate": ("funnel.html retention.html", RUN_TOOLBAR),
+    "runEstimate": ("funnel.html index.html retention.html", RUN_TOOLBAR),
+    "scheduleEstimate": ("funnel.html index.html retention.html", RUN_TOOLBAR),
+    "setEstimatePending": ("funnel.html index.html retention.html", RUN_TOOLBAR),
+    "setRunningCopy": ("funnel.html index.html retention.html", RUN_TOOLBAR),
+    "startRunButtonDots": ("funnel.html index.html retention.html", RUN_TOOLBAR),
+    "stopRunButtonDots": ("funnel.html index.html retention.html", RUN_TOOLBAR),
+    "syncCostGate": ("funnel.html index.html retention.html", RUN_TOOLBAR),
+    "payload": (
+        "funnel.html index.html retention.html",
+        "each report's request body; a Requires hook once the run toolbar is a component",
+    ),
+    "formIncomplete": (
+        "funnel.html retention.html",
+        "each report's own form check; a Requires hook once the run toolbar is a component",
+    ),
+    "compileSql": (
+        "funnel.html index.html retention.html",
+        "SQL pane copied into each report page; to become a component",
+    ),
+    "showSql": (
+        "funnel.html index.html retention.html",
+        "SQL pane copied into each report page; to become a component",
+    ),
+    "renderTable": (
+        "funnel.html index.html retention.html",
+        "each report fills its own table pane under one name; the pane is to become a component",
+    ),
+    "selectTab": ("funnel.html retention.html", "Chart/Table/SQL tabs copied between Funnel and Retention"),
+    "drawChart": ("funnel.html index.html", "same name, different chart: Events' series and Funnel's bars"),
+    "catalogLookbackDays": (
+        "funnel.html index.html retention.html",
+        "lookback read from the page's hidden field, copied into each report page",
+    ),
+    "cssToken": (
+        "funnel.html index.html retention.html",
+        "theme-token reader copied into each report page; to become a shared helper",
+    ),
+    "decimalChar": (
+        "funnel.html index.html preferences.html retention.html",
+        "Preferences' decimal separator read, copied into each page; to become a shared helper",
+    ),
+    "thousandChar": (
+        "funnel.html index.html preferences.html retention.html",
+        "Preferences' thousands separator read, copied into each page; to become a shared helper",
+    ),
+    "fmtInt": (
+        "funnel.html retention.html",
+        "number formatting copied between Funnel and Retention; to become a shared helper",
+    ),
+    "fmtPct": (
+        "funnel.html retention.html",
+        "percentage formatting copied between Funnel and Retention; to become a shared helper",
+    ),
+    "dayLabel": (
+        "funnel.html retention.html",
+        "date label copied between Funnel and Retention, each with its own year rule",
+    ),
+    "fillSelect": (
+        "index.html retention.html setup.html",
+        "three different select fillers under one name (Events, Retention, Setup)",
+    ),
+    "setError": (
+        "funnel.html index.html preferences.html retention.html setup.html",
+        "the form's error line, copied into every page; Setup and Preferences also toast it",
+    ),
+    "readCard": (
+        "index.html retention.html",
+        "Events and Retention each read their own event card; the card is to be extracted from Events",
+    ),
+    "columnType": (
+        "components/filter-chips/filter-chips.js index.html",
+        "Events' filter row keeps its own lookup beside filter-chips, which it should replace",
+    ),
+    "choiceFromSaved": (
+        "components/report-range/report-range.js index.html",
+        "Events' own range picker beside report-range, reading Events' saved keys",
+    ),
+    "writeDestReady": (
+        "components/mapping-checks/mapping-checks.js setup.html",
+        "Setup checks its own form fields; mapping-checks reads a report page's hidden ones",
+    ),
+    "loadStep": (
+        "retention.html setup.html",
+        "Retention's another-table picker copies Setup's catalog steps; to become a component",
+    ),
+    "stepReady": (
+        "retention.html setup.html",
+        "Retention's another-table picker copies Setup's catalog steps; to become a component",
+    ),
+    "typeSet": (
+        "retention.html setup.html",
+        "Retention's another-table picker copies Setup's column-type sets; to become a component",
+    ),
+    "setLoading": (
+        "retention.html setup.html",
+        "Retention's another-table picker copies Setup's loading hint; to become a component",
+    ),
+    "scheduleSave": (
+        "preferences.html setup.html",
+        "Setup and Preferences each wrap save.js's autosave; to move into save.js",
+    ),
+    "setStatus": (
+        "preferences.html setup.html",
+        "Setup and Preferences each wrap save.js's save toast; to move into save.js",
+    ),
 }
 
 _HEADER = re.compile(r"\A\{#-?(.*?)-?#\}", re.S)
@@ -253,13 +330,19 @@ def _hook_owners(name: str) -> set[str]:
     return owners
 
 
+def _known_files(name: str) -> set[str]:
+    return {f if f.startswith("static/") else f"templates/{f}" for f in KNOWN_COPIES[name][0].split()}
+
+
 def test_duplicated_page_functions_only_shrink():
     duplicated = {n: files for n, files in _definitions().items() if len(files) > 1}
     hooks = {n for n, files in duplicated.items() if files <= _hook_owners(n)}
-    new = sorted(n for n in duplicated if n not in hooks and n not in KNOWN_COPIES)
+    new = sorted(n for n in duplicated if n not in hooks
+                 and (n not in KNOWN_COPIES or not duplicated[n] <= _known_files(n)))
     assert not new, (
         "defined in more than one file: include a component, or list the name under a "
         f"component's Requires if every page must supply it: {[(n, sorted(duplicated[n])) for n in new]}"
     )
-    gone = sorted(n for n in KNOWN_COPIES if n not in duplicated or n in hooks)
-    assert not gone, f"no longer a copy, remove from KNOWN_COPIES: {gone}"
+    gone = sorted(n for n in KNOWN_COPIES
+                  if n in hooks or duplicated.get(n, set()) != _known_files(n))
+    assert not gone, f"fewer copies than KNOWN_COPIES lists; strike them from the entry: {gone}"
