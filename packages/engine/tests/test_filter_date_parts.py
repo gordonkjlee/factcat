@@ -236,8 +236,6 @@ def test_every_adapter_has_expected_spellings():
     [
         # DuckDB's ISO week reaches BigQuery as the Sunday-based WEEK.
         ("EXTRACT(WEEK FROM d)", "bigquery", "EXTRACT(WEEK FROM d)"),
-        # DuckDB's weekofyear becomes a BigQuery function that does not exist.
-        ("WEEKOFYEAR(d)", "bigquery", "WEEK_OF_YEAR(d)"),
         # WEEK(d) is not a BigQuery function.
         ("WEEK(d)", "bigquery", "WEEK(d)"),
         # %V is right on BigQuery, but Snowflake's TO_CHAR has no such format.
@@ -247,8 +245,10 @@ def test_every_adapter_has_expected_spellings():
 def test_sqlglot_cannot_emit_an_iso_week(source, dialect, wrong):
     """Why ``iso_week`` is written per dialect. DuckDB has no ``ISOWEEK``
     specifier, and each DuckDB spelling it does have comes out of sqlglot wrong
-    for at least one shipped warehouse. If a case goes red, sqlglot has learned
-    that spelling: check every dialect before moving onto ``transpile``."""
+    for at least one shipped warehouse. ``WEEKOFYEAR`` is left out: newer sqlglot
+    spells it right for BigQuery, older releases the package still accepts do
+    not. If a case goes red, sqlglot has learned that spelling: check every
+    dialect, and the oldest accepted sqlglot, before moving onto ``transpile``."""
     import sqlglot
 
     with pytest.raises(duckdb.Error):
