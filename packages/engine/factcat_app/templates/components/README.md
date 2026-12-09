@@ -11,6 +11,10 @@ passes to the template, `Provides:` is what the component defines for the page, 
 is every page that includes it. `tests/test_components.py` holds this index, those contracts and
 the includes to each other.
 
+To see every component in its main states, light and dark: `python -m pytest -m ui tests/ui/test_gallery.py`
+from `packages/engine` (needs `playwright` and `python -m playwright install chromium`), then open `test-results/ui/gallery/index.html`. CI builds the same gallery on every run
+and uploads it in the `ui-screenshots` artifact.
+
 | Component | For | Page supplies | Used by |
 |---|---|---|---|
 | [mascot](mascot/) | The chart's empty state: one cat whose pose follows the query state | `setChartEmpty(kind)`, `#chart-empty`, `#waiting-cat`, `#empty-copy` | index.html (Events), funnel.html, retention.html |
