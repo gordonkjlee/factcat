@@ -27,3 +27,5 @@
     .event-card .card-sql[hidden], .event-card .event-card-name[hidden],
     .event-card .card-mode[hidden], .event-card .event-card-remove[hidden] { display: none !important; }
     .cfg-section-body > .hint { margin: 0.1rem 0 0; font-size: 0.72rem; line-height: 1.45; }
+    /* Filters line up under the event, past the number. */
+    .event-card:has(> .event-card-head > .card-n) > .event-card-filters { margin-left: 1.65rem; }
