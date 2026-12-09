@@ -1,0 +1,56 @@
+{#- The card a series, a step or a cohort condition sits in, and the labelled add control under the cards.
+    Requires: none
+    Context: none
+    Provides: .event-card, .event-card-head, .event-card-name, .event-card-filters, .fc-plus, .fc-plus-labeled, .fc-plus-row
+    Used by: index.html, funnel.html, retention.html
+#}    .fc-plus-labeled {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      width: 100%;
+      margin: 0.35rem 0 0;
+      padding: 0;
+      background: none;
+      border: none;
+      color: var(--fc-ochre-deep);
+      font: inherit;
+      font-size: 0.75rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .fc-plus-labeled .fc-plus {
+      cursor: inherit;
+      box-shadow: none;
+    }
+    .fc-plus-labeled:hover { color: var(--fc-ink); }
+    .fc-plus-labeled:hover .fc-plus {
+      border-color: var(--fc-ochre);
+      color: var(--fc-ink);
+      background: var(--fc-paper);
+    }
+    .event-card, .event-group {
+      border: 1px solid var(--fc-line); background: var(--fc-paper);
+      padding: 0.5rem 0.55rem 0.4rem; margin: 0 0 0.5rem;
+    }
+    .event-group { padding-bottom: 0.5rem; }
+    .event-card-head, .event-group-head {
+      display: flex; align-items: center; gap: 0.35rem;
+    }
+    /* The event name is what a card is: it keeps a readable floor and the
+       measure and Remove wrap below it rather than squeeze it. */
+    .event-card-head { flex-wrap: wrap; }
+    .event-card-head .event-card-name { flex: 1 1 8rem; margin: 0; min-width: 8rem; }
+    .event-card-head .series-measure,
+    .event-group-head .series-measure {
+      flex: 0 1 11rem; width: auto; min-width: 7rem; margin: 0; font-size: 0.8rem;
+    }
+    .event-group-title { font-size: 0.75rem; font-weight: 600; color: var(--fc-slate); flex: 0 0 auto; }
+    .event-card-filters {
+      margin: 0.2rem 0 0;
+    }
+    .event-card-filters:has(.filter-line) {
+      margin-left: 0.15rem;
+      padding-left: 0.55rem;
+      border-left: 2px solid var(--fc-line);
+    }

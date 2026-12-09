@@ -123,6 +123,11 @@ CACHE_KEYS = {
 PANE_AND_LAYOUT_KEYS = {
     "pane_chart_open", "pane_table_open", "pane_sql_open", "pane_volume_open", "layout_config_px",
     "layout_config_collapsed", "layout_chart_px",
+    # Funnel's and Retention's own, under each screen's prefix.
+    *(f"{screen}_{key}" for screen in ("funnel", "retention") for key in (
+        "pane_chart_open", "pane_table_open", "pane_sql_open", "layout_config_px",
+        "layout_config_collapsed", "layout_chart_px")),
+    "retention_pane_cohorts_open",
 }
 # Read from old files only; the Events page does not post them.
 LEGACY_KEYS = {"lookback_days", "range_preset", "breakdown_at"}

@@ -7,151 +7,8 @@
   <script src="/static/reports.js"></script>
 {% endblock %}
 {% block extra_css %}
-    main.workspace {
-      display: block;
-      flex: 1;
-      min-height: 0;
-    }
-    form.workspace-form {
-      display: grid;
-      grid-template-columns: var(--fc-config-col, 22rem) 0 minmax(0, 1fr);
-      height: 100%;
-      min-height: 0;
-    }
-    form.workspace-form.config-collapsed { grid-template-columns: 0 0 minmax(0, 1fr); }
-    form.workspace-form.config-collapsed .filters { display: none; }
-    .filters { background: var(--fc-snow); padding: 1.25rem; border-right: 1px solid var(--fc-line); overflow-y: auto; min-height: 0; grid-column: 1; grid-row: 1; }
-    .col-divider { grid-column: 2; grid-row: 1; }
-    .results { grid-column: 3; grid-row: 1; }
-    .col-divider {
-      cursor: col-resize;
-      position: relative;
-      width: 9px;
-      margin-left: -5px;
-      z-index: 25;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      touch-action: none;
-      min-height: 0;
-    }
-    .col-divider::before {
-      content: "";
-      position: absolute;
-      left: 50%;
-      top: 0;
-      bottom: 0;
-      width: 2px;
-      transform: translateX(-50%);
-      background: var(--fc-ochre);
-      opacity: 0;
-    }
-    .col-divider:hover::before, .col-divider.dragging::before { opacity: 1; }
-    form.workspace-form.config-collapsed .col-divider {
-      cursor: default;
-      width: 1.5rem;
-      margin-left: 0;
-      justify-content: flex-start;
-    }
-    form.workspace-form.config-collapsed .col-divider::before { display: none; }
-    form.workspace-form.config-collapsed .col-toggle {
-      width: 1.35rem;
-      height: 3.5rem;
-      border-left: 0;
-      border-radius: 0 0.5rem 0.5rem 0;
-      color: var(--fc-ink);
-      border-color: var(--fc-slate);
-      box-shadow: 0 1px 4px color-mix(in srgb, var(--fc-ink) 22%, transparent);
-    }
-    .col-flyout {
-      position: absolute;
-      left: calc(100% + 0.3rem);
-      top: 50%;
-      transform: translateY(-50%);
-      display: flex;
-      flex-direction: column;
-      gap: 0.2rem;
-      padding: 0.25rem;
-      background: var(--fc-snow);
-      border: 1px solid var(--fc-line);
-      border-radius: 0.4rem;
-      box-shadow: 0 0.35rem 1rem color-mix(in srgb, var(--fc-ink) 18%, transparent);
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.12s ease 0.18s;
-      z-index: 30;
-    }
-    .col-divider:hover .col-flyout, .col-flyout:hover {
-      opacity: 1;
-      pointer-events: auto;
-    }
-    .col-divider.dragging .col-flyout { opacity: 0; pointer-events: none; }
-    .col-flyout button {
-      margin: 0;
-      padding: 0.3rem;
-      width: 1.7rem;
-      height: 1.7rem;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      background: var(--fc-snow);
-      color: var(--fc-slate);
-      border: 0;
-      border-radius: 0.3rem;
-      cursor: pointer;
-    }
-    .col-flyout button:hover { background: var(--fc-paper); color: var(--fc-ink); }
-    .col-flyout button svg { width: 0.9rem; height: 0.9rem; display: block; }
-    .col-toggle {
-      margin: 0;
-      padding: 0;
-      position: relative;
-      z-index: 1;
-      width: 1.05rem;
-      height: 2.75rem;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      background: var(--fc-snow);
-      color: var(--fc-slate);
-      border: 1px solid var(--fc-line);
-      border-radius: 0.5rem;
-      cursor: pointer;
-    }
-    .col-toggle:hover { color: var(--fc-ink); border-color: var(--fc-ochre); }
-    .col-toggle svg { width: 0.7rem; height: 0.7rem; display: block; }
-    .col-toggle .chev-right { display: none; }
-    form.config-collapsed .col-toggle .chev-left { display: none; }
-    form.config-collapsed .col-toggle .chev-right { display: block; }
-    .results-toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: flex-end;
-      gap: 0.45rem 0.85rem;
-      padding: 0.2rem 0.35rem 0.45rem;
-    }
-    .results-toolbar .toolbar-field {
-      display: flex;
-      flex-direction: column;
-      gap: 0.15rem;
-      min-width: 0;
-    }
-    .results-toolbar .toolbar-field label {
-      display: block;
-      margin: 0;
-      font-size: 0.7rem;
-      font-weight: 600;
-      color: var(--fc-slate);
-    }
-    .results-toolbar select,
-    .results-toolbar input[type="number"],
-    .results-toolbar input[type="date"] {
-      width: auto;
-      margin: 0;
-      font-size: 0.8rem;
-    }
-    .results-toolbar #grain { min-width: 9.75rem; }
-    .results-toolbar #range_choice { min-width: 11.5rem; }
+{% include "components/query-panel/query-panel.css" %}
+{% include "components/run-toolbar/run-toolbar.css" %}
     /* A button dressed as the toolbar's selects, at one width: it shows a name, and the list under it the dates. */
     .compare-field { position: relative; }
     .results-toolbar #compare_choice {
@@ -184,136 +41,11 @@
     #compare-list .compare-dates { color: var(--fc-slate); font-size: 0.72rem; font-weight: 400; }
     #compare-list li[aria-disabled="true"] { color: var(--fc-slate); opacity: 0.55; cursor: not-allowed; }
     #compare-list li[aria-disabled="true"]:not([aria-selected="true"]):hover { background: none; }
-    .results-toolbar .toolbar-extras {
-      display: flex;
-      flex-wrap: nowrap;
-      align-items: center;
-      gap: 0.55rem 0.75rem;
-      flex: 1 1 auto;
-      min-width: 0;
-      overflow-x: auto;
-    }
-    .toolbar-cluster {
-      display: flex;
-      flex-wrap: nowrap;
-      align-items: center;
-      gap: 0.35rem;
-      min-width: 0;
-    }
-    .toolbar-cluster label,
-    .toolbar-cluster span {
-      display: inline;
-      margin: 0;
-      font-size: 0.75rem;
-      font-weight: 500;
-      color: var(--fc-ink);
-      white-space: nowrap;
-    }
-    .toolbar-cluster input[type="number"] { width: 4.25rem; }
-    .toolbar-cluster input[type="date"] { width: 9.6rem; }
-    .toolbar-cluster select { width: auto; }
-    .toolbar-cluster input[type="checkbox"] { width: auto; margin: 0; }
-    .results-toolbar #custom_kind { min-width: 8.25rem; }
-    .results-toolbar #run-row {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      margin: 0 0 0 auto;
-      flex-wrap: wrap;
-    }
-    .results-toolbar #run-row button { margin: 0; }
-    .results {
-      display: block;
-      padding: 0 0.5rem 0.5rem;
-      min-height: 0;
-      overflow-y: auto;
-      background: var(--fc-paper);
-    }
-    .results-toolbar {
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      background: var(--fc-paper);
-      margin: 0 -0.5rem 0.5rem;
-      padding: 0.55rem 0.5rem 0.45rem;
-      border-bottom: 1px solid var(--fc-line);
-    }
-    .pane + .pane { margin-top: 0.5rem; }
-    /* The divider's own height provides the chart-table gap; when a closed
-       pane hides it, the next card supplies the same 0.5rem so every
-       inter-card gap is identical in every collapse state. */
-    .row-divider[hidden] + .pane { margin-top: 0.5rem; }
-    .row-divider {
-      height: 0.5rem;
-      cursor: row-resize;
-      touch-action: none;
-      position: relative;
-    }
-    .row-divider::after {
-      content: "";
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      width: 2.5rem;
-      height: 3px;
-      border-radius: 2px;
-      transform: translate(-50%, -50%);
-      background: var(--fc-ochre);
-      opacity: 0;
-    }
-    .row-divider:hover::after, .row-divider.dragging::after { opacity: 1; }
-    .row-divider[hidden] { display: none; }
-    .pane-chart:not(.closed) { height: var(--fc-chart-px, 55vh); min-height: 12rem; }
-    .pane-table:not(.closed) .pane-body { max-height: 75vh; }
-    .pane.closed .pane-body { display: none; }
-    .pane-toggle {
-      margin: 0 0 0 0.25rem;
-      padding: 0.15rem;
-      width: 1.5rem;
-      height: 1.5rem;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      background: none;
-      border: 0;
-      border-radius: 0.25rem;
-      color: var(--fc-slate);
-      cursor: pointer;
-      flex: 0 0 auto;
-    }
-    .pane-toggle:hover { color: var(--fc-ink); background: var(--fc-paper); }
-    .pane-toggle svg { width: 0.85rem; height: 0.85rem; display: block; transition: transform 0.15s ease; }
-    .pane.closed .pane-toggle svg { transform: rotate(-90deg); }
-    .pane-head h2 { cursor: pointer; }
-    .pane {
-      background: var(--fc-snow);
-      border: 1px solid var(--fc-line);
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-    }
-    .pane h2 {
-      margin: 0;
-      padding: 0.45rem 0.75rem;
-      border-bottom: 1px solid var(--fc-line);
-      font-size: 0.7rem;
-    }
-    .pane-body { flex: 1 1 auto; overflow: auto; padding: 0.75rem; min-height: 0; }
-    .pane-sql .pane-body { padding: 0; }
-    .empty { color: var(--fc-slate); font-size: 0.85rem; margin: 0; }
-    .empty.fail { color: var(--fc-alert); white-space: pre-wrap; }
-    .chart-body { position: relative; display: flex; flex-direction: column; }
-    /* Chart.js sizes the canvas from its parent: a wrapper of its own lets the
-       notes under the chart take their height instead of pushing the axis out. */
-    .chart-canvas { position: relative; flex: 1 1 0; min-height: 0; }
-    .chart-canvas:has(> canvas[hidden]) { display: none; }
-    .chart-body canvas { width: 100% !important; height: 100% !important; }
+{% include "components/range-control/range-control.css" %}
+{% include "components/run-toolbar/run-row.css" %}
+{% include "components/report-pane/report-pane.css" %}
 {% include "components/mascot/mascot.css" %}
-    @media (prefers-reduced-motion: reduce) {
-      #waiting-cat { animation: none; }
-      .pane-toggle svg { transition: none; }
-    }
-    #sql { margin: 0; min-height: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.78rem; }
+{% include "components/report-pane/pane-motion.css" %}
     html[data-vocab="sql"] .series-measure,
     html[data-vocab="sql"] #measure {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
@@ -327,22 +59,7 @@
       font-size: 0.8rem;
     }
     .summary { font-size: 0.75rem; color: var(--fc-slate); margin: 0 0 0.75rem; }
-    .pane-head { display: flex; align-items: center; justify-content: flex-start; gap: 0.5rem; padding-right: 0.5rem; }
-    .pane-head .pane-actions { margin-left: auto; }
-    .pane-head h2 { padding-left: 0; }
-    .pane-head h2 { border-bottom: none; padding: 0.45rem 0.75rem; }
-    .pane-actions { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
-    .pane-actions button, .pane-actions select { margin: 0; padding: 0.2rem 0.5rem; font-size: 0.7rem; width: auto; }
-    .pane-actions label { margin: 0; font-weight: 400; display: flex; align-items: center; gap: 0.25rem; }
-    .chart-title {
-      flex: 1; min-width: 8rem; margin: 0; padding: 0.35rem 0.75rem;
-      border: none; border-bottom: 1px solid var(--fc-line); font-size: 0.8rem;
-      font-weight: 600; background: transparent;
-    }
-    #exact-wrap[hidden] { display: none !important; }
-    #run-row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap; }
-    #run-row button { margin-top: 0; }
-    #run-estimate, #table-count { font-size: 0.8rem; color: var(--fc-slate); }
+{% include "components/report-pane/pane-head.css" %}
 {% include "components/estimate-chip/estimate-chip.css" %}
 {% include "components/report-strip/report-strip.css" %}
 {% include "components/volume-pane/volume-pane.css" %}
@@ -358,78 +75,7 @@
     #run-note > span { max-width: 32rem; text-align: right; font-size: 0.75rem; color: var(--fc-slate); }
     #run-note.ochre > span { color: var(--fc-ochre-deep); }
     #run-note[hidden] { display: none !important; }
-    .format-pop { position: relative; font-size: 0.7rem; }
-    .format-pop > summary {
-      cursor: pointer; list-style: none; padding: 0.2rem 0.5rem;
-      border: 1px solid var(--fc-line); border-radius: 0.2rem;
-    }
-    .format-pop > summary::-webkit-details-marker { display: none; }
-    .format-pop[open] > .format-body {
-      position: absolute; right: 0; top: calc(100% + 0.2rem); z-index: 8;
-      background: var(--fc-snow); border: 1px solid var(--fc-line); padding: 0.65rem 0.75rem;
-      min-width: 14rem; box-shadow: 0 4px 14px rgba(28, 25, 23, .08);
-    }
-    .format-body label {
-      display: flex; justify-content: space-between; align-items: center;
-      gap: 0.6rem; margin: 0.4rem 0; font-weight: 400; font-size: 0.7rem;
-    }
-    .format-body select { width: auto; font-size: 0.7rem; padding: 0.15rem 0.3rem; }
-    .icon-btn {
-      display: inline-flex; align-items: center; justify-content: center;
-      width: 1.75rem; height: 1.75rem; padding: 0; margin: 0;
-      background: var(--fc-snow); border: 1px solid var(--fc-line); border-radius: 0.25rem;
-      cursor: pointer; color: var(--fc-slate);
-    }
-    .icon-btn svg { width: 0.95rem; height: 0.95rem; display: block; }
-    .icon-btn:hover { color: var(--fc-ink); border-color: var(--fc-ochre); }
-    .icon-btn.copied { color: var(--fc-ok); border-color: var(--fc-ok); }
-    .format-pop > summary.icon-btn { list-style: none; }
-    .format-pop > summary.icon-btn::-webkit-details-marker { display: none; }
-    .format-pop[hidden] { display: none !important; }
-    /* One geometry for every icon control in a pane head. Outranks both
-       ".pane-actions button" (hits copy buttons) and ".format-pop > summary"
-       (hits download/format summaries), which disagree with .icon-btn. */
-    .pane-actions button.icon-btn,
-    .pane-actions .format-pop > summary.icon-btn {
-      box-sizing: border-box;
-      width: 1.75rem;
-      height: 1.75rem;
-      padding: 0;
-      border-radius: 0.25rem;
-    }
-    /* The global `details` rule adds margin-top: 0.75rem; inside a centred
-       flex row that rides the popover 6px below its neighbours. */
-    .pane-actions details { margin: 0; }
-    /* Export chrome is always visible; no content = disabled, never hidden. */
-    .icon-btn:disabled { color: var(--fc-slate); }
-    .icon-btn:disabled:hover { color: var(--fc-slate); border-color: var(--fc-line); }
-    .format-pop.disabled > summary {
-      opacity: 0.55;
-      cursor: not-allowed;
-      pointer-events: none;
-    }
-    .format-pop[open] > .export-body {
-      position: absolute; right: 0; top: calc(100% + 0.2rem); z-index: 8;
-      background: var(--fc-snow); border: 1px solid var(--fc-line); padding: 0.25rem;
-      min-width: 11rem; box-shadow: 0 4px 14px rgba(28, 25, 23, .08);
-      display: flex; flex-direction: column; gap: 0.1rem;
-    }
-    .export-body button {
-      margin: 0; padding: 0.35rem 0.6rem; width: 100%;
-      background: none; border: 0; border-radius: 0.25rem;
-      color: var(--fc-ink); font-size: 0.72rem; text-align: left; cursor: pointer;
-    }
-    .export-body button:hover { background: var(--fc-paper); }
-    .pane-limit {
-      display: flex; align-items: center; gap: 0.3rem; margin: 0;
-      font-size: 0.7rem; font-weight: 400; color: var(--fc-slate);
-    }
-    .pane-limit input { width: 3.5rem; padding: 0.15rem 0.3rem; font-size: 0.7rem; }
-    #cap-override {
-      display: flex; align-items: center; gap: 0.35rem;
-      font-size: 0.75rem; color: var(--fc-alert);
-    }
-    #cap-override[hidden] { display: none !important; }
+{% include "components/report-pane/pane-actions.css" %}
     #result-table { table-layout: fixed; width: 100%; }
     #result-table th {
       position: relative; cursor: pointer; user-select: none; min-width: 4rem;
@@ -447,63 +93,10 @@
     #result-table th .grip:hover {
       background: var(--fc-ochre);
     }
-    .range-row { display: flex; gap: 0.4rem; align-items: center; margin-top: 0.35rem; }
-    .range-row[hidden],
-    .toolbar-cluster[hidden],
-    #range-include[hidden], #custom-range[hidden],
-    #custom-absolute[hidden], #custom-relative[hidden],
-    #range_n_unit_select[hidden], #rel_unit_select[hidden],
-    #range_n_unit[hidden], #rel_unit_label[hidden],
-    #custom-snap-hint[hidden] { display: none !important; }
-    .range-row input[type="number"] { width: 4.5rem; }
+{% include "components/range-control/range-hidden.css" %}
     #breakdown-extra[hidden] { display: none !important; }
     #breakdown-extra .range-row { margin-top: 0.5rem; }
-    .fc-plus {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 1.65rem;
-      height: 1.65rem;
-      margin: 0;
-      padding: 0;
-      background: var(--fc-snow);
-      color: var(--fc-ochre-deep);
-      border: 1px solid var(--fc-line);
-      border-radius: 999px;
-      cursor: pointer;
-      box-shadow: 0 1px 0 rgba(28, 25, 23, 0.06);
-    }
-    .fc-plus:hover {
-      border-color: var(--fc-ochre);
-      color: var(--fc-ink);
-      background: var(--fc-paper);
-    }
-    .fc-plus svg { width: 0.82rem; height: 0.82rem; display: block; }
-    .fc-plus-row {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      margin: 0.3rem 0 0.05rem;
-    }
-    .event-group-members .fc-plus-row { margin: 0.2rem 0; }
-    .fc-or {
-      display: flex;
-      align-items: center;
-      gap: 0.55rem;
-      margin: 0.1rem 0.4rem;
-      color: var(--fc-slate);
-      font-size: 0.68rem;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      user-select: none;
-    }
-    .fc-or::before, .fc-or::after {
-      content: "";
-      flex: 1;
-      height: 1px;
-      background: var(--fc-line);
-    }
-    #add-breakdown-row[hidden], #add-event-row[hidden], .fc-plus-row[hidden] { display: none !important; }
+{% include "components/event-card/plus.css" %}
     .breakdown-slot-head { margin: 0.65rem 0 0.2rem; }
     .breakdown-slot-head label { margin: 0; }
     .breakdown-slot-row,
@@ -572,145 +165,8 @@
     #bd-null-nudge .linkish { margin-left: 0; }
     .series-bd .remove-breakdown { margin-left: 0.4rem; }
     #of-wrap[hidden] { display: none !important; }
-    /* Section panels (non-collapsing; heads are static — no pane classes,
-       whose head click listener and margins must not reach this column). */
-    .cfg-section {
-      border: 1px solid var(--fc-line); background: var(--fc-snow);
-      margin: 0 0 .75rem;
-    }
-    .cfg-section-head {
-      display: flex; align-items: center; justify-content: space-between;
-      gap: .75rem; padding: .4rem .55rem;
-      border-bottom: 1px solid var(--fc-line);
-      font-size: .7rem; font-weight: 600; text-transform: uppercase;
-      letter-spacing: .04em; color: var(--fc-ink-soft);
-    }
-    .cfg-section-head .linkish { text-transform: none; letter-spacing: 0; }
-    /* The head must not re-case folded SQL against the user's sql_case
-       preference. */
-    .cfg-section-head code.fc-sql { text-transform: none; letter-spacing: 0; }
-    .cfg-section-body { padding: .5rem .55rem .45rem; min-width: 0; }
-    .cfg-section-body > .row:first-child { margin-top: 0; }
-    /* Seams: adjacent vertical margins COLLAPSE (the larger wins, they do
-       not add). Exact hidden (the first-run default): section bottom
-       .75rem meets the next section = 12px. Exact shown: .75rem meets
-       #exact-wrap's .75rem on both sides = 12px above and below. The
-       inner .row's global margin-top is zeroed so it cannot collapse
-       through and silently become the seam's owner. */
-    #exact-wrap { margin: .75rem 0; }
-    #exact-wrap .row { margin-top: 0; }
-    .cfg-section-title { min-width: 0; }
-    .cfg-section-actions {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      flex: 0 0 auto;
-    }
-    .cfg-section-actions .linkish { margin-left: 0; }
-    .refresh-split {
-      display: inline-flex;
-      align-items: center;
-    }
-    .refresh-split .refresh-more {
-      margin-left: 0.35rem;
-      padding-left: 0.35rem;
-      border-left: 1px solid var(--fc-line);
-      text-decoration: none;
-      line-height: 1;
-      display: inline-flex;
-      align-items: center;
-    }
-    .refresh-split .refresh-more svg {
-      width: 0.7rem;
-      height: 0.7rem;
-      display: block;
-    }
-    .refresh-split .refresh-more[aria-expanded="true"] svg { transform: rotate(180deg); }
-    #find-event[hidden], #find-event-panel[hidden],
-    #event-names-snapshot[hidden], #event-names-status[hidden],
-    #event-names-fallback[hidden] {
-      display: none !important;
-    }
-    #event-names-fallback { margin: 0 0 0.35rem; }
-    #find-event-panel {
-      margin: 0 0 0.45rem auto;
-      padding: 0.15rem 0 0.25rem;
-      width: max-content;
-      max-width: 100%;
-      text-align: left;
-    }
-    .find-event-opt {
-      display: block;
-      width: 100%;
-      margin: 0;
-      padding: 0.25rem 0;
-      border: 0;
-      background: none;
-      color: var(--fc-ochre-deep);
-      font-size: 0.75rem;
-      text-align: left;
-      cursor: pointer;
-    }
-    .find-event-opt:hover { text-decoration: underline; }
-    .find-event-opt .hint { margin: 0.1rem 0 0; }
-    .catalog-status {
-      font-weight: 400;
-      color: var(--fc-slate);
-      font-size: 0.7rem;
-      margin: 0 0 0.35rem;
-    }
-    #event-names-snapshot { margin: 0 0 0.35rem; }
-    .fc-plus-labeled {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 0.4rem;
-      width: 100%;
-      margin: 0.35rem 0 0;
-      padding: 0;
-      background: none;
-      border: none;
-      color: var(--fc-ochre-deep);
-      font: inherit;
-      font-size: 0.75rem;
-      font-weight: 500;
-      cursor: pointer;
-    }
-    .fc-plus-labeled .fc-plus {
-      cursor: inherit;
-      box-shadow: none;
-    }
-    .fc-plus-labeled:hover { color: var(--fc-ink); }
-    .fc-plus-labeled:hover .fc-plus {
-      border-color: var(--fc-ochre);
-      color: var(--fc-ink);
-      background: var(--fc-paper);
-    }
-    .event-card, .event-group {
-      border: 1px solid var(--fc-line); background: var(--fc-paper);
-      padding: 0.5rem 0.55rem 0.4rem; margin: 0 0 0.5rem;
-    }
-    .event-group { padding-bottom: 0.5rem; }
-    .event-card-head, .event-group-head {
-      display: flex; align-items: center; gap: 0.35rem;
-    }
-    /* The event name is what a card is: it keeps a readable floor and the
-       measure and Remove wrap below it rather than squeeze it. */
-    .event-card-head { flex-wrap: wrap; }
-    .event-card-head .event-card-name { flex: 1 1 8rem; margin: 0; min-width: 8rem; }
-    .event-card-head .series-measure,
-    .event-group-head .series-measure {
-      flex: 0 1 11rem; width: auto; min-width: 7rem; margin: 0; font-size: 0.8rem;
-    }
-    .event-group-title { font-size: 0.75rem; font-weight: 600; color: var(--fc-slate); flex: 0 0 auto; }
-    .event-card-filters {
-      margin: 0.2rem 0 0;
-    }
-    .event-card-filters:has(.filter-line) {
-      margin-left: 0.15rem;
-      padding-left: 0.55rem;
-      border-left: 2px solid var(--fc-line);
-    }
+{% include "components/cfg-section/cfg-section.css" %}
+{% include "components/event-card/event-card.css" %}
 {% include "components/filter-row/filter-row.css" %}
     .event-group-members .event-card {
       background: var(--fc-snow); margin: 0;
@@ -784,14 +240,7 @@
         <div id="find-event-options"></div>
       </div>
       <div id="event-cards"></div>
-      <div id="add-event-row">
-        <button type="button" id="add-event" class="fc-plus-labeled" title="Add series" aria-label="Add series">
-          <span class="fc-plus" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-          </span>
-          Add series
-        </button>
-      </div>
+{% set add_id = "add-event" %}{% set add_label = "Add series" %}{% include "components/event-card/add-card.html" %}
       </div>
     </section>
 
@@ -897,23 +346,7 @@
     </section>
     <p id="error"></p>
   </div>
-  <div id="col-divider" class="col-divider" role="separator" aria-orientation="vertical" aria-label="Resize the query panel">
-    <button type="button" id="config-toggle" class="col-toggle" aria-expanded="{{ 'false' if config.layout_config_collapsed else 'true' }}" aria-label="{{ 'Expand the query panel' if config.layout_config_collapsed else 'Collapse the query panel' }}">
-      <svg class="chev-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
-      <svg class="chev-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-    </button>
-    <div class="col-flyout" role="group" aria-label="Query panel width">
-      <button type="button" id="config-collapse" title="Collapse" aria-label="Collapse the query panel">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/></svg>
-      </button>
-      <button type="button" id="config-default" title="Default width" aria-label="Default query panel width">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="1"/><rect x="13" y="4" width="8" height="16" rx="1"/></svg>
-      </button>
-      <button type="button" id="config-wide" title="Wide" aria-label="Wide query panel">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 17 5-5-5-5"/><path d="m13 17 5-5-5-5"/></svg>
-      </button>
-    </div>
-  </div>
+{% include "components/query-panel/query-panel.html" %}
   <div class="results"{% if config.layout_chart_px %} style="--fc-chart-px: {{ config.layout_chart_px }}px"{% endif %}>
 {% set report_title = config.chart_title or "Events" %}
     <div class="results-head">
@@ -930,10 +363,7 @@
           <option value="hour_of_day" {% if config.grain == "hour_of_day" %}selected{% endif %}>Hour of day</option>
         </select>
       </div>
-      <div class="toolbar-field">
-        <label for="range_choice">Date range</label>
-        <select id="range_choice"></select>
-      </div>
+{% set range_label = "Date range" %}{% include "components/range-control/range-field.html" %}
       <div class="toolbar-field compare-field">
         <label for="compare_choice" id="compare-label">Compare</label>
         <button type="button" id="compare_choice" aria-labelledby="compare-label compare-chosen" aria-haspopup="listbox" aria-expanded="false" aria-controls="compare-list">
@@ -950,72 +380,14 @@
       <input type="hidden" name="compare" id="compare" value="{{ config.compare or '' }}">
       <input type="hidden" name="compare_n" id="compare_n" value="{{ config.compare_n or 1 }}">
       <input type="hidden" name="compare_unit" id="compare_unit" value="{{ config.compare_unit or 'year' }}">
-      <input type="hidden" name="range_mode" id="range_mode" value="{{ config.range_mode or 'last' }}">
-      <input type="hidden" name="range_unit" id="range_unit" value="{{ config.range_unit or 'day' }}">
-      <div class="toolbar-extras">
-        <div id="range-last" class="toolbar-cluster" hidden>
-          <span>Last</span>
-          <input id="range_n" name="range_n" type="number" min="1" max="3650" value="{{ config.range_n or 30 }}">
-          <select id="range_n_unit_select" aria-label="Last-N unit" hidden>
-            <option value="day">days</option>
-            <option value="week">weeks</option>
-            <option value="month">months</option>
-            <option value="quarter">quarters</option>
-            <option value="year">years</option>
-          </select>
-          <span id="range_n_unit">{% if config.grain == "week" %}weeks{% elif config.grain == "month" %}months{% else %}days{% endif %}</span>
-        </div>
-        <div id="range-include" class="toolbar-cluster" hidden>
-          <input name="include_current" type="checkbox" id="include_current" {% if config.include_current %}checked{% endif %}>
-          <label for="include_current" id="include_current_label">Include today</label>
-        </div>
-        <div id="custom-range" class="toolbar-cluster" hidden>
-          <select id="custom_kind" name="custom_kind" aria-label="Custom range kind">
-            <option value="absolute" {% if config.custom_kind != "relative" %}selected{% endif %}>Specific dates</option>
-            <option value="relative" {% if config.custom_kind == "relative" %}selected{% endif %}>Relative</option>
-          </select>
-          <div id="custom-absolute" class="toolbar-cluster">
-            <label for="start_date">From</label>
-            <input id="start_date" name="start_date" type="date" value="{{ config.start_date }}">
-            <label for="end_date">to</label>
-            <input id="end_date" name="end_date" type="date" value="{{ config.end_date }}">
-            <span id="custom-snap-hint" hidden></span>
-          </div>
-          <div id="custom-relative" class="toolbar-cluster" hidden title="0 is this period">
-            <label for="rel_start_n">From</label>
-            <input id="rel_start_n" name="rel_start_n" type="number" min="0" max="3650" value="{{ config.rel_start_n or 12 }}">
-            <span>to</span>
-            <input id="rel_end_n" name="rel_end_n" type="number" min="0" max="3650" value="{{ config.rel_end_n if config.rel_end_n is not none else 0 }}">
-            <select id="rel_unit_select" aria-label="Relative unit" hidden>
-              <option value="day">days ago</option>
-              <option value="week">weeks ago</option>
-              <option value="month">months ago</option>
-              <option value="quarter">quarters ago</option>
-              <option value="year">years ago</option>
-            </select>
-            <span id="rel_unit_label">days ago</span>
-          </div>
-        </div>
-      </div>
-      <div id="run-row">
-        <span id="run-estimate-wrap" hidden>
-          <span id="run-estimate-bar" aria-hidden="true"><span id="run-estimate-fill"></span></span>
-          <span id="run-estimate"></span>
-        </span>
-        <div id="cap-override" hidden>
-          <input name="override_cap" type="checkbox" id="override_cap" style="width:auto">
-          <label for="override_cap" style="margin:0">Override cap</label>
-        </div>
-        <button type="submit" id="run"{% if not mapping_ready %} disabled{% endif %}>Run</button>
-      </div>
+{% set rng = config %}{% include "components/range-control/range-extras.html" %}
+{% include "components/run-toolbar/run-toolbar.html" %}
       <p id="run-note" hidden><span></span></p>
     </div>
     </div>
     <section class="pane pane-chart{% if not config.pane_chart_open %} closed{% endif %}">
       <div class="pane-head">
-        <button type="button" class="pane-toggle" data-pane="chart" aria-expanded="{{ 'true' if config.pane_chart_open else 'false' }}" aria-controls="chart-pane-body" title="{{ 'Collapse chart' if config.pane_chart_open else 'Expand chart' }}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-        </button>
+{% set pane = "chart" %}{% set pane_label = "chart" %}{% include "components/report-pane/pane-toggle.html" %}
         <input id="chart-title" class="chart-title" name="chart_title" value="{{ config.chart_title }}" placeholder="Chart title" spellcheck="false">
         <button type="button" id="reset-title" class="icon-btn" title="Reset title" aria-label="Reset title">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.36-6.36L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.36 6.36L3 16"/><path d="M3 21v-5h5"/></svg>
@@ -1053,19 +425,7 @@
               </label>
             </div>
           </details>
-          <button type="button" id="copy-chart" class="icon-btn" disabled title="Copy chart" aria-label="Copy chart">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-          </button>
-          <details class="format-pop disabled" id="chart-export">
-            <summary class="icon-btn" title="Download chart" aria-label="Download chart">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M4 19h16"/></svg>
-            </summary>
-            <div class="export-body">
-              <button type="button" data-chart-export="png">PNG</button>
-              <button type="button" data-chart-export="png2x">PNG 2×</button>
-              <button type="button" data-chart-export="png2xt">PNG 2× transparent</button>
-            </div>
-          </details>
+{% include "components/report-pane/chart-actions.html" %}
         </span>
       </div>
       <div class="pane-body chart-body" id="chart-pane-body">
@@ -1084,27 +444,10 @@
 {% include "components/volume-pane/volume-pane.html" %}
     <section class="pane pane-table{% if not config.pane_table_open %} closed{% endif %}">
       <div class="pane-head">
-        <button type="button" class="pane-toggle" data-pane="table" aria-expanded="{{ 'true' if config.pane_table_open else 'false' }}" aria-controls="table-pane-body" title="{{ 'Collapse table' if config.pane_table_open else 'Expand table' }}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-        </button>
+{% set pane = "table" %}{% set pane_label = "table" %}{% include "components/report-pane/pane-toggle.html" %}
         <h2>Table</h2>
         <span id="table-count"></span>
-        <span class="pane-actions">
-          <button type="button" id="copy-table" class="icon-btn" disabled title="Copy table" aria-label="Copy table">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-          </button>
-          <details class="format-pop disabled" id="table-export">
-            <summary class="icon-btn" title="Download table" aria-label="Download table">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M4 19h16"/></svg>
-            </summary>
-            <div class="export-body">
-              <button type="button" data-table-export="csv">CSV</button>
-              <button type="button" data-table-export="tsv">TSV — pastes into Sheets and Excel</button>
-              <button type="button" data-table-export="md">Markdown table</button>
-              <button type="button" data-table-export="json">JSON</button>
-            </div>
-          </details>
-        </span>
+{% include "components/report-pane/table-actions.html" %}
       </div>
       <div class="pane-body" id="table-pane-body">
         <p id="table-stale" class="stale-note" hidden></p>
@@ -1125,31 +468,7 @@
         </table>
       </div>
     </section>
-    <section class="pane pane-sql{% if not config.pane_sql_open %} closed{% endif %}">
-      <div class="pane-head">
-        <button type="button" class="pane-toggle" data-pane="sql" aria-expanded="{{ 'true' if config.pane_sql_open else 'false' }}" aria-controls="sql-pane-body" title="{{ 'Collapse SQL' if config.pane_sql_open else 'Expand SQL' }}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-        </button>
-        <h2>SQL</h2>
-        <span class="pane-actions">
-          <button type="button" id="copy-sql" class="icon-btn" disabled title="Copy SQL" aria-label="Copy SQL">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-          </button>
-          <details class="format-pop disabled" id="sql-export">
-            <summary class="icon-btn" title="Download SQL" aria-label="Download SQL">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M4 19h16"/></svg>
-            </summary>
-            <div class="export-body">
-              <button type="button" data-sql-export="sql">SQL file (.sql)</button>
-              <button type="button" data-sql-export="md">Markdown (.md)</button>
-            </div>
-          </details>
-        </span>
-      </div>
-      <div class="pane-body" id="sql-pane-body">
-        <pre id="sql" class="empty">SQL updates as you change the form.</pre>
-      </div>
-    </section>
+{% include "components/report-pane/sql-pane.html" %}
   </div>
   </form>
   <div id="status" class="save-toast" role="status" aria-live="polite" hidden></div>
@@ -1178,132 +497,7 @@ const saved = {
   exclude_current: {{ (config.exclude_current or false)|tojson }},
   custom_kind: {{ (config.custom_kind or "absolute")|tojson }},
 };
-const GRAIN_DEFAULTS = {
-  day: { choice: "last:30:day", n: 30, unit: "day", includeCurrent: true },
-  week: { choice: "last:8:week", n: 8, unit: "week", includeCurrent: false },
-  month: { choice: "last:6:month", n: 6, unit: "month", includeCurrent: false },
-  hour: { choice: "last:30:day", n: 30, unit: "day", includeCurrent: true },
-  day_of_week: { choice: "last:8:week", n: 8, unit: "week", includeCurrent: false },
-  hour_of_day: { choice: "last:14:day", n: 14, unit: "day", includeCurrent: true },
-};
-const CYCLIC_RANGE_PRESETS = [
-  { group: "Last" },
-  { value: "last:7:day", label: "Last 7 days" },
-  { value: "last:14:day", label: "Last 14 days" },
-  { value: "last:30:day", label: "Last 30 days" },
-  { value: "last:90:day", label: "Last 90 days" },
-  { value: "last:8:week", label: "Last 8 weeks" },
-  { value: "last:12:week", label: "Last 12 weeks" },
-  { value: "last:3:month", label: "Last 3 months" },
-  { value: "last:6:month", label: "Last 6 months" },
-  { value: "last:12:month", label: "Last 12 months" },
-  { value: "last:3:quarter", label: "Last 3 quarters" },
-  { value: "last:4:quarter", label: "Last 4 quarters" },
-  { value: "last:n", label: "Last N…" },
-  { group: "This" },
-  { value: "this:day", label: "Today" },
-  { value: "this:week", label: "This week" },
-  { value: "this:month", label: "This month" },
-  { value: "this:quarter", label: "This quarter" },
-  { value: "this:year", label: "This year" },
-  { group: "Previous" },
-  { value: "previous:day", label: "Yesterday" },
-  { value: "previous:week", label: "Last week" },
-  { value: "previous:month", label: "Last month" },
-  { value: "previous:quarter", label: "Last quarter" },
-  { value: "previous:year", label: "Last year" },
-  { group: "" },
-  { value: "custom", label: "Custom" },
-];
-const RANGE_PRESETS = {
-  day: [
-    { value: "last:7:day", label: "Last 7 days" },
-    { value: "last:14:day", label: "Last 14 days" },
-    { value: "last:30:day", label: "Last 30 days" },
-    { value: "last:90:day", label: "Last 90 days" },
-    { value: "last:n", label: "Last N days…" },
-    { value: "this:day", label: "Today" },
-    { value: "this:week", label: "This week" },
-    { value: "this:month", label: "This month" },
-    { value: "previous:day", label: "Yesterday" },
-    { value: "previous:week", label: "Last week" },
-    { value: "previous:month", label: "Last month" },
-    { value: "custom", label: "Custom" },
-  ],
-  hour: [
-    { value: "last:24:hour", label: "Last 24 hours" },
-    { value: "last:7:day", label: "Last 7 days" },
-    { value: "last:14:day", label: "Last 14 days" },
-    { value: "last:30:day", label: "Last 30 days" },
-    { value: "last:90:day", label: "Last 90 days" },
-    { value: "last:n", label: "Last N days…" },
-    { value: "this:day", label: "Today" },
-    { value: "this:week", label: "This week" },
-    { value: "this:month", label: "This month" },
-    { value: "previous:day", label: "Yesterday" },
-    { value: "previous:week", label: "Last week" },
-    { value: "previous:month", label: "Last month" },
-    { value: "custom", label: "Custom" },
-  ],
-  week: [
-    { value: "last:4:week", label: "Last 4 weeks" },
-    { value: "last:8:week", label: "Last 8 weeks" },
-    { value: "last:12:week", label: "Last 12 weeks" },
-    { value: "last:n", label: "Last N weeks…" },
-    { value: "this:week", label: "This week" },
-    { value: "previous:week", label: "Last week" },
-    { value: "custom", label: "Custom" },
-  ],
-  month: [
-    { value: "last:3:month", label: "Last 3 months" },
-    { value: "last:6:month", label: "Last 6 months" },
-    { value: "last:12:month", label: "Last 12 months" },
-    { value: "last:n", label: "Last N months…" },
-    { value: "this:month", label: "This month" },
-    { value: "previous:month", label: "Last month" },
-    { value: "custom", label: "Custom" },
-  ],
-  day_of_week: CYCLIC_RANGE_PRESETS,
-  hour_of_day: CYCLIC_RANGE_PRESETS,
-};
-const RANGE_UNITS = ["day", "week", "month", "quarter", "year"];
-const UNIT_LABEL = {
-  day: "days", week: "weeks", month: "months", hour: "hours",
-  quarter: "quarters", year: "years",
-};
-const GRAIN_NOUN = {
-  day: "today",
-  week: "this week",
-  month: "this month",
-  hour: "today",
-  day_of_week: "this week",
-  hour_of_day: "today",
-};
-const INCLUDE_LABEL = {
-  hour: "Include current hour",
-  day: "Include today",
-  week: "Include this week",
-  month: "Include this month",
-  quarter: "Include this quarter",
-  year: "Include this year",
-};
-const GRAIN_RANK = { day: 0, week: 1, month: 2, quarter: 3, year: 4 };
-const GRAIN_HEADERS = {
-  day: "Day",
-  week: "Week",
-  month: "Month",
-  hour: "Hour",
-  day_of_week: "Day of week",
-  hour_of_day: "Hour of day",
-};
-const rangeByGrain = {
-  day: Object.assign({}, GRAIN_DEFAULTS.day),
-  week: Object.assign({}, GRAIN_DEFAULTS.week),
-  month: Object.assign({}, GRAIN_DEFAULTS.month),
-  hour: Object.assign({}, GRAIN_DEFAULTS.hour),
-  day_of_week: Object.assign({}, GRAIN_DEFAULTS.day_of_week),
-  hour_of_day: Object.assign({}, GRAIN_DEFAULTS.hour_of_day),
-};
+{% include "components/range-control/range-consts.js" %}
 const form = document.getElementById("f");
 const projectEl = document.getElementById("project");
 const dataProjectEl = document.getElementById("data_project");
@@ -1314,25 +508,7 @@ const eventColumnEl = document.getElementById("event_column");
 const credentialsEl = document.getElementById("credentials");
 const eventCardsEl = document.getElementById("event-cards");
 const grainEl = document.getElementById("grain");
-const rangeChoiceEl = document.getElementById("range_choice");
-const rangeModeEl = document.getElementById("range_mode");
-const rangeNEl = document.getElementById("range_n");
-const rangeUnitEl = document.getElementById("range_unit");
-const includeCurrentEl = document.getElementById("include_current");
-const includeCurrentLabel = document.getElementById("include_current_label");
-const rangeLastEl = document.getElementById("range-last");
-const rangeIncludeEl = document.getElementById("range-include");
-const customRangeEl = document.getElementById("custom-range");
-const customKindEl = document.getElementById("custom_kind");
-const customAbsoluteEl = document.getElementById("custom-absolute");
-const customRelativeEl = document.getElementById("custom-relative");
-const customSnapHint = document.getElementById("custom-snap-hint");
-const rangeNUnitSelect = document.getElementById("range_n_unit_select");
-const rangeNUnitSpan = document.getElementById("range_n_unit");
-const relUnitSelect = document.getElementById("rel_unit_select");
-const relUnitLabel = document.getElementById("rel_unit_label");
-const startDateEl = document.getElementById("start_date");
-const endDateEl = document.getElementById("end_date");
+{% include "components/range-control/range-els.js" %}
 const titleEl = document.getElementById("chart-title");
 const titleLockedEl = document.getElementById("chart_title_locked");
 const cachedEventNames = {{ config.event_names|tojson }};
@@ -2756,299 +1932,7 @@ bindCachedList({
 function currentGrain() {
   return grainEl.value || "day";
 }
-function fillRangeOptions(grain, selected) {
-  rangeChoiceEl.innerHTML = "";
-  let group = null;
-  for (const item of RANGE_PRESETS[grain] || RANGE_PRESETS.day) {
-    if (item.group != null) {
-      if (!item.group) {
-        group = null;
-        continue;
-      }
-      group = document.createElement("optgroup");
-      group.label = item.group;
-      rangeChoiceEl.appendChild(group);
-      continue;
-    }
-    const opt = document.createElement("option");
-    opt.value = item.value;
-    opt.textContent = item.label;
-    (group || rangeChoiceEl).appendChild(opt);
-  }
-  if (selected && [...rangeChoiceEl.options].some((o) => o.value === selected)) {
-    rangeChoiceEl.value = selected;
-  }
-}
-function rangeWindowUnit(grain) {
-  if (grain === "hour" || grain === "hour_of_day") return "day";
-  if (grain === "day_of_week") return "week";
-  return grain;
-}
-function isCyclicGrain(grain) {
-  return grain === "day_of_week" || grain === "hour_of_day";
-}
-function canPickRangeUnit(grain) {
-  return isCyclicGrain(grain);
-}
-function includeDefaultForUnit(unit) {
-  return unit === "day" || unit === "hour";
-}
-function includeLabelForUnit(unit) {
-  return INCLUDE_LABEL[unit] || "Include today";
-}
-function calendarUnit(unit, fallback) {
-  return RANGE_UNITS.includes(unit) ? unit : fallback;
-}
-function presetsFor(grain) {
-  return (RANGE_PRESETS[grain] || RANGE_PRESETS.day).filter((p) => p.value);
-}
-function choiceFromSaved(grain) {
-  const defs = GRAIN_DEFAULTS[grain] || GRAIN_DEFAULTS.day;
-  const mode = saved.range_mode || "last";
-  const n = String(saved.range_n || defs.n);
-  const unit = saved.range_unit || rangeWindowUnit(grain);
-  const presets = presetsFor(grain);
-  if (mode === "custom") return "custom";
-  if (mode === "this" || mode === "previous") {
-    const v = mode + ":" + unit;
-    if (presets.some((p) => p.value === v)) return v;
-    return defs.choice;
-  }
-  if (mode === "last") {
-    const named = "last:" + n + ":" + unit;
-    if (presets.some((p) => p.value === named)) return named;
-    return "last:n";
-  }
-  return defs.choice;
-}
-function saveRangeForGrain(grain) {
-  rangeByGrain[grain] = {
-    choice: rangeChoiceEl.value || GRAIN_DEFAULTS[grain].choice,
-    n: Number(rangeNEl.value) || GRAIN_DEFAULTS[grain].n,
-    unit: rangeUnitEl.value || rangeWindowUnit(grain),
-    includeCurrent: includeCurrentEl.checked,
-  };
-}
-function setLastNUnitVisible(showSelect, unit) {
-  rangeNUnitSelect.hidden = !showSelect;
-  rangeNUnitSpan.hidden = showSelect;
-  if (showSelect) {
-    rangeNUnitSelect.value = unit;
-  } else {
-    rangeNUnitSpan.textContent = UNIT_LABEL[unit] || "days";
-  }
-}
-function applyRangeChoice() {
-  const grain = currentGrain();
-  const defs = GRAIN_DEFAULTS[grain] || GRAIN_DEFAULTS.day;
-  const windowUnit = rangeWindowUnit(grain);
-  const choice = rangeChoiceEl.value || defs.choice;
-  const lastN = choice === "last:n";
-  const lastNamed = choice.startsWith("last:") && choice !== "last:n";
-  const custom = choice === "custom";
-  const pickUnit = canPickRangeUnit(grain);
-  customRangeEl.hidden = !custom;
-  rangeLastEl.hidden = !lastN;
-  if (custom) {
-    rangeModeEl.value = "custom";
-    if (pickUnit) {
-      rangeUnitEl.value = calendarUnit(rangeUnitEl.value, windowUnit);
-    } else {
-      rangeUnitEl.value = windowUnit;
-    }
-    rangeIncludeEl.hidden = true;
-    setLastNUnitVisible(false, rangeUnitEl.value);
-    syncCustomKind();
-    snapCustomDates();
-    saveRangeForGrain(grain);
-    return;
-  }
-  if (lastN) {
-    rangeModeEl.value = "last";
-    const stored = rangeByGrain[grain] || {};
-    const unit = pickUnit
-      ? calendarUnit(stored.unit || rangeUnitEl.value, windowUnit)
-      : windowUnit;
-    rangeUnitEl.value = unit;
-    setLastNUnitVisible(pickUnit, unit);
-    includeCurrentLabel.textContent = includeLabelForUnit(unit);
-    rangeIncludeEl.hidden = false;
-    includeCurrentEl.checked = stored.includeCurrent;
-    saveRangeForGrain(grain);
-    return;
-  }
-  const parts = choice.split(":");
-  if (parts[0] === "last") {
-    rangeModeEl.value = "last";
-    rangeNEl.value = parts[1];
-    rangeUnitEl.value = parts[2] || windowUnit;
-    setLastNUnitVisible(false, rangeUnitEl.value);
-    includeCurrentLabel.textContent = includeLabelForUnit(rangeUnitEl.value);
-    rangeIncludeEl.hidden = false;
-    includeCurrentEl.checked = rangeByGrain[grain].includeCurrent;
-    saveRangeForGrain(grain);
-    return;
-  }
-  rangeModeEl.value = parts[0];
-  rangeUnitEl.value = parts[1] || windowUnit;
-  rangeIncludeEl.hidden = true;
-  setLastNUnitVisible(false, rangeUnitEl.value);
-  saveRangeForGrain(grain);
-}
-function isoDate(d) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return y + "-" + m + "-" + day;
-}
-function parseIsoDate(value) {
-  if (!value) return null;
-  const p = value.split("-").map(Number);
-  if (p.length !== 3 || p.some((n) => Number.isNaN(n))) return null;
-  const d = new Date(2000, p[1] - 1, p[2]);
-  // The constructor reads a year under 100 as 19xx.
-  d.setFullYear(p[0]);
-  return d;
-}
-function grainStart(d, grain) {
-  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const snap = (grain === "week" || grain === "month") ? grain : "day";
-  if (snap === "day") return x;
-  if (snap === "month") return new Date(x.getFullYear(), x.getMonth(), 1);
-  const want = document.getElementById("week_start").value === "sunday" ? 0 : 1;
-  const delta = (x.getDay() - want + 7) % 7;
-  x.setDate(x.getDate() - delta);
-  return x;
-}
-function grainEndInclusive(d, grain) {
-  const start = grainStart(d, grain);
-  const snap = (grain === "week" || grain === "month") ? grain : "day";
-  if (snap === "day") return start;
-  if (snap === "week") return new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
-  return new Date(start.getFullYear(), start.getMonth() + 1, 0);
-}
-function syncCustomKind() {
-  const rel = customKindEl.value === "relative";
-  customAbsoluteEl.hidden = rel;
-  customRelativeEl.hidden = !rel;
-  const grain = currentGrain();
-  const windowUnit = rangeWindowUnit(grain);
-  const pick = canPickRangeUnit(grain);
-  const unit = pick
-    ? calendarUnit(rangeUnitEl.value, windowUnit)
-    : windowUnit;
-  rangeUnitEl.value = unit;
-  relUnitSelect.hidden = !pick;
-  relUnitLabel.hidden = pick;
-  if (pick) {
-    relUnitSelect.value = unit;
-  } else {
-    relUnitLabel.textContent = (UNIT_LABEL[unit] || "days") + " ago";
-  }
-  const noun = GRAIN_NOUN[grain] || "this period";
-  customRelativeEl.title = "0 = " + (pick ? (UNIT_LABEL[unit] ? "this " + unit : noun) : noun) + ".";
-}
-function snapCustomDates() {
-  if (customKindEl.value === "relative") return;
-  const grain = currentGrain();
-  const start = parseIsoDate(startDateEl.value);
-  const end = parseIsoDate(endDateEl.value);
-  // A year still being typed (0002, 0020, 0202) is left as it is.
-  if (!start || !end || start.getFullYear() < 1000 || end.getFullYear() < 1000) {
-    customSnapHint.hidden = true;
-    return;
-  }
-  const snappedStart = grainStart(start, grain);
-  const snappedEnd = grainEndInclusive(end, grain);
-  const s = isoDate(snappedStart);
-  const e = isoDate(snappedEnd);
-  startDateEl.value = s;
-  endDateEl.value = e;
-  if (grain === "day" || grain === "hour" || isCyclicGrain(grain)) {
-    customSnapHint.hidden = true;
-    return;
-  }
-  customSnapHint.hidden = false;
-  customSnapHint.textContent = "Snapped to " + grain + "s " + s + " – " + e + ".";
-}
-function seedRangeChoice() {
-  const grain = currentGrain();
-  const unit = saved.range_unit || "day";
-  const mode = saved.range_mode || "last";
-  const windowUnit = rangeWindowUnit(grain);
-  const coarserThis = (mode === "this" || mode === "previous")
-    && (GRAIN_RANK[unit] || 0) >= (GRAIN_RANK[windowUnit] || 0);
-  const cyclicSaved = isCyclicGrain(grain) && RANGE_UNITS.includes(unit);
-  if (mode === "custom" || unit === grain || unit === windowUnit || coarserThis || cyclicSaved) {
-    rangeByGrain[grain] = {
-      choice: choiceFromSaved(grain),
-      n: Number(saved.range_n) || GRAIN_DEFAULTS[grain].n,
-      unit: unit,
-      includeCurrent: (grain === "day" || grain === "hour" || grain === "hour_of_day")
-        ? !!(saved.include_current || !saved.exclude_current)
-        : !!saved.include_current,
-    };
-  }
-  const state = rangeByGrain[grain];
-  fillRangeOptions(grain, state.choice);
-  rangeNEl.value = state.n;
-  if (state.unit) rangeUnitEl.value = state.unit;
-  includeCurrentEl.checked = state.includeCurrent;
-  applyRangeChoice();
-}
-let activeGrain = currentGrain();
-function onRangeChoiceChange() {
-  const grain = currentGrain();
-  const choice = rangeChoiceEl.value || "";
-  const parts = choice.split(":");
-  if (parts[0] === "last") {
-    const unit = parts[2] || (choice === "last:n"
-      ? calendarUnit(rangeByGrain[grain].unit || rangeUnitEl.value, rangeWindowUnit(grain))
-      : rangeWindowUnit(grain));
-    const prevUnit = rangeByGrain[grain].unit || rangeUnitEl.value;
-    if (unit !== prevUnit) {
-      includeCurrentEl.checked = includeDefaultForUnit(unit);
-      rangeByGrain[grain].includeCurrent = includeCurrentEl.checked;
-    }
-    if (parts[2]) rangeByGrain[grain].unit = parts[2];
-  }
-  applyRangeChoice();
-}
-// A control stores its value on "input" as well: that fires first, and the
-// form's own "input" listener reads the range and writes it back.
-function onEdit(el, fn) {
-  el.addEventListener("input", fn);
-  el.addEventListener("change", fn);
-}
-onEdit(rangeChoiceEl, onRangeChoiceChange);
-onEdit(includeCurrentEl, () => saveRangeForGrain(currentGrain()));
-onEdit(rangeNEl, () => saveRangeForGrain(currentGrain()));
-onEdit(rangeNUnitSelect, () => {
-  rangeUnitEl.value = rangeNUnitSelect.value;
-  includeCurrentLabel.textContent = includeLabelForUnit(rangeUnitEl.value);
-  includeCurrentEl.checked = includeDefaultForUnit(rangeUnitEl.value);
-  saveRangeForGrain(currentGrain());
-});
-onEdit(relUnitSelect, () => {
-  rangeUnitEl.value = relUnitSelect.value;
-  syncCustomKind();
-  saveRangeForGrain(currentGrain());
-});
-// A date field fires "change" for each part typed, so the snap waits until the field is left.
-function snapOnLeave(el) {
-  // The hint names the dates as last snapped, which a date being typed no longer is.
-  el.addEventListener("input", () => { customSnapHint.hidden = true; });
-  el.addEventListener("blur", () => {
-    const before = startDateEl.value + " " + endDateEl.value;
-    snapCustomDates();
-    if (startDateEl.value + " " + endDateEl.value !== before) {
-      form.dispatchEvent(new Event("change", { bubbles: true }));
-    }
-  });
-}
-snapOnLeave(startDateEl);
-snapOnLeave(endDateEl);
-onEdit(customKindEl, () => { syncCustomKind(); snapCustomDates(); saveRangeForGrain(currentGrain()); });
+{% include "components/range-control/range-control.js" %}
 onEdit(grainEl, (e) => {
   if (e.isTrusted) grainSnapNote = "";
   saveRangeForGrain(activeGrain);
@@ -3404,12 +2288,7 @@ async function runEstimate() {
     if (gen === estimateGen) setEstimatePending(false);
   }
 }
-function setExportEnabled(copyId, popId, on) {
-  document.getElementById(copyId).disabled = !on;
-  const pop = document.getElementById(popId);
-  pop.classList.toggle("disabled", !on);
-  if (!on) pop.removeAttribute("open");
-}
+{% include "components/report-pane/export-enabled.js" %}
 function showSql(text) {
   const sqlEl = document.getElementById("sql");
   if (!text) {
@@ -3645,11 +2524,7 @@ document.getElementById("override_cap").addEventListener("change", () => {
   if (!reverdictFromLastEstimate()) scheduleEstimate();
   syncCostGate();
 });
-function csvCell(value) {
-  const s = String(value ?? "");
-  if (/[",\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
-  return s;
-}
+{% include "components/report-pane/csv-cell.js" %}
 function resultKey(body) {
   return [
     body.table, JSON.stringify(body.series || []), JSON.stringify(body.event_values || []),
@@ -3947,29 +2822,7 @@ function setTableActions(mode) {
   exportBtn.title = "Download table";
   exportBtn.setAttribute("aria-label", "Download table");
 }
-function downloadBlob(text, filename, type) {
-  const blob = new Blob([text.endsWith("\n") ? text : text + "\n"], { type });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
-function exportSlug() {
-  const raw = (titleEl.value || "").trim().toLowerCase();
-  const slug = raw
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 64)
-    .replace(/-+$/, "");
-  return slug || "factcat-events";
-}
-function tsvCell(value) {
-  return String(value ?? "").replace(/[\t\n\r]+/g, " ");
-}
-function mdCell(value) {
-  return String(value ?? "").replace(/\|/g, "\\|").replace(/[\n\r]+/g, " ");
-}
+{% include "components/report-pane/export-file.js" %}
 function rawTableCells(row) {
   return [row.bucket, ...labelCells(row, true), row.value, ...compareCells(row, true), row.incomplete ? "true" : "false"];
 }
@@ -4069,43 +2922,7 @@ document.getElementById("copy-table").addEventListener("click", async () => {
   await navigator.clipboard.writeText(lines.join("\n") + "\n");
   flashCopied(document.getElementById("copy-table"));
 });
-function flashCopied(btn) {
-  btn.classList.add("copied");
-  const prev = btn.getAttribute("title") || "";
-  btn.setAttribute("title", "Copied");
-  setTimeout(() => {
-    btn.classList.remove("copied");
-    if (prev) btn.setAttribute("title", prev);
-  }, 1200);
-}
-document.getElementById("copy-sql").addEventListener("click", async () => {
-  const text = document.getElementById("sql").textContent || "";
-  if (!text || document.getElementById("sql").classList.contains("empty")) return;
-  await navigator.clipboard.writeText(text);
-  flashCopied(document.getElementById("copy-sql"));
-});
-function exportSqlFile(kind) {
-  const el = document.getElementById("sql");
-  const text = (el.textContent || "").replace(/\n$/, "");
-  if (!text || el.classList.contains("empty")) return;
-  const slug = exportSlug();
-  if (kind === "md") {
-    const title = (titleEl.value || "").trim() || "Factcat events query";
-    downloadBlob(
-      "## " + title + "\n\n```sql\n" + text + "\n```",
-      slug + ".md",
-      "text/markdown"
-    );
-    return;
-  }
-  downloadBlob(text, slug + ".sql", "application/sql");
-}
-document.querySelectorAll("[data-sql-export]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    exportSqlFile(btn.getAttribute("data-sql-export"));
-    btn.closest("details").removeAttribute("open");
-  });
-});
+{% include "components/report-pane/sql-export.js" %}
 function formatValue(v) {
   const n = Number(v);
   if (v === "" || v == null || Number.isNaN(n)) return String(v ?? "");
@@ -4301,23 +3118,7 @@ function setRunningCopy(copy) {
   appendMarked(copy, prefix ? prefix + "unning" : "Running");
   copy.appendChild(buildRunDots());
 }
-let runBtnTimer = 0;
-function startRunButtonDots() {
-  const btn = document.getElementById("run");
-  btn.textContent = "Running";
-  btn.appendChild(buildRunDots());
-  let n = 1;
-  const step = () => {
-    btn.querySelectorAll(".run-dots span").forEach((d, i) => d.classList.toggle("on", i < n));
-    n = n >= 3 ? 1 : n + 1;
-    runBtnTimer = setTimeout(step, 550);
-  };
-  step();
-}
-function stopRunButtonDots() {
-  clearTimeout(runBtnTimer);
-  runBtnTimer = 0;
-}
+{% include "components/run-toolbar/run-toolbar.js" %}
 function cancelEstimate() {
   clearTimeout(estimateTimer);
   estimateGen += 1;
@@ -4594,11 +3395,7 @@ function drawChart() {
   // The panel takes its x positions from the chart it sits under.
   drawVolume();
 }
-document.addEventListener("click", (e) => {
-  document.querySelectorAll("details.format-pop[open]").forEach((pop) => {
-    if (!pop.contains(e.target)) pop.removeAttribute("open");
-  });
-});
+{% include "components/report-pane/pop-close.js" %}
 document.getElementById("chart_type").addEventListener("change", drawChart);
 ["chart_labels", "chart_value_format", "chart_grid"].forEach((id) => {
   document.getElementById(id).addEventListener("change", () => {
@@ -4608,47 +3405,7 @@ document.getElementById("chart_type").addEventListener("change", drawChart);
     }
   });
 });
-function chartExportCanvas(scale, transparent) {
-  const src = chart.canvas;
-  const cssW = src.clientWidth || src.width;
-  const cssH = src.clientHeight || src.height;
-  const off = document.createElement("canvas");
-  off.width = Math.round(cssW * scale);
-  off.height = Math.round(cssH * scale);
-  const g = off.getContext("2d");
-  if (!transparent) {
-    g.fillStyle = getComputedStyle(document.querySelector(".pane-chart")).backgroundColor;
-    g.fillRect(0, 0, off.width, off.height);
-  }
-  g.drawImage(src, 0, 0, off.width, off.height);
-  return off;
-}
-document.querySelectorAll("[data-chart-export]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    btn.closest("details").removeAttribute("open");
-    if (!chart) return;
-    const kind = btn.getAttribute("data-chart-export");
-    const scale = kind === "png" ? 1 : 2;
-    const off = chartExportCanvas(scale, kind === "png2xt");
-    const a = document.createElement("a");
-    a.href = off.toDataURL("image/png");
-    a.download = exportSlug() + ".png";
-    a.click();
-  });
-});
-document.getElementById("copy-chart").addEventListener("click", async () => {
-  if (!chart) return;
-  // Copy with the pane background painted: a transparent PNG pastes as
-  // unreadable ink-on-nothing in dark theme.
-  const off = chartExportCanvas(2, false);
-  const blob = await new Promise((resolve) => off.toBlob(resolve, "image/png"));
-  try {
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-    flashCopied(document.getElementById("copy-chart"));
-  } catch (err) {
-    setError("Could not copy image. Use the download menu instead.");
-  }
-});
+{% include "components/report-pane/chart-export.js" %}
 // A cycle has no most recent rows: its cut is arbitrary, so the note does not say which.
 function limitNoteScope() {
   return isCyclicGrain(resultGrain()) ? "" : " (most recent)";
@@ -4865,111 +3622,8 @@ form.addEventListener("submit", async (e) => {
     }
   }
 });
-// --- Layout: collapsible panes, draggable dividers. Persisted via /api/save.
-const layoutForm = document.getElementById("f");
-const resultsEl = document.querySelector(".results");
-const CONFIG_COL_MIN = 256;
-function configColMax() {
-  return Math.max(CONFIG_COL_MIN, Math.min(640, Math.round(window.innerWidth * 0.5)));
-}
-function saveLayout(patch) {
-  post("/api/save", patch);
-}
-function setConfigCollapsed(collapsed, persist) {
-  layoutForm.classList.toggle("config-collapsed", collapsed);
-  const btn = document.getElementById("config-toggle");
-  btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-  btn.setAttribute("aria-label", collapsed ? "Expand the query panel" : "Collapse the query panel");
-  if (persist) saveLayout({ layout_config_collapsed: collapsed });
-}
-document.getElementById("config-toggle").addEventListener("click", () => {
-  setConfigCollapsed(!layoutForm.classList.contains("config-collapsed"), true);
-});
-function bindDivider(el, opts) {
-  el.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0 || (e.target && e.target.closest(".col-flyout"))) return;
-    e.preventDefault();
-    const startX = e.clientX;
-    const startY = e.clientY;
-    let moved = false;
-    try { el.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointers */ }
-    const move = (ev) => {
-      if (!moved && Math.abs(ev.clientX - startX) < 4 && Math.abs(ev.clientY - startY) < 4) return;
-      if (!moved) {
-        moved = true;
-        el.classList.add("dragging");
-      }
-      opts.drag(ev);
-    };
-    const up = () => {
-      el.classList.remove("dragging");
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
-      el.removeEventListener("pointercancel", up);
-      opts.end(moved);
-      if (moved) {
-        // A drag that started on the toggle must not fire its click.
-        el.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          ev.preventDefault();
-        }, { capture: true, once: true });
-      }
-    };
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
-  });
-  el.addEventListener("dblclick", (e) => {
-    if (e.target && e.target.closest("button")) return;
-    opts.reset();
-  });
-}
-let configColPx = 0;
-const CONFIG_COL_WIDE = 560;
-function setConfigWidth(px, persist) {
-  setConfigCollapsed(false, false);
-  configColPx = px;
-  if (px) layoutForm.style.setProperty("--fc-config-col", px + "px");
-  else layoutForm.style.removeProperty("--fc-config-col");
-  if (persist) saveLayout({ layout_config_px: px, layout_config_collapsed: false });
-}
-bindDivider(document.getElementById("col-divider"), {
-  drag: (e) => {
-    if (layoutForm.classList.contains("config-collapsed")) setConfigCollapsed(false, false);
-    const left = layoutForm.getBoundingClientRect().left;
-    configColPx = Math.round(Math.min(configColMax(), Math.max(CONFIG_COL_MIN, e.clientX - left)));
-    layoutForm.style.setProperty("--fc-config-col", configColPx + "px");
-  },
-  end: (moved) => {
-    if (moved) saveLayout({ layout_config_px: configColPx, layout_config_collapsed: false });
-  },
-  reset: () => setConfigWidth(0, true),
-});
-document.getElementById("config-collapse").addEventListener("click", () => setConfigCollapsed(true, true));
-document.getElementById("config-default").addEventListener("click", () => setConfigWidth(0, true));
-document.getElementById("config-wide").addEventListener("click", () => {
-  setConfigWidth(Math.min(configColMax(), CONFIG_COL_WIDE), true);
-});
-let chartHeightPx = 0;
-bindDivider(document.getElementById("row-divider"), {
-  drag: (e) => {
-    const top = document.querySelector(".pane-chart").getBoundingClientRect().top;
-    const max = Math.max(128, window.innerHeight - 220);
-    chartHeightPx = Math.round(Math.min(max, Math.max(128, e.clientY - top)));
-    resultsEl.style.setProperty("--fc-chart-px", chartHeightPx + "px");
-  },
-  end: (moved) => {
-    if (moved && chartHeightPx) saveLayout({ layout_chart_px: chartHeightPx });
-  },
-  reset: () => {
-    chartHeightPx = 0;
-    resultsEl.style.removeProperty("--fc-chart-px");
-    saveLayout({ layout_chart_px: 0 });
-  },
-});
-function paneFor(name) {
-  return document.querySelector(".pane-" + name);
-}
+{% include "components/query-panel/query-panel.js" %}
+{% include "components/report-pane/row-divider.js" %}
 // The handle resizes the chart against the next open pane below it.
 function syncRowDivider() {
   const open = (name) => !paneFor(name).classList.contains("closed");
@@ -4998,19 +3652,7 @@ function setPaneOpen(name, open, persist) {
   }
   if (persist) saveLayout({ ["pane_" + name + "_open"]: open });
 }
-document.querySelectorAll(".pane-toggle").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const name = btn.getAttribute("data-pane");
-    setPaneOpen(name, paneFor(name).classList.contains("closed"), true);
-  });
-});
-document.querySelectorAll(".pane-head").forEach((head) => {
-  head.addEventListener("click", (e) => {
-    if (e.target.closest("button, input, select, details, a, label")) return;
-    const btn = head.querySelector(".pane-toggle");
-    if (btn) btn.click();
-  });
-});
+{% include "components/report-pane/report-pane.js" %}
 refreshCompareOptions();
 scheduleEstimate();
 reportStrip.loaded();

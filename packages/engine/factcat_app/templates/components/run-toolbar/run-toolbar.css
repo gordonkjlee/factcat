@@ -1,0 +1,29 @@
+    .results-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 0.45rem 0.85rem;
+      padding: 0.2rem 0.35rem 0.45rem;
+    }
+    .results-toolbar .toolbar-field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+      min-width: 0;
+    }
+    .results-toolbar .toolbar-field label {
+      display: block;
+      margin: 0;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--fc-slate);
+    }
+    .results-toolbar select,
+    .results-toolbar input[type="number"],
+    .results-toolbar input[type="date"] {
+      width: auto;
+      margin: 0;
+      font-size: 0.8rem;
+    }
+    .results-toolbar #grain { min-width: 9.75rem; }
+    .results-toolbar #range_choice { min-width: 11.5rem; }

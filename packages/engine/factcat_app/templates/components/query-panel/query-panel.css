@@ -1,0 +1,116 @@
+    main.workspace {
+      display: block;
+      flex: 1;
+      min-height: 0;
+    }
+    form.workspace-form {
+      display: grid;
+      grid-template-columns: var(--fc-config-col, 22rem) 0 minmax(0, 1fr);
+      height: 100%;
+      min-height: 0;
+    }
+    form.workspace-form.config-collapsed { grid-template-columns: 0 0 minmax(0, 1fr); }
+    form.workspace-form.config-collapsed .filters { display: none; }
+    .filters { background: var(--fc-snow); padding: 1.25rem; border-right: 1px solid var(--fc-line); overflow-y: auto; min-height: 0; grid-column: 1; grid-row: 1; }
+    .col-divider { grid-column: 2; grid-row: 1; }
+    .results { grid-column: 3; grid-row: 1; }
+    .col-divider {
+      cursor: col-resize;
+      position: relative;
+      width: 9px;
+      margin-left: -5px;
+      z-index: 25;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      min-height: 0;
+    }
+    .col-divider::before {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      transform: translateX(-50%);
+      background: var(--fc-ochre);
+      opacity: 0;
+    }
+    .col-divider:hover::before, .col-divider.dragging::before { opacity: 1; }
+    form.workspace-form.config-collapsed .col-divider {
+      cursor: default;
+      width: 1.5rem;
+      margin-left: 0;
+      justify-content: flex-start;
+    }
+    form.workspace-form.config-collapsed .col-divider::before { display: none; }
+    form.workspace-form.config-collapsed .col-toggle {
+      width: 1.35rem;
+      height: 3.5rem;
+      border-left: 0;
+      border-radius: 0 0.5rem 0.5rem 0;
+      color: var(--fc-ink);
+      border-color: var(--fc-slate);
+      box-shadow: 0 1px 4px color-mix(in srgb, var(--fc-ink) 22%, transparent);
+    }
+    .col-flyout {
+      position: absolute;
+      left: calc(100% + 0.3rem);
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+      padding: 0.25rem;
+      background: var(--fc-snow);
+      border: 1px solid var(--fc-line);
+      border-radius: 0.4rem;
+      box-shadow: 0 0.35rem 1rem color-mix(in srgb, var(--fc-ink) 18%, transparent);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.12s ease 0.18s;
+      z-index: 30;
+    }
+    .col-divider:hover .col-flyout, .col-flyout:hover {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .col-divider.dragging .col-flyout { opacity: 0; pointer-events: none; }
+    .col-flyout button {
+      margin: 0;
+      padding: 0.3rem;
+      width: 1.7rem;
+      height: 1.7rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--fc-snow);
+      color: var(--fc-slate);
+      border: 0;
+      border-radius: 0.3rem;
+      cursor: pointer;
+    }
+    .col-flyout button:hover { background: var(--fc-paper); color: var(--fc-ink); }
+    .col-flyout button svg { width: 0.9rem; height: 0.9rem; display: block; }
+    .col-toggle {
+      margin: 0;
+      padding: 0;
+      position: relative;
+      z-index: 1;
+      width: 1.05rem;
+      height: 2.75rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--fc-snow);
+      color: var(--fc-slate);
+      border: 1px solid var(--fc-line);
+      border-radius: 0.5rem;
+      cursor: pointer;
+    }
+    .col-toggle:hover { color: var(--fc-ink); border-color: var(--fc-ochre); }
+    .col-toggle svg { width: 0.7rem; height: 0.7rem; display: block; }
+    .col-toggle .chev-right { display: none; }
+    form.config-collapsed .col-toggle .chev-left { display: none; }
+    form.config-collapsed .col-toggle .chev-right { display: block; }

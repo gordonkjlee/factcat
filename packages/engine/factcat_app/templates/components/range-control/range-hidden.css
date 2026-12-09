@@ -1,0 +1,9 @@
+    .range-row { display: flex; gap: 0.4rem; align-items: center; margin-top: 0.35rem; }
+    .range-row[hidden],
+    .toolbar-cluster[hidden],
+    #range-include[hidden], #custom-range[hidden],
+    #custom-absolute[hidden], #custom-relative[hidden],
+    #range_n_unit_select[hidden], #rel_unit_select[hidden],
+    #range_n_unit[hidden], #rel_unit_label[hidden],
+    #custom-snap-hint[hidden] { display: none !important; }
+    .range-row input[type="number"] { width: 4.5rem; }

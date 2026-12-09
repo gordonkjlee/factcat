@@ -1,0 +1,46 @@
+    .fc-plus {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 1.65rem;
+      height: 1.65rem;
+      margin: 0;
+      padding: 0;
+      background: var(--fc-snow);
+      color: var(--fc-ochre-deep);
+      border: 1px solid var(--fc-line);
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: 0 1px 0 rgba(28, 25, 23, 0.06);
+    }
+    .fc-plus:hover {
+      border-color: var(--fc-ochre);
+      color: var(--fc-ink);
+      background: var(--fc-paper);
+    }
+    .fc-plus svg { width: 0.82rem; height: 0.82rem; display: block; }
+    .fc-plus-row {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      margin: 0.3rem 0 0.05rem;
+    }
+    .event-group-members .fc-plus-row { margin: 0.2rem 0; }
+    .fc-or {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      margin: 0.1rem 0.4rem;
+      color: var(--fc-slate);
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      user-select: none;
+    }
+    .fc-or::before, .fc-or::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--fc-line);
+    }
+    #add-breakdown-row[hidden], #add-event-row[hidden], .fc-plus-row[hidden] { display: none !important; }

@@ -1,0 +1,30 @@
+    .results-toolbar .toolbar-extras {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 0.55rem 0.75rem;
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow-x: auto;
+    }
+    .toolbar-cluster {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 0.35rem;
+      min-width: 0;
+    }
+    .toolbar-cluster label,
+    .toolbar-cluster span {
+      display: inline;
+      margin: 0;
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--fc-ink);
+      white-space: nowrap;
+    }
+    .toolbar-cluster input[type="number"] { width: 4.25rem; }
+    .toolbar-cluster input[type="date"] { width: 9.6rem; }
+    .toolbar-cluster select { width: auto; }
+    .toolbar-cluster input[type="checkbox"] { width: auto; margin: 0; }
+    .results-toolbar #custom_kind { min-width: 8.25rem; }

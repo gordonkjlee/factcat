@@ -1,0 +1,93 @@
+{#- A titled section of the query panel: a static head (title, actions such as Refresh) over a body.
+    Requires: none
+    Context: none
+    Provides: .cfg-section, .cfg-section-head, .cfg-section-title, .cfg-section-actions, .cfg-section-body, .refresh-split, .catalog-status
+    Used by: index.html, funnel.html, retention.html
+#}    /* Section panels (non-collapsing; heads are static — no pane classes,
+       whose head click listener and margins must not reach this column). */
+    .cfg-section {
+      border: 1px solid var(--fc-line); background: var(--fc-snow);
+      margin: 0 0 .75rem;
+    }
+    .cfg-section-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: .75rem; padding: .4rem .55rem;
+      border-bottom: 1px solid var(--fc-line);
+      font-size: .7rem; font-weight: 600; text-transform: uppercase;
+      letter-spacing: .04em; color: var(--fc-ink-soft);
+    }
+    .cfg-section-head .linkish { text-transform: none; letter-spacing: 0; }
+    /* The head must not re-case folded SQL against the user's sql_case
+       preference. */
+    .cfg-section-head code.fc-sql { text-transform: none; letter-spacing: 0; }
+    .cfg-section-body { padding: .5rem .55rem .45rem; min-width: 0; }
+    .cfg-section-body > .row:first-child { margin-top: 0; }
+    /* Seams: adjacent vertical margins COLLAPSE (the larger wins, they do
+       not add). Exact hidden (the first-run default): section bottom
+       .75rem meets the next section = 12px. Exact shown: .75rem meets
+       #exact-wrap's .75rem on both sides = 12px above and below. The
+       inner .row's global margin-top is zeroed so it cannot collapse
+       through and silently become the seam's owner. */
+    #exact-wrap { margin: .75rem 0; }
+    #exact-wrap .row { margin-top: 0; }
+    .cfg-section-title { min-width: 0; }
+    .cfg-section-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex: 0 0 auto;
+    }
+    .cfg-section-actions .linkish { margin-left: 0; }
+    .refresh-split {
+      display: inline-flex;
+      align-items: center;
+    }
+    .refresh-split .refresh-more {
+      margin-left: 0.35rem;
+      padding-left: 0.35rem;
+      border-left: 1px solid var(--fc-line);
+      text-decoration: none;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+    }
+    .refresh-split .refresh-more svg {
+      width: 0.7rem;
+      height: 0.7rem;
+      display: block;
+    }
+    .refresh-split .refresh-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+    #find-event[hidden], #find-event-panel[hidden],
+    #event-names-snapshot[hidden], #event-names-status[hidden],
+    #event-names-fallback[hidden] {
+      display: none !important;
+    }
+    #event-names-fallback { margin: 0 0 0.35rem; }
+    #find-event-panel {
+      margin: 0 0 0.45rem auto;
+      padding: 0.15rem 0 0.25rem;
+      width: max-content;
+      max-width: 100%;
+      text-align: left;
+    }
+    .find-event-opt {
+      display: block;
+      width: 100%;
+      margin: 0;
+      padding: 0.25rem 0;
+      border: 0;
+      background: none;
+      color: var(--fc-ochre-deep);
+      font-size: 0.75rem;
+      text-align: left;
+      cursor: pointer;
+    }
+    .find-event-opt:hover { text-decoration: underline; }
+    .find-event-opt .hint { margin: 0.1rem 0 0; }
+    .catalog-status {
+      font-weight: 400;
+      color: var(--fc-slate);
+      font-size: 0.7rem;
+      margin: 0 0 0.35rem;
+    }
+    #event-names-snapshot { margin: 0 0 0.35rem; }

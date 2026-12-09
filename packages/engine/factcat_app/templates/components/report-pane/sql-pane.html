@@ -1,0 +1,23 @@
+    <section class="pane pane-sql{% if not config[layout_prefix ~ 'pane_sql_open'] %} closed{% endif %}">
+      <div class="pane-head">
+{% set pane = "sql" %}{% set pane_label = "SQL" %}{% include "components/report-pane/pane-toggle.html" %}
+        <h2>SQL</h2>
+        <span class="pane-actions">
+          <button type="button" id="copy-sql" class="icon-btn" disabled title="Copy SQL" aria-label="Copy SQL">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>
+          <details class="format-pop disabled" id="sql-export">
+            <summary class="icon-btn" title="Download SQL" aria-label="Download SQL">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M4 19h16"/></svg>
+            </summary>
+            <div class="export-body">
+              <button type="button" data-sql-export="sql">SQL file (.sql)</button>
+              <button type="button" data-sql-export="md">Markdown (.md)</button>
+            </div>
+          </details>
+        </span>
+      </div>
+      <div class="pane-body" id="sql-pane-body">
+        <pre id="sql" class="empty">SQL updates as you change the form.</pre>
+      </div>
+    </section>

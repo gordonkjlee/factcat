@@ -1,0 +1,29 @@
+    /* A step or condition card: its number, the order arrows, and the SQL
+       condition that takes the picker's place. Filter lines hide, not empty,
+       where a card cannot filter, so the mode switch beside Add filter stays. */
+    .card-n {
+      width: 1.3rem; height: 1.3rem; border-radius: 50%; flex: none;
+      background: var(--fc-ink); color: var(--fc-snow);
+      font-size: 0.7rem; display: grid; place-items: center;
+    }
+    .card-move { display: inline-flex; flex-direction: column; gap: 1px; flex: none; }
+    .card-move button {
+      margin: 0; padding: 0; width: 1.1rem; height: 0.8rem; line-height: 0;
+      background: none; color: var(--fc-slate); border: 0; cursor: pointer;
+    }
+    .card-move button:hover:not(:disabled) { color: var(--fc-ink); }
+    .card-move button:disabled { opacity: 0.25; cursor: default; }
+    .card-move svg { width: 0.75rem; height: 0.75rem; display: block; }
+    .event-card-head .card-sql {
+      flex: 1 1 8rem; min-width: 8rem; margin: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 0.78rem;
+    }
+    .event-card-head .linkish { margin: 0; flex: 0 0 auto; }
+    .event-card .card-mode { margin: 0.2rem 0 0 0.9rem; }
+    .event-card.no-filters .event-card-filters > :not(.card-mode) { display: none !important; }
+    .event-card.no-filters .event-card-filters { margin-left: 0; padding-left: 0; border-left: 0; }
+    .event-card.no-filters .card-mode { margin-left: 0; }
+    .event-card .card-sql[hidden], .event-card .event-card-name[hidden],
+    .event-card .card-mode[hidden], .event-card .event-card-remove[hidden] { display: none !important; }
+    .cfg-section-body > .hint { margin: 0.1rem 0 0; font-size: 0.72rem; line-height: 1.45; }

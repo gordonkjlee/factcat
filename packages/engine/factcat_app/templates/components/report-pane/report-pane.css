@@ -1,0 +1,70 @@
+    .pane + .pane { margin-top: 0.5rem; }
+    /* The divider's own height provides the chart-table gap; when a closed
+       pane hides it, the next card supplies the same 0.5rem so every
+       inter-card gap is identical in every collapse state. */
+    .row-divider[hidden] + .pane { margin-top: 0.5rem; }
+    .row-divider {
+      height: 0.5rem;
+      cursor: row-resize;
+      touch-action: none;
+      position: relative;
+    }
+    .row-divider::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 2.5rem;
+      height: 3px;
+      border-radius: 2px;
+      transform: translate(-50%, -50%);
+      background: var(--fc-ochre);
+      opacity: 0;
+    }
+    .row-divider:hover::after, .row-divider.dragging::after { opacity: 1; }
+    .row-divider[hidden] { display: none; }
+    .pane-chart:not(.closed) { height: var(--fc-chart-px, 55vh); min-height: 12rem; }
+    .pane-table:not(.closed) .pane-body { max-height: 75vh; }
+    .pane.closed .pane-body { display: none; }
+    .pane-toggle {
+      margin: 0 0 0 0.25rem;
+      padding: 0.15rem;
+      width: 1.5rem;
+      height: 1.5rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: none;
+      border: 0;
+      border-radius: 0.25rem;
+      color: var(--fc-slate);
+      cursor: pointer;
+      flex: 0 0 auto;
+    }
+    .pane-toggle:hover { color: var(--fc-ink); background: var(--fc-paper); }
+    .pane-toggle svg { width: 0.85rem; height: 0.85rem; display: block; transition: transform 0.15s ease; }
+    .pane.closed .pane-toggle svg { transform: rotate(-90deg); }
+    .pane-head h2 { cursor: pointer; }
+    .pane {
+      background: var(--fc-snow);
+      border: 1px solid var(--fc-line);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .pane h2 {
+      margin: 0;
+      padding: 0.45rem 0.75rem;
+      border-bottom: 1px solid var(--fc-line);
+      font-size: 0.7rem;
+    }
+    .pane-body { flex: 1 1 auto; overflow: auto; padding: 0.75rem; min-height: 0; }
+    .pane-sql .pane-body { padding: 0; }
+    .empty { color: var(--fc-slate); font-size: 0.85rem; margin: 0; }
+    .empty.fail { color: var(--fc-alert); white-space: pre-wrap; }
+    .chart-body { position: relative; display: flex; flex-direction: column; }
+    /* Chart.js sizes the canvas from its parent: a wrapper of its own lets the
+       notes under the chart take their height instead of pushing the axis out. */
+    .chart-canvas { position: relative; flex: 1 1 0; min-height: 0; }
+    .chart-canvas:has(> canvas[hidden]) { display: none; }
+    .chart-body canvas { width: 100% !important; height: 100% !important; }

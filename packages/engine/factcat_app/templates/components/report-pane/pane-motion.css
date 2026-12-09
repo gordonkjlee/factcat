@@ -1,0 +1,5 @@
+    @media (prefers-reduced-motion: reduce) {
+      #waiting-cat { animation: none; }
+      .pane-toggle svg { transition: none; }
+    }
+    #sql { margin: 0; min-height: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.78rem; }

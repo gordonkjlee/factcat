@@ -1,0 +1,47 @@
+      <input type="hidden" name="range_mode" id="range_mode" value="{{ rng.range_mode or 'last' }}">
+      <input type="hidden" name="range_unit" id="range_unit" value="{{ rng.range_unit or 'day' }}">
+      <div class="toolbar-extras">
+        <div id="range-last" class="toolbar-cluster" hidden>
+          <span>Last</span>
+          <input id="range_n" name="range_n" type="number" min="1" max="3650" value="{{ rng.range_n or 30 }}">
+          <select id="range_n_unit_select" aria-label="Last-N unit" hidden>
+            <option value="day">days</option>
+            <option value="week">weeks</option>
+            <option value="month">months</option>
+            <option value="quarter">quarters</option>
+            <option value="year">years</option>
+          </select>
+          <span id="range_n_unit">{% if rng.grain == "week" %}weeks{% elif rng.grain == "month" %}months{% else %}days{% endif %}</span>
+        </div>
+        <div id="range-include" class="toolbar-cluster" hidden>
+          <input name="include_current" type="checkbox" id="include_current" {% if rng.include_current %}checked{% endif %}>
+          <label for="include_current" id="include_current_label">Include today</label>
+        </div>
+        <div id="custom-range" class="toolbar-cluster" hidden>
+          <select id="custom_kind" name="custom_kind" aria-label="Custom range kind">
+            <option value="absolute" {% if rng.custom_kind != "relative" %}selected{% endif %}>Specific dates</option>
+            <option value="relative" {% if rng.custom_kind == "relative" %}selected{% endif %}>Relative</option>
+          </select>
+          <div id="custom-absolute" class="toolbar-cluster">
+            <label for="start_date">From</label>
+            <input id="start_date" name="start_date" type="date" value="{{ rng.start_date }}">
+            <label for="end_date">to</label>
+            <input id="end_date" name="end_date" type="date" value="{{ rng.end_date }}">
+            <span id="custom-snap-hint" hidden></span>
+          </div>
+          <div id="custom-relative" class="toolbar-cluster" hidden title="0 is this period">
+            <label for="rel_start_n">From</label>
+            <input id="rel_start_n" name="rel_start_n" type="number" min="0" max="3650" value="{{ rng.rel_start_n or 12 }}">
+            <span>to</span>
+            <input id="rel_end_n" name="rel_end_n" type="number" min="0" max="3650" value="{{ rng.rel_end_n if rng.rel_end_n is not none else 0 }}">
+            <select id="rel_unit_select" aria-label="Relative unit" hidden>
+              <option value="day">days ago</option>
+              <option value="week">weeks ago</option>
+              <option value="month">months ago</option>
+              <option value="quarter">quarters ago</option>
+              <option value="year">years ago</option>
+            </select>
+            <span id="rel_unit_label">days ago</span>
+          </div>
+        </div>
+      </div>

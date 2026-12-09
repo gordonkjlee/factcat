@@ -61,6 +61,19 @@ LABELS = [
 ]
 
 
+_INCLUDE = re.compile(r"""^\{%[^%]*%\}\{% include "([^"]+)" %\}$|^\{% include "([^"]+)" %\}$""", re.M)
+
+
+def _page_source() -> str:
+    """index.html with its component includes inlined, as the page is served."""
+    def inline(match: re.Match) -> str:
+        name = match.group(1) or match.group(2)
+        text = (TEMPLATE.parent / name).read_text(encoding="utf-8")
+        return _INCLUDE.sub(inline, re.sub(r"\A\{#-?.*?-?#\}\n?", "", text, flags=re.S))
+
+    return _INCLUDE.sub(inline, TEMPLATE.read_text(encoding="utf-8"))
+
+
 def _js_function(source: str, name: str) -> str:
     """A top-level function of the page, verbatim: from its line to the closing brace."""
     match = re.search(rf"^function {name}\(.*?^}}$", source, re.S | re.M)
@@ -106,7 +119,7 @@ def test_single_series_run_has_no_order(monkeypatch, tmp_path):
 
 
 def test_page_orders_rows_by_the_runs_series_order():
-    source = TEMPLATE.read_text(encoding="utf-8")
+    source = _page_source()
     assert "seriesOrder = Array.isArray(data.series_order)" in source
     assert "tableRows = orderRowsByCard(" in source
     assert "const names = seriesNames();" in _js_function(source, "drawChart")
@@ -117,7 +130,7 @@ def test_page_orders_rows_by_the_runs_series_order():
 def test_legend_and_table_follow_card_order(grain):
     """Cards Daily, Weekly, Monthly whose rows arrive Monthly, Daily, Weekly
     draw and tabulate as Daily, Weekly, Monthly; a card's groups keep their order."""
-    source = TEMPLATE.read_text(encoding="utf-8")
+    source = _page_source()
     order = ["Daily", "Weekly", "Monthly", "Daily · x"]
     arrived = [
         ("Monthly", "b1"), ("Daily · US", "b1"), ("Daily · DE", "b1"), ("Weekly", "b1"),
@@ -164,7 +177,7 @@ def test_legend_and_table_follow_card_order(grain):
     ],
 )
 def test_a_cyclic_axis_keeps_the_runs_period_order(order, arrived):
-    source = TEMPLATE.read_text(encoding="utf-8")
+    source = _page_source()
     script = "\n".join(
         [
             f"let seriesOrder = {json.dumps(order)};",
@@ -197,7 +210,7 @@ def test_a_cyclic_axis_keeps_the_runs_period_order(order, arrived):
 )
 def test_an_uncut_chart_keeps_the_axis_it_had(grain, order, arrived):
     """The axis is each period's first appearance in the ordered rows, as before."""
-    source = TEMPLATE.read_text(encoding="utf-8")
+    source = _page_source()
     script = "\n".join(
         [
             f"let seriesOrder = {json.dumps(order)};",
@@ -225,7 +238,7 @@ def test_an_uncut_chart_keeps_the_axis_it_had(grain, order, arrived):
     [("day", " (most recent)"), ("hour", " (most recent)"), ("day_of_week", ""), ("hour_of_day", "")],
 )
 def test_the_limit_note_claims_most_recent_only_where_the_cut_is(grain, want):
-    source = TEMPLATE.read_text(encoding="utf-8")
+    source = _page_source()
     script = "\n".join(
         [
             f"function resultGrain() {{ return {json.dumps(grain)}; }}",
@@ -240,7 +253,7 @@ def test_the_limit_note_claims_most_recent_only_where_the_cut_is(grain, want):
 
 @needs_node
 def test_card_one_leads_the_legend_when_its_first_row_comes_late():
-    source = TEMPLATE.read_text(encoding="utf-8")
+    source = _page_source()
     script = "\n".join(
         [
             "let tableRows = [];",
@@ -268,7 +281,7 @@ def test_saved_cards_reload_as_saved(monkeypatch, tmp_path):
     html = client.get("/events").text
     seed = re.search(r"^const saved = \{.*?^\};$", html, re.S | re.M)
     assert seed, "the page's saved seed is missing"
-    source = TEMPLATE.read_text(encoding="utf-8")
+    source = _page_source()
     script = "\n".join(
         [
             seed.group(0),
@@ -308,7 +321,7 @@ def test_saved_cards_reload_as_saved(monkeypatch, tmp_path):
     ],
 )
 def test_a_card_keeps_its_colour_when_another_comes_back_empty(order, rows, want):
-    source = TEMPLATE.read_text(encoding="utf-8")
+    source = _page_source()
     assert "SERIES_COLORS[slots[i] % SERIES_COLORS.length]" in _js_function(source, "drawChart")
     script = "\n".join(
         [
@@ -327,7 +340,7 @@ def test_a_card_keeps_its_colour_when_another_comes_back_empty(order, rows, want
 @needs_node
 def test_a_row_belongs_to_the_card_with_the_longest_matching_label():
     """An Active card's label starts with a plain card's label on the same event."""
-    source = TEMPLATE.read_text(encoding="utf-8")
+    source = _page_source()
     active = "page_view · Daily active users (1 day)"
     script = "\n".join(
         [
@@ -344,7 +357,7 @@ def test_a_row_belongs_to_the_card_with_the_longest_matching_label():
 def test_a_card_head_wraps_before_it_squeezes_the_event_name():
     """With a measure and Remove beside it, the event select kept a zero floor
     and collapsed to a sliver once a second card showed Remove."""
-    source = TEMPLATE.read_text(encoding="utf-8")
+    source = _page_source()
     head = re.search(r"^\s*\.event-card-head \{([^}]*)\}", source, re.M)
     name = re.search(r"^\s*\.event-card-head \.event-card-name \{([^}]*)\}", source, re.M)
     assert head and name
@@ -356,7 +369,7 @@ def test_a_card_head_wraps_before_it_squeezes_the_event_name():
 @needs_node
 def test_an_overlay_title_names_each_event_once():
     """Three Active cards on page_view title as one page_view, not three."""
-    source = TEMPLATE.read_text(encoding="utf-8")
+    source = _page_source()
     script = "\n".join(
         [
             'const rangeChoiceEl = { selectedOptions: [{ textContent: "Last 7 days" }] };',
