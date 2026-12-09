@@ -20,7 +20,6 @@ Mutations that must fail:
 - ``top_n_cut`` ignoring (other) -> test_top_n_cut_reads_the_result
 - the as-of clause for each event -> test_the_as_of_clause_names_the_moment_and_the_source
 - the approximate footnote with Exact on -> test_footnotes_name_caveats_only_when_they_apply
-- ``_worded`` before the save in /api/run -> test_a_run_words_the_result_and_saves_no_preference
 """
 
 from __future__ import annotations

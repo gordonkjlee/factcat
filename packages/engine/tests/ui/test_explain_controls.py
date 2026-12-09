@@ -148,6 +148,9 @@ def test_a_tip_opens_on_click_and_keyboard_one_at_a_time(events):
     # The tip opens in flow, directly under the control it explains.
     assert value_tip.is_visible()
     assert "This picks which of an account's values decides its group." in value_tip.inner_text()
+    # Focus moves on (to the select); Esc closes the tip and brings focus back.
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.tagName") == "SELECT"
     page.keyboard.press("Escape")
     assert not value_tip.is_visible()
     assert value_at.get_attribute("aria-expanded") == "false"
