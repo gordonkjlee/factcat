@@ -89,7 +89,7 @@ class Screen:
 
     def _save(self, route):
         self.saves.append(json.loads(route.request.post_data or "{}"))
-        route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True}))
+        route.continue_()
 
     def rows(self):
         return self.page.locator(f"{self.host} .filter-line")

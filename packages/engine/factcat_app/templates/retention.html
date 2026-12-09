@@ -888,8 +888,13 @@ let lastEstimateKey = "";
 let lastEstimate = null;
 let capBlock = null;
 let runInFlight = false;
+// The form keys the query reads: the title is not one of them.
+const RETENTION_QUERY = [
+  "retention_source", "retention_start", "retention_return", "retention_period_days",
+  "retention_n_periods", "retention_on_or_after", "retention_cohort_bucket", "retention_range",
+];
 function estimateKey(body) {
-  return [body.bytes_cap_gb].concat(RETENTION_SAVE.map((k) => JSON.stringify(body[k]))).join("\0");
+  return [body.bytes_cap_gb].concat(RETENTION_QUERY.map((k) => JSON.stringify(body[k]))).join("\0");
 }
 function capBlocked() {
   if (!CAPABILITIES.has("scan_cap") || !capBlock) return false;
