@@ -28,6 +28,7 @@ from factcat.warehouses import (
     is_missing_relation,
 )
 from factcat_app import managed
+from tests.test_filter_date_parts import DATE_PART_VALUES, HOUR_PARTS
 from factcat_app.query import (
     event_name_cache_census_sql,
     event_name_cache_read_sql,
@@ -306,6 +307,49 @@ EVENT_SHAPES: dict[str, Callable[[Any], dict[str, Any]]] = {
 def test_events_shapes_dry_run(kind, shape, live, sqlglot_warnings):
     _ready(kind, live)
     form = EVENT_SHAPES[shape](live)
+    _dry(live, events_sql_from_form(form), sqlglot_warnings)
+
+
+def _column_type(live: Any, name: str) -> str:
+    for col in live.mapping.get("columns") or []:
+        if isinstance(col, dict) and col.get("name") == name:
+            return str(col.get("type") or "").upper().split("(", 1)[0].strip()
+    return ""
+
+
+def _date_column(live: Any) -> str:
+    taken = {str(live.mapping.get(k) or "") for k in ("entity", "event_time", "event_column")}
+    for col in live.mapping.get("columns") or []:
+        name = str(col.get("name") or "") if isinstance(col, dict) else ""
+        if name and name not in taken and _column_type(live, name) == "DATE":
+            return name
+    pytest.skip("the mapping lists no DATE column")
+
+
+# Every date part on the mapped event time (its own type and zone), every
+# part but the hour ones on a DATE column, and the Sunday week on both.
+DATE_PART_FILTERS = (
+    [(part, "event_time", "monday") for part in DATE_PART_VALUES]
+    + [(part, "date_column", "monday") for part in DATE_PART_VALUES if part not in HOUR_PARTS]
+    + [("week", "event_time", "sunday"), ("week", "date_column", "sunday")]
+)
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize(
+    ("part", "target", "week_start"),
+    DATE_PART_FILTERS,
+    ids=[f"{p}-{t}-{w}" for p, t, w in DATE_PART_FILTERS],
+)
+def test_date_part_filter_dry_run(kind, part, target, week_start, live, sqlglot_warnings):
+    _ready(kind, live)
+    if target == "event_time":
+        column = str(live.mapping["event_time"])
+        typ = _column_type(live, column) or "TIMESTAMP"
+    else:
+        column, typ = _date_column(live), "DATE"
+    row = {"column": column, "type": typ, "date_part": part, **DATE_PART_VALUES[part]}
+    form = live.form(week_start=week_start, filters=[row])
     _dry(live, events_sql_from_form(form), sqlglot_warnings)
 
 
