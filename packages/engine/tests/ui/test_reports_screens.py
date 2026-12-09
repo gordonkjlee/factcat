@@ -8,9 +8,10 @@ Mutations that must fail:
 - the strip stops asking the server after a change (``reportStrip.check()``
   dropped from Funnel's ``scheduleEstimate``):
   ``test_the_strip_says_not_saved_then_saved_then_unsaved_changes[funnel]``;
-- a Funnel control changes the form without the strip hearing of it (the
-  listeners under every control dropped from ``fcReportStrip``):
-  ``test_every_control_marks_the_report_changed[funnel]``;
+- the strip stops judging Funnel and Retention (``check`` returns early for
+  them): ``test_every_control_marks_the_report_changed``. Each screen reaches
+  the check twice, through its own ``formChanged`` and through the listeners
+  under every control, so either one dropped alone leaves the walk green;
 - the strip writes a half-typed form into the working copy (``ready`` ignored
   in ``fcReportStrip``):
   ``test_a_half_typed_window_is_not_kept_until_it_is_whole``;
