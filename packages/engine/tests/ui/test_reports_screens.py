@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -423,3 +424,74 @@ def test_the_name_lines_up_with_the_toolbar_with_the_panel_folded(new_page, base
     # The folded tab still opens the panel.
     page.click("#config-toggle")
     assert page.locator(".filters").is_visible() and s.errors == []
+
+
+# --- the folded query panel's handle ------------------------------------------------
+
+
+def _folded(new_page, base_url, screen):
+    prefix = "" if screen == "events" else screen + "_"
+    s = _open(new_page, base_url, screen, **{prefix + "layout_config_collapsed": True})
+    assert s.page.locator(".filters").is_hidden()
+    return s, prefix
+
+
+def _saved_layout(prefix, check):
+    for _ in range(30):
+        cfg = load()
+        if check(cfg, prefix):
+            return cfg
+        time.sleep(0.1)
+    return load()
+
+
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_the_folded_tab_drags_the_panel_open_and_the_width_is_saved(new_page, base_url, screen):
+    """Mutation: drop ``.col-toggle { pointer-events: auto }`` from the folded rule -> red."""
+    s, prefix = _folded(new_page, base_url, screen)
+    page = s.page
+    box = page.locator("#config-toggle").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    for step in range(1, 7):
+        page.mouse.move(x + 10 * step, y)
+    page.mouse.up()
+    assert page.locator(".filters").is_visible()
+    width = page.locator(".filters").bounding_box()["width"]
+    assert width >= 256
+    cfg = _saved_layout(prefix, lambda c, p: c.get(p + "layout_config_px", 0) >= 256)
+    assert cfg[prefix + "layout_config_px"] >= 256 and cfg[prefix + "layout_config_collapsed"] is False
+    assert s.errors == []
+
+
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_the_pointer_reaches_the_flyout_from_the_folded_tab(new_page, base_url, screen):
+    """Mutation: drop the folded ``.col-toggle::after`` bridge -> red."""
+    s, prefix = _folded(new_page, base_url, screen)
+    page = s.page
+    tab = page.locator("#config-toggle").bounding_box()
+    page.mouse.move(tab["x"] + tab["width"] / 2, tab["y"] + tab["height"] / 2)
+    page.wait_for_function("getComputedStyle(document.querySelector('.col-flyout')).opacity === '1'")
+    wide = page.locator("#config-wide").bounding_box()
+    page.mouse.move(wide["x"] + wide["width"] / 2, wide["y"] + wide["height"] / 2, steps=12)
+    page.mouse.down()
+    page.mouse.up()
+    assert page.locator(".filters").is_visible()
+    assert page.locator(".filters").bounding_box()["width"] > 400
+    cfg = _saved_layout(prefix, lambda c, p: c.get(p + "layout_config_px", 0) > 400)
+    assert cfg[prefix + "layout_config_collapsed"] is False and s.errors == []
+
+
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_a_double_click_on_the_folded_tab_opens_the_panel(new_page, base_url, screen):
+    """As the folded strip did before it let clicks through. Mutation: the
+    ``dblclick`` handler ignores the tab again -> red."""
+    s, prefix = _folded(new_page, base_url, screen)
+    page = s.page
+    page.dblclick("#config-toggle")
+    page.wait_for_timeout(200)
+    assert page.locator(".filters").is_visible()
+    cfg = _saved_layout(prefix, lambda c, p: c.get(p + "layout_config_collapsed") is False)
+    assert cfg[prefix + "layout_config_collapsed"] is False and cfg[prefix + "layout_config_px"] == 0
+    assert s.errors == []

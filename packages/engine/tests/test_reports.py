@@ -1275,6 +1275,29 @@ def test_what_the_funnel_and_retention_pages_derive_is_not_a_change(client, kind
     assert state == ("saved" if same else "changed")
 
 
+# A stored card with no mode and both an event and SQL text runs as the SQL
+# condition (``query.card_mode``); the page's spelling of that is the same form.
+NO_MODE = {"event": "signup", "sql": "plan = 'pro'", "filters": []}
+
+
+@pytest.mark.parametrize(("kind", "key", "wrap"), [
+    ("funnel", "funnel_steps", lambda card: [card, {"mode": "event", "event": "paid"}]),
+    ("retention", "retention_return", lambda card: card),
+])
+def test_a_card_with_no_mode_is_compared_as_the_run_reads_it(client, kind, key, wrap):
+    """Mutation: the essence decides a missing mode by the event, not the run's rule -> red."""
+    stored = {**PAGE[kind], key: wrap(NO_MODE)}
+    _save(client, kind, stored, name="Hand made")
+
+    def state(card):
+        return _post(client, "state", kind=kind, form={**PAGE[kind], key: wrap(card)})["report"]["state"]
+
+    assert state({"mode": "sql", "event": "", "filters": [], "sql": "plan = 'pro'"}) == "saved"
+    assert state({"mode": "SQL", "sql": "plan = 'pro'"}) == "saved"
+    assert state({"mode": "event", "event": "signup", "filters": [], "sql": ""}) == "changed"
+    assert state({"mode": "sql", "sql": "plan = 'team'"}) == "changed"
+
+
 def test_what_retentions_pickers_work_out_about_another_table_is_not_a_change(client):
     form = {**RETENTION_PAGE, "retention_source": OTHER_SOURCE}
     _save(client, "retention", form, name="Payments")

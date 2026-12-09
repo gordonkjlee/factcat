@@ -38,6 +38,7 @@ from .query import (
     _now_in_zone,
     _report_range_form,
     _tokens_from_row,
+    card_mode,
     range_words,
     window_days,
 )
@@ -382,15 +383,10 @@ def _title(form: dict[str, Any], kind: str) -> list[Any]:
     return [True, form.get(key)] if _on(form.get(key + "_locked")) else [False]
 
 
-def _mode(card: dict[str, Any]) -> str:
-    """The mode a step or card opens in, as the page decides it."""
-    return str(card.get("mode") or ("sql" if card.get("sql") and not card.get("event") else "event"))
-
-
 def _step(raw: Any) -> dict[str, Any]:
     """A Funnel step with only the fields its mode reads."""
     step = raw if isinstance(raw, dict) else {}
-    if _mode(step) == "sql":
+    if card_mode(step) == "sql":
         out = {"sql": step.get("sql")}
     else:
         out = {"event": step.get("event"), "filters": _card_filters({"filters": step.get("filters") or []})["filters"]}
@@ -424,7 +420,7 @@ def _source(raw: Any) -> dict[str, Any]:
 
 def _retention_card(raw: Any, start: bool) -> dict[str, Any]:
     card = raw if isinstance(raw, dict) else {}
-    mode = _mode(card)
+    mode = card_mode(card)
     if mode == "sql":
         out: dict[str, Any] = {"mode": "sql", "sql": card.get("sql")}
     else:
