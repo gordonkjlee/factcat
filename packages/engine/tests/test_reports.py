@@ -1159,6 +1159,198 @@ def test_every_report_screen_has_the_strip_and_keeps_its_working_copy_through_it
         assert "fcAutosave(" not in html
 
 
+
+# --- Funnel and Retention -------------------------------------------------------
+
+from factcat_app.config import FUNNEL_LAYOUT_KEYS, RETENTION_LAYOUT_KEYS, TITLE_KEYS  # noqa: E402
+
+SCREEN_SAVE = {"funnel": "/api/funnel/save", "retention": "/api/retention/save"}
+LAYOUT_KEYS = {"funnel": FUNNEL_LAYOUT_KEYS, "retention": RETENTION_LAYOUT_KEYS}
+# Another table for Retention, as the screen posts it after its pickers have answered.
+OTHER_SOURCE = {
+    "mode": "table", "dataset": "billing", "table_name": "payments", "table": "billing.payments",
+    "location": "EU", "entity": "subscription_id", "event_time": "paid_at", "entry_time": "",
+    "event_time_tz": "instant", "event_time_epoch": "", "entity_label_plural": "Subscriptions",
+    "columns": [{"name": "subscription_id", "type": "STRING"}, {"name": "paid_at", "type": "TIMESTAMP"}],
+    "lists": {"dataset": ["analytics", "billing"], "table_name": ["payments"]},
+}
+# A blank Funnel and Retention as each page posts it once loaded.
+FUNNEL_PAGE = {
+    "funnel_steps": [{"mode": "event", "event": "", "filters": [], "sql": "", "label": ""}],
+    "funnel_range": {"range_mode": "last", "range_n": 30, "range_unit": "day", "include_current": True},
+    "funnel_no_limit": False, "funnel_window_days": "7",
+    "funnel_chart_title": "Funnel", "funnel_chart_title_locked": False,
+}
+RETENTION_PAGE = {
+    "retention_source": {**DEFAULTS["retention_source"], "lists": {}, "columns": []},
+    "retention_start": {"mode": "any", "event": "", "filters": [], "sql": "", "entry_time": ""},
+    "retention_return": {"mode": "event", "event": "", "filters": [], "sql": ""},
+    "retention_period_days": 1, "retention_n_periods": "7", "retention_on_or_after": False,
+    "retention_cohort_bucket": "auto",
+    "retention_range": {"range_mode": "last", "range_n": 30, "range_unit": "day", "include_current": True},
+    "retention_chart_title": "Retention", "retention_chart_title_locked": False,
+}
+PAGE = {"funnel": FUNNEL_PAGE, "retention": RETENTION_PAGE}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_each_kinds_title_is_part_of_its_form(kind):
+    assert {TITLE_KEYS[kind], TITLE_KEYS[kind] + "_locked"} <= set(REPORT_KEYS[kind])
+
+
+@pytest.mark.parametrize("kind", ["funnel", "retention"])
+def test_every_key_the_funnel_and_retention_pages_post_is_their_form(kind):
+    page = (TEMPLATES / f"{kind}.html").read_text(encoding="utf-8")
+    body = page[page.index("function payload() {"):]
+    body = body[:body.index("\n}\n")]
+    posted = set(re.findall(r"\bd\.([a-z_]+) = ", body))
+    assert set(REPORT_KEYS[kind]) <= posted, sorted(set(REPORT_KEYS[kind]) - posted)
+
+
+@pytest.mark.parametrize("kind", ["funnel", "retention"])
+def test_a_blank_page_is_the_default_form(client, kind):
+    """Nothing to lose on a fresh screen: New report and Open ask nothing."""
+    assert reports.same_form(kind, PAGE[kind], DEFAULTS)
+    assert client.post(SCREEN_SAVE[kind], json=PAGE[kind]).json()["ok"]
+    _save(client, "events", name="Elsewhere")
+    assert _post(client, "new", kind=kind, form=PAGE[kind]) == {"ok": True, "url": "/" + kind}
+
+
+FUNNEL_SAME = [
+    {"funnel_chart_title": "Funnel signup to paid"},
+    {"funnel_steps": FUNNEL_PAGE["funnel_steps"] * 2},
+    {"funnel_range": {"range_mode": "last", "range_n": "30", "range_unit": "day"}},
+    {"funnel_range": {**FUNNEL_PAGE["funnel_range"], "start_date": "2020-01-01", "custom_kind": "relative"}},
+]
+FUNNEL_CHANGED = [
+    {"funnel_chart_title": "Mine", "funnel_chart_title_locked": True},
+    {"funnel_steps": [{"mode": "event", "event": "signup"}]},
+    {"funnel_steps": [{"mode": "sql", "sql": "amount > 0"}]},
+    {"funnel_no_limit": True},
+    {"funnel_window_days": "8"},
+    {"funnel_range": {**FUNNEL_PAGE["funnel_range"], "include_current": False}},
+    {"funnel_range": {"range_mode": "custom", "range_unit": "day", "custom_kind": "relative",
+                      "rel_start_n": 9, "rel_end_n": 0}},
+]
+RETENTION_SAME = [
+    {"retention_chart_title": "Retention signup"},
+    {"retention_source": {**RETENTION_PAGE["retention_source"], "dataset": "billing", "entity": "x"}},
+    {"retention_start": {**RETENTION_PAGE["retention_start"], "sql": "left over"}},
+    {"retention_return": {"mode": "event", "event": "", "filters": [], "sql": "left over"}},
+    {"retention_period_days": "1", "retention_n_periods": 7},
+]
+RETENTION_CHANGED = [
+    {"retention_chart_title": "Mine", "retention_chart_title_locked": True},
+    {"retention_source": OTHER_SOURCE},
+    {"retention_start": {"mode": "event", "event": "signup", "filters": [], "sql": "", "entry_time": ""}},
+    {"retention_start": {**RETENTION_PAGE["retention_start"], "entry_time": "signed_up_at"}},
+    {"retention_return": {"mode": "sql", "event": "", "filters": [], "sql": "offset_days > 0"}},
+    {"retention_period_days": 7},
+    {"retention_n_periods": "8"},
+    {"retention_on_or_after": True},
+    {"retention_cohort_bucket": "week"},
+    {"retention_range": {"range_mode": "this", "range_unit": "month"}},
+]
+
+
+@pytest.mark.parametrize(("kind", "change", "same"), [
+    *(("funnel", c, True) for c in FUNNEL_SAME), *(("funnel", c, False) for c in FUNNEL_CHANGED),
+    *(("retention", c, True) for c in RETENTION_SAME), *(("retention", c, False) for c in RETENTION_CHANGED),
+], ids=lambda v: "+".join(v) if isinstance(v, dict) else str(v))
+def test_what_the_funnel_and_retention_pages_derive_is_not_a_change(client, kind, change, same):
+    """Mutation: compare the stored form as it is (the essence function skipped) -> red."""
+    _save(client, kind, PAGE[kind], name="One")
+    state = _post(client, "state", kind=kind, form={**PAGE[kind], **change})["report"]["state"]
+    assert state == ("saved" if same else "changed")
+
+
+def test_what_retentions_pickers_work_out_about_another_table_is_not_a_change(client):
+    form = {**RETENTION_PAGE, "retention_source": OTHER_SOURCE}
+    _save(client, "retention", form, name="Payments")
+    worked_out = {**OTHER_SOURCE, "lists": {}, "columns": [], "location": "US", "event_time_epoch": "s"}
+    assert _post(client, "state", kind="retention",
+                 form={**form, "retention_source": worked_out})["report"]["state"] == "saved"
+    picked = {**OTHER_SOURCE, "entity": "customer_id"}
+    assert _post(client, "state", kind="retention",
+                 form={**form, "retention_source": picked})["report"]["state"] == "changed"
+
+
+@pytest.mark.parametrize("kind", ["funnel", "retention"])
+def test_a_screen_save_keeps_the_working_copy_and_its_layout_and_never_a_report(client, kind):
+    """Mutation: keep_working_copy also saves the open report -> red."""
+    first, second = SAMPLE[kind]
+    saved = _save(client, kind, name="One")
+    stored, before = reports.reports_path().read_bytes(), _raw_mapping()
+    layout = {key: DEFAULTS[key] if isinstance(DEFAULTS[key], bool) else 300 for key in LAYOUT_KEYS[kind]}
+    layout = {key: (not value) if isinstance(value, bool) else value for key, value in layout.items()}
+    posted = {
+        **second, **layout, TITLE_KEYS[kind]: "Typed", TITLE_KEYS[kind] + "_locked": True,
+        reports.SHOWN_KEY: saved["id"],
+        # What the page posts beside its form: none of it is kept.
+        "table": "evil.table", "chart_title": "Events' own", "grain": "hour", "override_cap": True,
+    }
+    kept = client.post(SCREEN_SAVE[kind], json=posted).json()
+    assert kept["ok"] and kept["report"]["state"] == "changed" and kept["report"]["id"] == saved["id"]
+    assert reports.reports_path().read_bytes() == stored
+    after = _raw_mapping()
+    moved = {key for key in before if key in after and before[key] != after[key]}
+    assert moved == set(second) | set(layout) | {TITLE_KEYS[kind], TITLE_KEYS[kind] + "_locked"}
+    # The layout alone is not an edit, and has no strip to answer.
+    assert client.post(SCREEN_SAVE[kind], json={next(iter(layout)): False}).json() == {"ok": True}
+    # A tab left behind on another report is told, and writes nothing.
+    other = _save(client, kind, name="Two", as_new=True)
+    before = _raw_mapping()
+    res = client.post(SCREEN_SAVE[kind], json={**second, reports.SHOWN_KEY: saved["id"]})
+    assert res.status_code == 400 and res.json()["error"] == reports.MOVED_ON
+    assert _raw_mapping() == before and load()[OPEN_REPORT_KEYS[kind]] == other["id"]
+
+
+@pytest.mark.parametrize("kind", ["funnel", "retention"])
+def test_opening_leaves_setup_and_events_byte_identical(client, kind):
+    """Mutation: Open copies the stored form as it is (``_replace``) -> red."""
+    form = {**PAGE[kind], **SAMPLE[kind][0]}
+    if kind == "retention":
+        form["retention_source"] = OTHER_SOURCE
+    one = _save(client, kind, form, name="One")
+    _save(client, "events", name="Events one")
+    # A hand-edited stored form that names Setup's and Events' keys.
+    data = _file()
+    data["reports"][0]["form"].update({"table": "evil.table", "grain": "hour", "chart_title": "x"})
+    reports.reports_path().write_text(json.dumps(data), encoding="utf-8")
+    _post(client, "new", kind=kind, force=True)
+    before = _raw_mapping()
+    assert _post(client, "open", id=one["id"]) == {"ok": True, "url": "/" + kind}
+    after = _raw_mapping()
+    moved = {key for key in before if before[key] != after[key]}
+    assert moved and moved <= set(REPORT_KEYS[kind]) | {OPEN_REPORT_KEYS[kind]}
+    others = set(DEFAULTS) - set(REPORT_KEYS[kind]) - {OPEN_REPORT_KEYS[kind]}
+    assert {key: after[key] for key in others} == {key: before[key] for key in others}
+    if kind == "retention":
+        assert load()["retention_source"] == OTHER_SOURCE
+        assert load()["table"] == MAPPING["table"]
+
+
+@pytest.mark.parametrize("kind", ["funnel", "retention"])
+def test_a_report_is_named_after_its_chart_title(client, kind):
+    typed = _save(client, kind, {**PAGE[kind], TITLE_KEYS[kind]: "Trial to paid"})
+    assert typed["name"] == "Trial to paid"
+    untitled = _save(client, kind, {**PAGE[kind], TITLE_KEYS[kind]: ""}, as_new=True)
+    assert untitled["name"] == reports.KIND_LABELS[kind] + " · Last 30 days"
+
+
+@pytest.mark.parametrize("kind", ["funnel", "retention"])
+def test_the_strip_and_the_title_are_rendered_on_the_screen(client, kind):
+    def strip() -> str:
+        page = client.get("/" + kind).text
+        return page[page.index('id="report-strip"'):page.index('id="report-ask"')]
+
+    assert ">Not saved<" in strip() and f'placeholder="{reports.KIND_LABELS[kind]}"' in strip()
+    _save(client, kind, {**PAGE[kind], TITLE_KEYS[kind]: "Kept", TITLE_KEYS[kind] + "_locked": True}, name="Mine")
+    page = client.get("/" + kind).text
+    assert 'value="Mine"' in strip() and 'placeholder="Kept"' in strip()
+    assert f'id="chart-title" class="chart-title" name="{TITLE_KEYS[kind]}" value="Kept"' in page
+    assert 'id="chart_title_locked" value="true"' in page and 'id="reset-title"' in page
+
 # --- the log -------------------------------------------------------------------
 
 
