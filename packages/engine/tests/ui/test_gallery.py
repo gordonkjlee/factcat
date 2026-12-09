@@ -187,6 +187,42 @@ def _report_strip(g, theme, shot):
     shot(page, "menu", "The actions menu", strip, "#report-menu")
     page.keyboard.press("Escape")
     _no_errors(ev.errors)
+    page, errors = _funnel_page(g, theme)
+    page.click("#report-save")
+    page.wait_for_function("() => document.getElementById('report-state').textContent.startsWith('Saved ')")
+    shot(page, "funnel-saved", "On Funnel: the same strip, named after the chart title", strip)
+    _no_errors(errors)
+
+
+def _funnel_page(g, theme):
+    """Funnel over the fake warehouse, settled past the strip's first check."""
+    g.monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: _Fake(kind))
+    Path(os.environ["FACTCAT_CONFIG"]).write_text(json.dumps(LAYOUT_MAPPING), encoding="utf-8")
+    _prefs(theme)
+    page = _still(g.new_page)(viewport={"width": 1440, "height": 1000})
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(f"{g.base_url}/funnel")
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(900)
+    return page, errors
+
+
+@case("chart-title")
+def _chart_title(g, theme, shot):
+    page, errors = _funnel_page(g, theme)
+    head = ".pane-chart .pane-head"
+    shot(page, "automatic", "Automatic: follows the form until it is typed over", head)
+    page.click("#chart-title", click_count=3)
+    page.keyboard.type("Trial to paid, web")
+    page.evaluate("() => document.activeElement.blur()")
+    shot(page, "typed", "Typed: kept through edits, and the name exports are saved under", head)
+    page.hover("#reset-title")
+    shot(page, "reset", "Reset title, under the pointer, gives the automatic one back", head)
+    page.click("#reset-title")
+    page.mouse.move(700, 900)
+    assert page.input_value("#chart-title") == "Funnel signup_completed to invoice_paid"
+    _no_errors(errors)
 
 
 FLYOUT_OPACITY = "getComputedStyle(document.querySelector('.col-flyout')).opacity"
