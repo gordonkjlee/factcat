@@ -22,7 +22,7 @@ from factcat import (
     retention_sql,
     shared_top_labels_sql,
 )
-from factcat.spec import BREAKDOWN_AT, MAX_WINDOW_DAYS
+from factcat.spec import BREAKDOWN_AT, MAX_WINDOW_DAYS, OTHER_LABEL
 from factcat.warehouses import (
     AdapterError,
     CAP_SCAN_CAP,
@@ -41,6 +41,7 @@ from factcat.dialects import (
     splice_placeholders,
 )
 from factcat_app.config import DEFAULTS, WAREHOUSE_KINDS
+from sqlglot import exp
 from .filters import (
     EXACT_STRING_OPS,
     FILTER_FAMILY_OPS,
@@ -51,7 +52,9 @@ from .filters import (
     MONTHS,
     WEEKDAYS,
     date_part,
+    explain_copy,
 )
+from .sql_display import SQL_MARK, apply_sql_keyword_case
 
 _TABLE = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_]+)+$")
 _COLUMN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -1058,8 +1061,8 @@ def _empty_value(form: dict[str, Any]) -> Callable[[dict[str, Any]], int | None]
         value = 0 if _fills_with_zero(form, units[0] if units else None) else None
         return lambda _row: value
     arms = [
-        (_arm_label(form, unit), 0 if _fills_with_zero(form, unit) else None)
-        for unit in units
+        (label, 0 if _fills_with_zero(form, unit) else None)
+        for unit, label in zip(units, series_labels(form))
     ]
     if len({v for _label, v in arms}) == 1:
         value = arms[0][1]
@@ -2811,7 +2814,8 @@ def _series_arm_sql(
     With ``extra_cols`` the groups stay their own columns and ``series`` is the
     event label; without them the groups are joined into ``series``.
     """
-    quoted = _sql_string(label)
+    # Per dialect: BigQuery reads a backslash escape inside a string, so doubling quotes is not enough.
+    quoted = exp.Literal.string(label).sql(dialect=dialect)
     body = _indent_sql(inner.rstrip(), 4)
     if spec.breakdowns and not extra_cols:
         # CONCAT of a NULL is NULL on BigQuery and Snowflake, which would
@@ -2843,17 +2847,195 @@ def _series_arm_sql(
     )
 
 
-def _arm_label(form: dict[str, Any], unit: dict[str, Any]) -> str:
-    """The ``series`` value of one overlay card's rows."""
-    _pred, label = _unit_predicate(
+# --- Wording of a result: series names, subtitle, footnotes -------------------
+#
+# The server writes these from the form that ran. The words follow the user's
+# Preferences, which the app adds to the form as ``vocab`` and ``sql_case``.
+
+
+def form_wording(form: dict[str, Any]) -> tuple[str, str]:
+    """``(vocab, sql_case)`` the form's result is worded in."""
+    vocab = "sql" if str(form.get("vocab") or "") == "sql" else "plain"
+    case = "lower" if str(form.get("sql_case") or "") == "lower" else "upper"
+    return vocab, case
+
+
+def _worded(template: str, values: dict[str, list[Segment]] | None = None) -> list[Segment]:
+    """``template`` as segments, each ``{name}`` replaced by its own segments.
+
+    Backtick marks in the template become ``sql`` segments; a value arrives
+    as segments, so caller SQL is never put inside marks it might contain.
+    """
+    out: list[Segment] = []
+
+    def add(seg: Segment) -> None:
+        if "text" in seg and not seg["text"]:
+            return
+        if "text" in seg and out and "text" in out[-1]:
+            out[-1] = {"text": out[-1]["text"] + seg["text"]}
+        else:
+            out.append(dict(seg))
+
+    for piece in re.split(r"(\{\w+\})", template):
+        name = piece[1:-1] if piece.startswith("{") and piece.endswith("}") else None
+        if name is not None and values and name in values:
+            for seg in values[name]:
+                add(seg)
+            continue
+        for i, part in enumerate(SQL_MARK.split(piece)):
+            add({"sql": part} if i % 2 else {"text": part})
+    return out
+
+
+def _named(name: str, vocab: str) -> Segment:
+    """A column or event name: marked as SQL in the SQL wording only."""
+    return {"sql": name} if vocab == "sql" else {"text": name}
+
+
+def _worded_text(parts: list[Segment]) -> str:
+    return "".join(seg.get("text", seg.get("sql", "")) for seg in parts)
+
+
+def _filter_subject(row: dict[str, Any]) -> str:
+    subject = str(row.get("column") or "").strip()
+    key = str(row.get("json_key") or "").strip()
+    if key:
+        subject = f"{subject}.{key.removeprefix('$.')}"
+    meta = _date_part_meta(row)
+    if meta:
+        part = re.sub(r"\s*\(.*\)$", "", str(meta.get("label") or "")).lower()
+        subject = f"{part} of {subject}"
+    return subject
+
+
+def _filter_value_words(row: dict[str, Any], op: str) -> str:
+    kind = FILTER_OP_META[op]["value"]
+    if kind == "none":
+        return ""
+    if kind == "list":
+        return ", ".join(_tokens_from_row(row))
+    first = " ".join(
+        v for v in (str(row.get("value") or "").strip(), str(row.get("value_time") or "").strip()) if v
+    )
+    if kind == "two":
+        second = " ".join(
+            v
+            for v in (str(row.get("value_to") or "").strip(), str(row.get("value_to_time") or "").strip())
+            if v
+        )
+        return f"{first} and {second}"
+    return first
+
+
+def filter_words(row: dict[str, Any], form: dict[str, Any]) -> tuple[str, list[Segment], str] | None:
+    """One filter as ``(sql, plain, sql shown)``; None for a row with nothing set.
+
+    The generated SQL text is also the filter's identity: two series share a
+    filter when they compile it to the same clause.
+    """
+    sql = _filter_clause(row, form)
+    if not sql:
+        return None
+    shown = apply_sql_keyword_case(sql, form_kind(form), form_wording(form)[1])
+    if str(row.get("expr") or "").strip():
+        return sql, [{"sql": sql}], shown
+    op = str(row.get("op") or "is").strip().lower()
+    label = str(FILTER_OP_META[op]["label"]).replace(" (inclusive)", "")
+    words = " ".join(w for w in (_filter_subject(row), label, _filter_value_words(row, op)) if w)
+    return sql, [{"text": words}], shown
+
+
+def _unit_filter_words(unit: dict[str, Any], form: dict[str, Any]) -> list[tuple[str, list[Segment], str]]:
+    """A series' own filters. An Any-of series has those every member shares."""
+    members = unit.get("members") if unit.get("kind") == "any_of" else None
+    if members is None and "any_of" in unit:
+        members = unit.get("any_of")
+    cards = [m for m in members if isinstance(m, dict)] if isinstance(members, list) else [unit]
+    per_card: list[list[tuple[str, list[Segment], str]]] = []
+    for card in cards:
+        rows = card.get("filters") if isinstance(card.get("filters"), list) else []
+        words = [w for w in (filter_words(r, form) for r in rows if isinstance(r, dict)) if w]
+        per_card.append(words)
+    if not per_card:
+        return []
+    common = set.intersection(*({w[0] for w in words} for words in per_card))
+    seen: set[str] = set()
+    out = []
+    for w in per_card[0]:
+        if w[0] in common and w[0] not in seen:
+            seen.add(w[0])
+            out.append(w)
+    return out
+
+
+def _chart_filter_words(form: dict[str, Any]) -> tuple[list[tuple[str, list[Segment], str]], list[list[tuple[str, list[Segment], str]]]]:
+    """``(shared, own)``: filters every series has, and each series' others."""
+    units = _series_units(form)
+    if not units:
+        rows = form.get("filters") if isinstance(form.get("filters"), list) else []
+        return [w for w in (filter_words(r, form) for r in rows if isinstance(r, dict)) if w], []
+    words = [_unit_filter_words(unit, form) for unit in units]
+    common = set.intersection(*({w[0] for w in ws} for ws in words))
+    shared = [w for w in words[0] if w[0] in common]
+    return shared, [[w for w in ws if w[0] not in common] for ws in words]
+
+
+def _arm_names(
+    form: dict[str, Any],
+    unit: dict[str, Any],
+    own: list[tuple[str, list[Segment], str]],
+) -> tuple[str, list[Segment]]:
+    """One overlay card's name: the plain label its rows carry as ``series``,
+    and the same name in SQL wording, for display only.
+
+    ``own`` are the card's filters no other card shares: they are what tells
+    two cards on one event apart, so they join its name.
+    """
+    _pred, event = _unit_predicate(
         unit, (form.get("event_column") or "").strip(), form
     )
+    plain, sql = event, [{"text": event}]
+    if own:
+        plain += " · " + " and ".join(_worded_text(words) for _id, words, _shown in own)
+        joiner = " and " if form_wording(form)[1] == "lower" else " AND "
+        sql += [{"text": " · "}, {"sql": joiner.join(shown for _id, _words, shown in own)}]
     if _unit_is_active(form, unit):
         # Two cards on one event differ only by window; the name keeps
         # their lines apart.
         plural = str(form.get("entity_label_plural") or "users")
-        label = f"{label} · {active_name(_active_window_days(form, unit), plural)}"
-    return label
+        tail = f" · {active_name(_active_window_days(form, unit), plural)}"
+        plain += tail
+        sql.append({"text": tail})
+    return plain, sql
+
+
+def _arm_label(form: dict[str, Any], unit: dict[str, Any], own=()) -> str:
+    """The ``series`` value of one overlay card's rows: always plain wording,
+    so a display preference never reaches the generated SQL."""
+    return _arm_names(form, unit, list(own))[0]
+
+
+def series_names(form: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each overlay arm's ``label`` (its ``series`` value) with its display name
+    in each wording, ``plain`` and ``sql`` segments; [] for one series.
+
+    Two cards left with one label (the same event, filters and window) are
+    numbered, or their rows would merge into one line.
+    """
+    units = _series_units(form)
+    if len(units) < 2:
+        return []
+    _shared, own = _chart_filter_words(form)
+    names = [_arm_names(form, unit, mine) for unit, mine in zip(units, own)]
+    seen: dict[str, int] = {}
+    out = []
+    for plain, sql in names:
+        seen[plain] = seen.get(plain, 0) + 1
+        tail = "" if seen[plain] == 1 else f" ({seen[plain]})"
+        label = plain + tail
+        out.append({"label": label, "plain": [{"text": label}],
+                    "sql": sql + ([{"text": tail}] if tail else [])})
+    return out
 
 
 def series_labels(form: dict[str, Any]) -> list[str]:
@@ -2862,10 +3044,170 @@ def series_labels(form: dict[str, Any]) -> list[str]:
     The run returns it so the chart can order lines by card, not by which
     row the warehouse happened to send first.
     """
+    return [name["label"] for name in series_names(form)]
+
+
+def _slot_name(slot: dict[str, Any], vocab: str) -> list[Segment] | None:
+    """A breakdown slot's column as the subtitle names it."""
+    expr = str(slot.get("breakdown_expr") or slot.get("expr") or "").strip()
+    if expr:
+        return [{"sql": expr}]
+    column = str(slot.get("breakdown_column") or slot.get("column") or "").strip()
+    if not column:
+        return None
+    key = str(slot.get("breakdown_json_key") or slot.get("json_key") or "").strip()
+    if key:
+        column = f"{column}.{key.removeprefix('$.')}"
+    return [_named(column, vocab)]
+
+
+def _subtitle_slots(form: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
+    """Every breakdown slot on the chart, with the card it rides in per-series mode."""
     units = _series_units(form)
-    if len(units) < 2:
-        return []
-    return [_arm_label(form, unit) for unit in units]
+    if units and _bool(form, "breakdown_by_series"):
+        return [(slot, unit) for unit in units for slot in _breakdown_slot_dicts(unit)]
+    return [(slot, None) for slot in _breakdown_slot_dicts(form)]
+
+
+def _as_of_clause(
+    slot: dict[str, Any], form: dict[str, Any], copy: dict[str, Any]
+) -> list[Segment] | None:
+    vocab = form_wording(form)[0]
+    name = _slot_name(slot, vocab)
+    if name is None:
+        return None
+    value_at, missing = _slot_semantics(slot, form)
+    if value_at == "event" and missing != "fill":
+        return None
+    fill_expr = str(slot.get("fill_from_expr") or "").strip()
+    fill_event = str(slot.get("fill_from_event") or "").strip()
+    source: list[Segment] | None = None
+    if fill_expr:
+        source = _worded(copy["sub_fill_expr"], {"expr": [{"sql": fill_expr}]})
+    elif fill_event == FILL_FROM_CHARTED:
+        source = [{"text": copy["sub_fill_charted"]}]
+    elif fill_event == FILL_FROM_SERIES:
+        source = [{"text": copy["sub_fill_series"]}]
+    elif fill_event:
+        source = [_named(fill_event, vocab)]
+    if value_at == "event":
+        # Each event's own value, with a missing one filled: the fill decides grouping.
+        return _worded(copy["sub_filled_only"], {"col": name, "source": source or [{"text": copy["sub_fill_any"]}]})
+    parts = _worded(copy["sub_as_of"], {"col": name, "at": [{"text": copy[f"sub_at_{value_at}"]}]})
+    if source:
+        parts += _worded(copy["sub_filled"], {"source": source})
+    return parts
+
+
+def chart_subtitle(form: dict[str, Any], *, cut: bool = False) -> list[dict[str, Any]]:
+    """What the chart counted that its picture does not show, as clauses.
+
+    In order: filters every series shares (one clause each, so the page can
+    fold the overflow into "+N more filters"), the Top N cut when ``cut``
+    says the result may have had more values than N, then any value read as
+    of a moment other than each event or filled from history. Empty when none
+    applies. Each clause is
+    ``{"kind", "parts"}``, its parts caption segments (``text`` or ``sql``).
+    Funnel and Retention call this with their own forms.
+    """
+    vocab, case = form_wording(form)
+    copy = explain_copy(vocab, case)
+    clauses: list[dict[str, Any]] = []
+    shared, _own = _chart_filter_words(form)
+    for i, (_sql, plain, shown) in enumerate(shared):
+        if vocab == "sql":
+            lead = "WHERE " if i == 0 else "AND "
+            lead = apply_sql_keyword_case(lead, form_kind(form), case)
+            parts = [{"sql": lead + shown}]
+        else:
+            parts = plain
+        clauses.append({"kind": "filter", "parts": parts})
+    slots = _subtitle_slots(form)
+    if cut:
+        names: list[list[Segment]] = []
+        for slot, _unit in slots:
+            name = _slot_name(slot, vocab)
+            if name and name not in names:
+                names.append(name)
+        if names:
+            col: list[Segment] = []
+            for i, name in enumerate(names):
+                col += ([{"text": ", "}] if i else []) + name
+            key = "sub_top_other" if _bool(form, "include_other", True) else "sub_top"
+            clauses.append({
+                "kind": "cut",
+                "parts": _worded(copy[key], {"n": [{"text": str(_top_n(form))}], "col": col}),
+            })
+    seen: list[str] = []
+    for slot, _unit in slots:
+        parts = _as_of_clause(slot, form, copy)
+        if parts and _worded_text(parts) not in seen:
+            seen.append(_worded_text(parts))
+            clauses.append({"kind": "as_of", "parts": parts})
+    return clauses
+
+
+def _row_groups(row: dict[str, Any], labels: list[str]) -> tuple[str, tuple[Any, ...]]:
+    """``(series label, group values)`` of one result row."""
+    keys = [
+        k for k in row
+        if k not in ("bucket", "value", "series", "incomplete") and not k.startswith("fc_")
+    ]
+    series = str(row.get("series") or "")
+    arm = ""
+    for label in labels:
+        if (series == label or series.startswith(label + " · ")) and len(label) > len(arm):
+            arm = label
+    if keys:
+        return arm, tuple(row.get(k) for k in keys)
+    rest = series[len(arm) + 3:] if arm and series != arm else ("" if arm else series)
+    return arm, tuple(rest.split(" · ")) if rest else ()
+
+
+def top_n_cut(form: dict[str, Any], rows: list[dict[str, Any]]) -> bool:
+    """Whether a breakdown kept only the top N of more values than N.
+
+    With Show (other) on, an (other) group says so. With it off the rest is
+    dropped in the warehouse, so a series that filled all N groups may or may
+    not have been cut; the subtitle then names the Top N and claims nothing
+    about the rest.
+    """
+    if not any(_slot_name(slot, "plain") for slot, _unit in _subtitle_slots(form)):
+        return False
+    labels = series_labels(form)
+    groups: dict[str, set[tuple[Any, ...]]] = {}
+    for row in rows:
+        arm, values = _row_groups(row, labels)
+        if not values:
+            continue
+        if OTHER_LABEL in values:
+            return True
+        if all(v is None or v == "(null)" for v in values):
+            continue
+        groups.setdefault(arm, set()).add(values)
+    if _bool(form, "include_other", True):
+        return False
+    n = _top_n(form)
+    return any(len(found) >= n for found in groups.values())
+
+
+_DISTINCT_COUNTS = {("events", "uniques"), ("events", "average"), ("events", "active"), ("property", "distinct")}
+
+
+def chart_footnotes(form: dict[str, Any]) -> list[str]:
+    """Caveats on how exact the numbers are, and calendar settings that move period edges."""
+    copy = explain_copy(*form_wording(form))
+    notes: list[str] = []
+    units = _series_units(form) or [None]
+    exact = form.get("exact") in (True, "true", "on", "1", 1)
+    if not exact and any(_measure_from_form(form, u) in _DISTINCT_COUNTS for u in units):
+        notes.append(copy["foot_approx"])
+    zone = _reporting_timezone(form)
+    if zone != "UTC":
+        notes.append(copy["foot_zone"].replace("{zone}", zone))
+    if _grain(form) == "week" and _week_start(form) != "monday":
+        notes.append(copy["foot_week"].replace("{day}", _week_start(form).capitalize()))
+    return notes
 
 
 SHARED_TOP = "fc_shared_top"

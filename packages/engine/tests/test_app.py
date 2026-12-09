@@ -349,15 +349,17 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert "Show (other)" in res.text
     assert "SQL expression" in res.text
     assert "sql_expr_ellipsis" in res.text
-    # The Value at / If missing / Fill from controls replaced the hidden
-    # breakdown_at input and its "later control" hint.
+    # The Value as of / If missing / Take value from controls replaced the
+    # hidden breakdown_at input and its "later control" hint.
     assert 'id="breakdown_at"' not in res.text
-    assert "Value at" in res.text
+    assert "Value as of" in res.text
     assert "If missing" in res.text
-    assert "Fill from" in res.text
+    assert "Take value from" in res.text
     assert "in this date range" not in res.text
-    assert "folds the rest into (other)" in res.text
-    assert "(null) stays its own group" in res.text
+    # The Top N paragraph became a line the server words and the page rewrites.
+    assert 'id="breakdown-hint"' not in res.text
+    assert 'id="desc-top"' in res.text
+    assert "plus (other) and (null) when present" in res.text
     # The ever anchors hide If missing entirely (fields that do not
     # apply are hidden, not disabled-with-a-note).
     assert "bd-ever-note" not in res.text
@@ -588,7 +590,7 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert "fc-plus-row" in res.text
     assert "fc-plus" in res.text
     assert "event-group-split" in res.text
-    assert "Break down each series" in res.text
+    assert "Break down each series separately" in res.text
     assert "collectSeries" in res.text
     assert "Any of" in res.text
     assert "is any of" in res.text
@@ -2331,7 +2333,7 @@ def test_events_sql_vocab_lower(monkeypatch, tmp_path):
     assert "count(distinct id)" in html
     assert "sum(x)" in html
     assert "avg(count(distinct x))" in html
-    assert "`group by` each series" in html
+    assert "`group by` per series" in html
     assert '"add_filter": "`WHERE`"' not in html
 
 
