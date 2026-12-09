@@ -66,6 +66,10 @@ FAMILIES: dict[str, tuple[dict[str, str], dict[str, str]]] = {
         {"column": "occurred_at", "type": "DATETIME"},
         {"event_time_tz": "America/New_York"},
     ),
+    "event_time_instant": (
+        {"column": "occurred_at", "type": "TIMESTAMP"},
+        {"event_time_tz": "instant"},
+    ),
 }
 
 
@@ -198,6 +202,31 @@ def test_week_part_follows_the_week_start(kind, needle, sqlglot_warnings):
     assert needle in sql, sql
 
 
+SF_INSTANT = "CONVERT_TIMEZONE('EUROPE/BERLIN', OCCURRED_AT)"
+
+
+@pytest.mark.parametrize(
+    ("part", "needle"),
+    [
+        (
+            "hour",
+            f"CAST(DATE_TRUNC('HOUR', {SF_INSTANT}) AS TIMESTAMPNTZ) "
+            "= CAST('2026-05-18 14:00:00' AS TIMESTAMPNTZ)",
+        ),
+        ("day_of_week", f"(DAYOFWEEKISO(CAST({SF_INSTANT} AS DATE)) - 1) = 0"),
+    ],
+)
+def test_snowflake_instant_event_time_spelling(part, needle, sqlglot_warnings):
+    """A TIMESTAMP_TZ / TIMESTAMP_LTZ event time already carries its zone:
+    two-argument CONVERT_TIMEZONE, never a UTC source."""
+    form = _form(
+        "snowflake", event_time_tz="instant", filters=[_row(part, "event_time_instant")]
+    )
+    sql = _flat(events_sql_from_form(form))
+    assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
+    assert needle in sql, sql
+
+
 def test_every_adapter_has_expected_spellings():
     assert set(ADAPTERS) <= set(EXPECTED)
 
@@ -209,12 +238,17 @@ def test_every_adapter_has_expected_spellings():
         ("EXTRACT(WEEK FROM d)", "bigquery", "EXTRACT(WEEK FROM d)"),
         # DuckDB's weekofyear becomes a BigQuery function that does not exist.
         ("WEEKOFYEAR(d)", "bigquery", "WEEK_OF_YEAR(d)"),
+        # WEEK(d) is not a BigQuery function.
+        ("WEEK(d)", "bigquery", "WEEK(d)"),
+        # %V is right on BigQuery, but Snowflake's TO_CHAR has no such format.
+        ("STRFTIME(d, '%V')", "snowflake", "TO_CHAR(d, '%V')"),
     ],
 )
 def test_sqlglot_cannot_emit_an_iso_week(source, dialect, wrong):
     """Why ``iso_week`` is written per dialect. DuckDB has no ``ISOWEEK``
     specifier, and each DuckDB spelling it does have comes out of sqlglot wrong
-    for BigQuery. If a case goes red, sqlglot has learned the spelling."""
+    for at least one shipped warehouse. If a case goes red, sqlglot has learned
+    that spelling: check every dialect before moving onto ``transpile``."""
     import sqlglot
 
     with pytest.raises(duckdb.Error):
@@ -223,9 +257,27 @@ def test_sqlglot_cannot_emit_an_iso_week(source, dialect, wrong):
     assert wrong in out, out
 
 
+ISO_WEEK = {
+    "duckdb": "EXTRACT(WEEK FROM d)",
+    "postgres": "EXTRACT(WEEK FROM d)",
+    "bigquery": "EXTRACT(ISOWEEK FROM d)",
+    "snowflake": "WEEKISO(d)",
+    "databricks": "EXTRACT(WEEK FROM d)",
+    "spark": "EXTRACT(WEEK FROM d)",
+    "trino": "EXTRACT(WEEK FROM d)",
+    "presto": "EXTRACT(WEEK FROM d)",
+    "clickhouse": "toISOWeek(d)",
+    "redshift": "EXTRACT(WEEK FROM d)",
+}
+
+
+def test_iso_week_covers_every_supported_dialect():
+    assert set(ISO_WEEK) == set(SUPPORTED)
+
+
 @pytest.mark.parametrize("dialect", SUPPORTED)
 def test_iso_week_is_spelled_for_every_dialect(dialect):
-    assert "d" in iso_week("d", dialect)
+    assert iso_week("d", dialect) == ISO_WEEK[dialect]
 
 
 def test_iso_week_on_duckdb_is_the_iso_week():
