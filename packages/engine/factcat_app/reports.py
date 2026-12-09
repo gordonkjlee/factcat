@@ -23,6 +23,7 @@ from .config import (
     DEFAULTS,
     OPEN_REPORT_KEYS,
     REPORT_KEYS,
+    TITLE_KEYS,
     WriteRefused,
     config_path,
     load,
@@ -331,6 +332,27 @@ def _events_essence(form: dict[str, Any]) -> dict[str, Any]:
     series = [unit for unit in (_unit(u, top, by_series) for u in listed) if unit]
 
     grain = str(form.get("grain") or "day")
+    when = _when(form, grain)
+
+    compare = str(form.get("compare") or "")
+    return {
+        "series": series,
+        "breakdowns": _slots(form.get("breakdowns"), form),
+        "by_series": by_series,
+        "grain": grain,
+        "exact": _on(form.get("exact")),
+        "when": when,
+        "compare": _offset(form) if compare == "offset" else [compare],
+        "title": _title(form, "events"),
+        "chart": [form.get(key) for key in ("chart_type", "chart_value_format", "chart_grid")],
+        "labels": _on(form.get("chart_labels")),
+        "top_n": form.get("top_n"),
+        "other": _on(form.get("include_other")),
+    }
+
+
+def _when(form: dict[str, Any], grain: str) -> dict[str, Any]:
+    """A range by what it covers: only the fields its mode reads."""
     mode = str(form.get("range_mode") or "last")
     when: dict[str, Any] = {"mode": mode, "unit": form.get("range_unit")}
     if mode == "last":
@@ -342,21 +364,92 @@ def _events_essence(form: dict[str, Any]) -> dict[str, Any]:
         when.update(kind="relative", first=form.get("rel_start_n"), last=form.get("rel_end_n"))
     elif mode == "custom":
         when.update(kind="absolute", first=form.get("start_date"), last=form.get("end_date"))
+    return when
 
-    compare = str(form.get("compare") or "")
+
+def _range_object(raw: Any) -> dict[str, Any]:
+    """Funnel's or Retention's range as its control reads it back, at day
+    grain: a missing field takes the control's own default."""
+    got = raw if isinstance(raw, dict) else {}
+    flat = {"range_mode": "last", "range_n": 30, "range_unit": "day", **got}
+    flat.setdefault("exclude_current", got.get("include_current") in (False, "false"))
+    return _when(flat, "day")
+
+
+def _title(form: dict[str, Any], kind: str) -> list[Any]:
+    """A typed title, or none: an automatic one follows the form."""
+    key = TITLE_KEYS[kind]
+    return [True, form.get(key)] if _on(form.get(key + "_locked")) else [False]
+
+
+def _mode(card: dict[str, Any]) -> str:
+    """The mode a step or card opens in, as the page decides it."""
+    return str(card.get("mode") or ("sql" if card.get("sql") and not card.get("event") else "event"))
+
+
+def _step(raw: Any) -> dict[str, Any]:
+    """A Funnel step with only the fields its mode reads."""
+    step = raw if isinstance(raw, dict) else {}
+    if _mode(step) == "sql":
+        out = {"sql": step.get("sql")}
+    else:
+        out = {"event": step.get("event"), "filters": _card_filters({"filters": step.get("filters") or []})["filters"]}
+    return _prune({**out, "label": step.get("label")})
+
+
+def _funnel_essence(form: dict[str, Any]) -> dict[str, Any]:
+    """A Funnel form as the page posts it: a step with nothing in it, the
+    window's days under No limit and an automatic title are left out."""
+    no_limit = _on(form.get("funnel_no_limit"))
     return {
-        "series": series,
-        "breakdowns": _slots(form.get("breakdowns"), form),
-        "by_series": by_series,
-        "grain": grain,
-        "exact": _on(form.get("exact")),
-        "when": when,
-        "compare": _offset(form) if compare == "offset" else [compare],
-        "title": [True, form.get("chart_title")] if _on(form.get("chart_title_locked")) else [False],
-        "chart": [form.get(key) for key in ("chart_type", "chart_value_format", "chart_grid")],
-        "labels": _on(form.get("chart_labels")),
-        "top_n": form.get("top_n"),
-        "other": _on(form.get("include_other")),
+        "steps": [step for step in map(_step, form.get("funnel_steps") or []) if step],
+        "window": ["none"] if no_limit else ["days", form.get("funnel_window_days")],
+        "when": _range_object(form.get("funnel_range")),
+        "title": _title(form, "funnel"),
+    }
+
+
+# What the Retention screen works out for itself about another table: the
+# lists it offers, the columns, the dataset's location and the epoch unit.
+_SOURCE_DERIVED = ("lists", "columns", "location", "event_time_epoch")
+
+
+def _source(raw: Any) -> dict[str, Any]:
+    """Retention's table: Setup's, or another one by what was picked for it."""
+    src = raw if isinstance(raw, dict) else {}
+    if src.get("mode") != "table":
+        return {"mode": "setup"}
+    return _prune({key: value for key, value in src.items() if key not in _SOURCE_DERIVED})
+
+
+def _retention_card(raw: Any, start: bool) -> dict[str, Any]:
+    card = raw if isinstance(raw, dict) else {}
+    mode = _mode(card)
+    if mode == "sql":
+        out: dict[str, Any] = {"mode": "sql", "sql": card.get("sql")}
+    else:
+        out = {"mode": mode, "filters": _card_filters({"filters": card.get("filters") or []})["filters"]}
+        if mode == "event":
+            out["event"] = card.get("event")
+    if start:
+        out["entry_time"] = card.get("entry_time")
+    return _prune(out)
+
+
+def _retention_essence(form: dict[str, Any]) -> dict[str, Any]:
+    """A Retention form as the page posts it: what the source table's
+    pickers worked out, fields a card's mode does not read and an automatic
+    title are left out."""
+    return {
+        "source": _source(form.get("retention_source")),
+        "start": _retention_card(form.get("retention_start"), start=True),
+        "return": _retention_card(form.get("retention_return"), start=False),
+        "period": form.get("retention_period_days"),
+        "periods": form.get("retention_n_periods"),
+        "on_or_after": _on(form.get("retention_on_or_after")),
+        "bucket": form.get("retention_cohort_bucket"),
+        "when": _range_object(form.get("retention_range")),
+        "title": _title(form, "retention"),
     }
 
 
@@ -377,16 +470,11 @@ def _card_filters(card: Any) -> Any:
     return {**card, "filters": rows}
 
 
+_ESSENCE = {"events": _events_essence, "funnel": _funnel_essence, "retention": _retention_essence}
+
+
 def _essence(kind: str, source: dict[str, Any]) -> Any:
-    form = form_of(kind, source)
-    if kind == "events":
-        form = _events_essence(form)
-    elif kind == "funnel":
-        form["funnel_steps"] = [_card_filters(step) for step in form.get("funnel_steps") or []]
-    else:
-        for key in ("retention_start", "retention_return"):
-            form[key] = _card_filters(form.get(key))
-    return _canon(form)
+    return _canon(_ESSENCE[kind](form_of(kind, source)))
 
 
 def same_form(kind: str, one: dict[str, Any], other: dict[str, Any]) -> bool:
@@ -403,8 +491,10 @@ def _copy_name(name: str) -> str:
 
 
 def default_name(kind: str, form: dict[str, Any]) -> str:
-    if kind == "events":
-        return clean_name(form.get("chart_title")) or KIND_LABELS[kind]
+    """The chart's title, else the kind (and the range, but for Events)."""
+    title = clean_name(form.get(TITLE_KEYS[kind]))
+    if title or kind == "events":
+        return title or KIND_LABELS[kind]
     words = range_words(form, _RANGE_KEYS[kind])["text"]
     return clean_name(" · ".join(part for part in (KIND_LABELS[kind], words) if part))
 

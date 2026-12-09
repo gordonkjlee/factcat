@@ -45,6 +45,9 @@
       justify-content: flex-start;
     }
     form.workspace-form.config-collapsed .col-divider::before { display: none; }
+    /* Folded, the strip is only the tab: the results under it take their own clicks. */
+    form.workspace-form.config-collapsed .col-divider { pointer-events: none; }
+    form.workspace-form.config-collapsed .col-toggle { pointer-events: auto; }
     form.workspace-form.config-collapsed .col-toggle {
       width: 1.35rem;
       height: 3.5rem;

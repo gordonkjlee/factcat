@@ -643,6 +643,8 @@ def test_retention_save_writes_its_keys_and_never_events_funnel_or_setup(tmp_pat
         "retention_on_or_after": True,
         "retention_cohort_bucket": "month",
         "retention_range": {"range_mode": "last", "range_n": 180, "range_unit": "day"},
+        "retention_chart_title": "Payment retention",
+        "retention_chart_title_locked": True,
         # What a careless client might also send.
         "series": [{"event": "hijacked"}],
         "range_mode": "custom",
@@ -655,7 +657,8 @@ def test_retention_save_writes_its_keys_and_never_events_funnel_or_setup(tmp_pat
         "entity": "subscription_id",
         "columns": [],
     }
-    assert TestClient(app).post("/api/retention/save", json=body).json() == {"ok": True}
+    answer = TestClient(app).post("/api/retention/save", json=body).json()
+    assert answer["ok"] and answer["report"]["kind"] == "retention"
     stored = _stored(tmp_path)
     _untouched(stored)
     for key in RETENTION_KEYS:

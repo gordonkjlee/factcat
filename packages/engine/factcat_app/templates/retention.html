@@ -4,10 +4,12 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="/static/catalog.js"></script>
   <script src="/static/save.js"></script>
+  <script src="/static/reports.js"></script>
 {% endblock %}
 {% block extra_css %}
 {% include "components/query-panel/query-panel.css" %}
 {% include "components/run-toolbar/run-toolbar.css" %}
+{% include "components/report-strip/report-strip.css" %}
 {% include "components/range-control/range-control.css" %}
 {% include "components/run-toolbar/run-row.css" %}
 {% include "components/report-pane/report-pane.css" %}
@@ -107,7 +109,6 @@
 
 {% include "components/mapping-fields/mapping-fields.html" %}
     <input type="hidden" id="catalog_lookback_days" value="{{ config.catalog_lookback_days if config.catalog_lookback_days is not none else 90 }}">
-    <input type="hidden" id="chart-title" value="Retention">
 
     <section class="cfg-section" id="source-box"{% if not other or not mapping_ready %} hidden{% endif %}>
       <div class="cfg-section-head">
@@ -200,6 +201,9 @@
   </div>
 {% include "components/query-panel/query-panel.html" %}
   <div class="results"{% if config.retention_layout_chart_px %} style="--fc-chart-px: {{ config.retention_layout_chart_px }}px"{% endif %}>
+{% set report_title = config.retention_chart_title or "Retention" %}
+    <div class="results-head">
+{% include "components/report-strip/report-strip.html" %}
     <div class="results-toolbar label-tops">
 {% set range_label = "Cohorts entered" %}{% include "components/range-control/range-field.html" %}
 {% set rng = config.retention_range %}{% set range_fit = true %}{% include "components/range-control/range-extras.html" %}
@@ -241,10 +245,11 @@
       </div>
 {% include "components/run-toolbar/run-toolbar.html" %}
     </div>
+    </div>
     <section class="pane pane-chart{% if not config.retention_pane_chart_open %} closed{% endif %}">
       <div class="pane-head">
 {% set pane = "chart" %}{% set pane_label = "chart" %}{% include "components/report-pane/pane-toggle.html" %}
-        <h2>Chart</h2>
+{% include "components/chart-title/chart-title.html" %}
         <span class="pane-actions">
 {% include "components/report-pane/chart-actions.html" %}
         </span>
@@ -341,7 +346,7 @@ let eventNameCacheMeta = {{ (config.event_name_cache or {})|tojson }};
 {% include "components/range-control/range-consts.js" %}
 const form = document.getElementById("f");
 {% include "components/range-control/range-els.js" %}
-const titleEl = document.getElementById("chart-title");
+{% include "components/chart-title/chart-title.js" %}
 const KIND = document.getElementById("kind").value || "bigquery";
 const HAS_EVENT_COLUMN = !!document.getElementById("event_column").value;
 const startEl = document.getElementById("card-start");
@@ -844,6 +849,8 @@ function sourcePayload() {
 function payload() {
   const d = withoutRangeFields(Object.fromEntries(new FormData(form).entries()));
   delete d.retention_source_mode;
+  d.retention_chart_title = chartTitle();
+  d.retention_chart_title_locked = titleLocked();
   d.retention_source = sourcePayload();
   d.retention_start = Object.assign(readCard(startEl), {entry_time: entryChoice});
   d.retention_return = readCard(returnEl);
@@ -866,28 +873,10 @@ function formIncomplete(body) {
   if (nPeriods() == null) return "Show periods must be 1 to 60.";
   return rangeIncomplete(body.retention_range);
 }
-const RETENTION_SAVE = [
-  "retention_source", "retention_start", "retention_return", "retention_period_days",
-  "retention_n_periods", "retention_on_or_after", "retention_cohort_bucket", "retention_range",
-];
-let dirty = false;
-const autosave = fcAutosave({
-  save: (init) => {
-    const body = payload();
-    dirty = false;
-    const out = {};
-    RETENTION_SAVE.forEach((k) => { out[k] = body[k]; });
-    return post("/api/retention/save", out, init);
-  },
-  onSaved: () => showToast("Saved", "saved"),
-  onFail: (msg) => showToast(msg ? "Not saved: " + msg : "Not saved", "fail"),
-  suppressed: () => suppressChange,
-  // Mid-edit invalidity is the inline hint's to report, not a fail toast.
-  gate: () => periodDays() != null && nPeriods() != null,
-});
-// A rail link navigates away mid-debounce; only a keepalive flush survives it.
-window.addEventListener("pagehide", () => {
-  if (dirty) autosave.flush();
+// The strip keeps the working copy, never a saved report; a half-typed period waits.
+const reportStrip = fcReportStrip({
+  kind: "retention", form: payload, title: chartTitle, saveUrl: "/api/retention/save",
+  ready: () => periodDays() != null && nPeriods() != null,
 });
 
 // --- Estimate and cost gate -------------------------------------------
@@ -1020,13 +1009,12 @@ function scheduleEstimate() {
     syncCostGate();
     compileSql();
     runEstimate();
+    reportStrip.check();
   }, 400);
 }
 function formChanged() {
   if (suppressChange) return;
-  dirty = true;
-  syncRetentionTitle();
-  autosave.schedule();
+  syncChartTitle();
   syncCostGate();
   scheduleEstimate();
   if (!lastRun) setChartEmpty("wait");
@@ -1522,10 +1510,13 @@ function clearResults() {
   setExportEnabled("copy-chart", "chart-export", false);
   setExportEnabled("copy-cohorts", "cohorts-export", false);
 }
-// Names the export files and the SQL download's heading.
-function syncRetentionTitle() {
+// The automatic title: the event a cohort starts with.
+function defaultTitle() {
   const start = readCard(startEl);
-  titleEl.value = "Retention" + (start.mode === "event" && start.event ? " " + start.event : "");
+  return "Retention" + (start.mode === "event" && start.event ? " " + start.event : "");
+}
+function chartTitleReset() {
+  formChanged();
 }
 
 // --- Layout: the query panel and the panes, under this screen's keys ----
@@ -1659,12 +1650,13 @@ form.addEventListener("submit", async (e) => {
   bindSource();
   syncSourceChrome();
   syncCards();
-  syncRetentionTitle();
+  syncChartTitle();
   ensureSourceLists();
   prefetchCat();
   setChartEmpty("wait");
   syncCostGate();
   suppressChange = false;
+  reportStrip.loaded();
   scheduleEstimate();
 })();
 </script>

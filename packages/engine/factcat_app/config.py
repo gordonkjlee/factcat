@@ -132,6 +132,8 @@ DEFAULTS: dict[str, Any] = {
         "range_unit": "day",
         "include_current": True,
     },
+    "funnel_chart_title": "",
+    "funnel_chart_title_locked": False,
     # The Retention screen's own form, saved only by /api/retention/save.
     # ``retention_source`` is Setup's table (mode "setup") or another table
     # this screen alone reads; Setup's keys never change for it.
@@ -164,6 +166,8 @@ DEFAULTS: dict[str, Any] = {
         "range_unit": "day",
         "include_current": True,
     },
+    "retention_chart_title": "",
+    "retention_chart_title_locked": False,
     # Each report screen's panes and panel, under that screen's own keys
     # (Events' are the unprefixed ones above). Never part of a saved report.
     "funnel_pane_chart_open": True,
@@ -227,7 +231,14 @@ EVENTS_KEYS = (
     "top_n",
     "include_other",
 )
-FUNNEL_KEYS = ("funnel_steps", "funnel_window_days", "funnel_no_limit", "funnel_range")
+FUNNEL_KEYS = (
+    "funnel_steps",
+    "funnel_window_days",
+    "funnel_no_limit",
+    "funnel_range",
+    "funnel_chart_title",
+    "funnel_chart_title_locked",
+)
 RETENTION_KEYS = (
     "retention_source",
     "retention_start",
@@ -237,6 +248,8 @@ RETENTION_KEYS = (
     "retention_on_or_after",
     "retention_cohort_bucket",
     "retention_range",
+    "retention_chart_title",
+    "retention_chart_title_locked",
 )
 # The layout a report screen keeps beside its form: its save endpoint takes
 # these as well, and a saved report never holds them.
@@ -249,6 +262,8 @@ RETENTION_LAYOUT_KEYS = tuple(k for k in DEFAULTS if k.startswith(("retention_pa
 RETENTION_SCOPE = "retention"
 REPORT_KEYS = {"events": EVENTS_KEYS, "funnel": FUNNEL_KEYS, "retention": RETENTION_KEYS}
 OPEN_REPORT_KEYS = {kind: "open_report_" + kind for kind in REPORT_KEYS}
+# Each screen's chart title; "<key>_locked" says it was typed rather than automatic.
+TITLE_KEYS = {"events": "chart_title", "funnel": "funnel_chart_title", "retention": "retention_chart_title"}
 
 WAREHOUSE_KINDS = tuple(ADAPTERS)
 

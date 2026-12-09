@@ -162,6 +162,7 @@ function fcReportFail(data) {
 // the page's current form and `opts.title()` the name an unnamed report takes.
 // With `opts.saveUrl` the strip keeps the page's working copy itself: each
 // changed form is posted there, so what it judges is what leaving would keep.
+// `opts.ready()`, when given, holds a half-typed form back from the working copy.
 function fcReportStrip(opts) {
   const strip = document.getElementById("report-strip");
   const nameEl = document.getElementById("report-name");
@@ -231,7 +232,7 @@ function fcReportStrip(opts) {
     const text = JSON.stringify(form);
     judged = text;
     let data;
-    if (opts.saveUrl && text !== kept) {
+    if (opts.saveUrl && text !== kept && ready()) {
       // keepalive: a reload or a link straight after the edit must not abort it.
       data = await keep(form, { keepalive: true });
       if (data.ok) kept = text;
@@ -241,8 +242,11 @@ function fcReportStrip(opts) {
     }
     if (mine === gen && data.ok) paint(data.report);
   }
+  function ready() {
+    return !opts.ready || opts.ready();
+  }
   function unkept() {
-    if (!opts.saveUrl || kept === null) return null;
+    if (!opts.saveUrl || kept === null || !ready()) return null;
     const form = opts.form();
     return JSON.stringify(form) === kept ? null : form;
   }

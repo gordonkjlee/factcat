@@ -1027,7 +1027,8 @@ def test_an_autosave_never_changes_a_saved_report(client, kind, path):
     first, second = SAMPLE[kind]
     saved = _save(client, kind, name="One")
     before = reports.reports_path().read_bytes()
-    assert client.post(path, json=second).json() == {"ok": True}
+    answer = client.post(path, json=second).json()
+    assert answer["ok"] and answer["report"]["state"] == "changed"
     assert reports.reports_path().read_bytes() == before
     for key, value in second.items():
         assert load()[key] == value
@@ -1149,9 +1150,13 @@ def test_the_events_strip_is_rendered_with_its_state(client):
     assert re.search(r'data-action="revert"[^>]*aria-disabled="false"', changed)
 
 
-def test_funnel_and_retention_pages_are_not_given_the_strip_yet(client):
-    for path in ("/funnel", "/retention"):
-        assert 'id="report-strip"' not in client.get(path).text
+def test_every_report_screen_has_the_strip_and_keeps_its_working_copy_through_it(client):
+    for kind in KINDS:
+        html = client.get("/" + kind).text
+        assert f'id="report-strip" class="report-strip" data-kind="{kind}"' in html
+        assert f'saveUrl: "/api/{kind}/save"' in html
+        # The strip is the one writer of the working copy; no second autosave beside it.
+        assert "fcAutosave(" not in html
 
 
 # --- the log -------------------------------------------------------------------

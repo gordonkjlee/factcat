@@ -390,7 +390,7 @@ def test_funnel_save_writes_its_keys_and_never_an_events_key(tmp_path):
             "measure": "uniques",
         },
     )
-    assert res.json() == {"ok": True}
+    assert res.json()["ok"] and res.json()["report"]["kind"] == "funnel"
     stored = _stored(tmp_path)
     for key, value in EVENTS_STATE.items():
         assert stored[key] == value, key
