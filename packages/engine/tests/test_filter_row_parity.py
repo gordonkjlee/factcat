@@ -11,6 +11,7 @@ Mutations that must fail:
 - drop ``date_part`` from a Funnel step's filters before compiling -> test_funnel_and_retention_compile_the_events_predicate
 - compile Retention's start card without its filters -> same test
 - the Funnel autosave stops writing its steps -> test_rows_are_saved_as_posted
+- the Funnel SQL pane compiles for BigQuery whatever the kind -> test_every_screen_shows_the_same_predicate_in_its_sql[snowflake]
 """
 
 from __future__ import annotations
