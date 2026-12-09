@@ -31,32 +31,36 @@ function bindDivider(el, opts) {
     const startX = e.clientX;
     const startY = e.clientY;
     let moved = false;
-    try { el.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointers */ }
     const move = (ev) => {
       if (!moved && Math.abs(ev.clientX - startX) < 4 && Math.abs(ev.clientY - startY) < 4) return;
       if (!moved) {
         moved = true;
         el.classList.add("dragging");
+        // Captured only once it is a drag: a captured press sends its click to
+        // the divider, and the handle's own click (collapse) never fires.
+        try { el.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointers */ }
       }
       opts.drag(ev);
     };
     const up = () => {
       el.classList.remove("dragging");
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
-      el.removeEventListener("pointercancel", up);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
       opts.end(moved);
       if (moved) {
-        // A drag that started on the toggle must not fire its click.
-        el.addEventListener("click", (ev) => {
+        // The click that ends a drag must not toggle anything; none may follow.
+        const eat = (ev) => {
           ev.stopPropagation();
           ev.preventDefault();
-        }, { capture: true, once: true });
+        };
+        window.addEventListener("click", eat, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", eat, { capture: true }), 0);
       }
     };
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   });
   el.addEventListener("dblclick", (e) => {
     if (e.target && e.target.closest("button")) return;

@@ -391,3 +391,29 @@ def test_the_toolbar_wraps_on_a_narrow_screen(new_page, base_url, screen):
     assert rows >= (2 if screen == "retention" else 1)
     assert page.evaluate("document.querySelector('.results').scrollWidth <= document.querySelector('.results').clientWidth")
     assert not s.errors
+
+
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_a_click_on_the_handle_collapses_the_panel_before_and_after_a_drag(new_page, base_url, screen):
+    """A press on the handle was captured at once, so its click went to the divider
+    and never collapsed anything. Mutation: capture on pointerdown again -> red."""
+    s = Screen(new_page, base_url, screen)
+    page = s.page
+    panel = page.locator(".filters")
+    page.click("#config-toggle")
+    assert panel.is_hidden()
+    page.click("#config-toggle")
+    assert panel.is_visible()
+    box = page.locator("#config-toggle").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    width = panel.bounding_box()["width"]
+    page.mouse.move(x, y)
+    page.mouse.down()
+    for step in range(1, 6):
+        page.mouse.move(x + 10 * step, y)
+    page.mouse.up()
+    assert panel.is_visible(), "the drag's own click must not collapse the panel"
+    assert panel.bounding_box()["width"] == pytest.approx(width + 50, abs=3)
+    page.click("#config-toggle")
+    assert panel.is_hidden()
+    assert not s.errors
