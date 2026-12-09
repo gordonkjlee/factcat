@@ -80,6 +80,8 @@ from .query import (
     annotate_incomplete,
     catalog_event_values,
     catalog_lookback_days,
+    chart_footnotes,
+    chart_subtitle,
     collapse_active_rows,
     compare_mode,
     compare_options,
@@ -108,8 +110,10 @@ from .query import (
     retention_source_form,
     retention_sql_from_form,
     series_labels,
+    series_names,
     split_compare_rows,
     stored_event_name_cache,
+    top_n_cut,
     volume_cards,
     volume_note,
     volume_rows,
@@ -839,6 +843,14 @@ def _sql_for_pane(sql: str, form: dict[str, Any]) -> str:
     return sql
 
 
+def _worded(form: dict[str, Any]) -> dict[str, Any]:
+    """The form with the user's wording, for the copy around a result (series
+    display names, subtitle, footnotes). Never for SQL: a preference must not
+    change the statement."""
+    user = prefs_mod.load()
+    return {**form, "vocab": user.get("vocab"), "sql_case": user.get("sql_case")}
+
+
 def _pane_sql(sql: str, *notes: str | None) -> str:
     """SQL as the pane shows it: each caption as a header comment line.
     The warehouse never receives the header."""
@@ -1131,6 +1143,7 @@ async def api_run(request: Request) -> JSONResponse:
         now=asked_at,
     )
     note = active_caption(form, asked_at)
+    worded = _worded(form)
     compared = None
     if earlier_rows is not None:
         try:
@@ -1143,6 +1156,9 @@ async def api_run(request: Request) -> JSONResponse:
         "active_note": note,
         "rows": rows,
         "series_order": series_labels(form),
+        "series_names": series_names(worded),
+        "subtitle": chart_subtitle(worded, cut=top_n_cut(form, raw_rows)),
+        "footnotes": chart_footnotes(worded),
         "truncated": fetched >= limit,
         "limit": limit,
     }

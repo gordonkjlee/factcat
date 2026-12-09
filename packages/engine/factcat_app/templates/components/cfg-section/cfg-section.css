@@ -21,7 +21,8 @@
        preference. */
     .cfg-section-head code.fc-sql { text-transform: none; letter-spacing: 0; }
     .cfg-section-body { padding: .5rem .55rem .45rem; min-width: 0; }
-    .cfg-section-body > .row:first-child { margin-top: 0; }
+    .cfg-section-body > .row:first-child,
+    .cfg-section-body > .info-tip:first-child + .row { margin-top: 0; }
     /* Seams: adjacent vertical margins COLLAPSE (the larger wins, they do
        not add). Exact hidden (the first-run default): section bottom
        .75rem meets the next section = 12px. Exact shown: .75rem meets

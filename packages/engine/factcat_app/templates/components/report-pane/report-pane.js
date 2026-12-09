@@ -1,5 +1,5 @@
 {#- A result pane: collapsing head (chevron or head click), copy and download, the chart's height divider, the SQL pane.
-    Requires: setPaneOpen, syncRowDivider, saveLayout, resultsEl, chart, setError, titleEl, #row-divider, pane, pane_label
+    Requires: setPaneOpen, syncRowDivider, exportFootnotes, cssToken, subtitleSegments, segmentsText, chartSubtitleClauses, saveLayout, resultsEl, chart, setError, titleEl, #row-divider, pane, pane_label
     Context: layout_prefix, screen
     Provides: paneFor, setExportEnabled, csvCell, tsvCell, mdCell, downloadBlob, exportSlug, flashCopied, exportSqlFile, chartExportCanvas, .pane, .pane-head, .pane-toggle, .pane-actions, .icon-btn, .format-pop, .row-divider, #sql, #copy-sql, #sql-export
     Used by: index.html, funnel.html, retention.html

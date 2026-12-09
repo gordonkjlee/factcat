@@ -84,10 +84,6 @@ KNOWN_COPIES = {
         "funnel.html index.html retention.html",
         "lookback read from the page's hidden field, copied into each report page",
     ),
-    "cssToken": (
-        "funnel.html index.html retention.html",
-        "theme-token reader copied into each report page; to become a shared helper",
-    ),
     "decimalChar": (
         "components/number-format/number-format.js preferences.html",
         "Preferences reads its own form's separator as it is edited; reports read the saved one",

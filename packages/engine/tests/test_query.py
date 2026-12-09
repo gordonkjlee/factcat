@@ -1196,7 +1196,10 @@ def test_filter_trunc_month_on_date():
             ],
         )
     )
-    assert "DATE_TRUNC(dt, MONTH) = DATE_TRUNC(DATE '2026-05-18', MONTH)" in spec.where
+    assert (
+        "factcat_period_start_shifted(dt, 'month', 'monday', 0, 'UTC', 'reporting')"
+        " = DATE '2026-05-01'" in spec.where
+    )
     ym = spec_from_form(
         _form(
             event_column="event_name",
@@ -1212,7 +1215,7 @@ def test_filter_trunc_month_on_date():
             ],
         )
     )
-    assert "DATE_TRUNC(DATE '2026-05-01', MONTH)" in ym.where
+    assert "= DATE '2026-05-01'" in ym.where
 
 
 def test_filter_trunc_month_on_event_time():
@@ -1232,10 +1235,9 @@ def test_filter_trunc_month_on_event_time():
         )
     )
     assert (
-        "DATE_TRUNC(DATE(factcat_as_instant(occurred_at), 'UTC'), MONTH)"
-        in spec.where
+        "factcat_period_start_shifted(occurred_at, 'month', 'monday', 0, 'UTC', 'utc')"
+        " = DATE '2026-05-01'" in spec.where
     )
-    assert "DATE_TRUNC(DATE '2026-05-18', MONTH)" in spec.where
 
 
 def test_filter_day_of_week():
@@ -1254,8 +1256,7 @@ def test_filter_day_of_week():
             ],
         )
     )
-    assert "FORMAT_DATE('%A', DATE(factcat_as_instant(occurred_at), 'UTC'))" in spec.where
-    assert "IN ('Saturday', 'Sunday')" in spec.where
+    assert "factcat_dow(occurred_at, 'UTC', 'utc') IN (5, 6)" in spec.where
 
 
 def test_filter_day_of_week_accepts_short_names():
@@ -1274,7 +1275,7 @@ def test_filter_day_of_week_accepts_short_names():
             ],
         )
     )
-    assert "FORMAT_DATE('%A', DATE(factcat_as_instant(occurred_at), 'UTC')) = 'Monday'" in spec.where
+    assert "factcat_dow(occurred_at, 'UTC', 'utc') = 0" in spec.where
 
 
 def test_filter_month_accepts_short_name():
@@ -1293,7 +1294,10 @@ def test_filter_month_accepts_short_name():
             ],
         )
     )
-    assert "FORMAT_DATE('%B', dt) = 'January'" in spec.where
+    assert (
+        "EXTRACT(MONTH FROM factcat_period_start_shifted(dt, 'day', 'monday', 0, "
+        "'UTC', 'reporting')) = 1" in spec.where
+    )
 
 
 def test_filter_month_of_year():
@@ -1312,7 +1316,7 @@ def test_filter_month_of_year():
             ],
         )
     )
-    assert "FORMAT_DATE('%B', dt) = 'May'" in spec.where
+    assert "'reporting')) = 5" in spec.where
 
 
 def test_filter_day_of_month_numeric():
@@ -1331,7 +1335,10 @@ def test_filter_day_of_month_numeric():
             ],
         )
     )
-    assert "EXTRACT(DAY FROM dt) >= 15" in spec.where
+    assert (
+        "EXTRACT(DAY FROM factcat_period_start_shifted(dt, 'day', 'monday', 0, "
+        "'UTC', 'reporting')) >= 15" in spec.where
+    )
 
 
 def test_filter_hour_on_timestamp():
@@ -1351,14 +1358,8 @@ def test_filter_hour_on_timestamp():
             ],
         )
     )
-    assert (
-        "EXTRACT(HOUR FROM DATETIME(factcat_as_instant(occurred_at), 'UTC')) >= 9"
-        in spec.where
-    )
-    assert (
-        "EXTRACT(HOUR FROM DATETIME(factcat_as_instant(occurred_at), 'UTC')) <= 17"
-        in spec.where
-    )
+    assert "factcat_hour_of_day(occurred_at, 'UTC', 'utc') >= 9" in spec.where
+    assert "factcat_hour_of_day(occurred_at, 'UTC', 'utc') <= 17" in spec.where
 
 
 def test_filter_year_is_four_digits():
@@ -1377,7 +1378,8 @@ def test_filter_year_is_four_digits():
             ],
         )
     )
-    assert "EXTRACT(YEAR FROM dt) = 2026" in spec.where
+    assert "EXTRACT(YEAR FROM factcat_period_start_shifted(dt, " in spec.where
+    assert "'reporting')) = 2026" in spec.where
     with pytest.raises(ValueError, match="year must be four digits"):
         spec_from_form(
             _form(
@@ -1412,7 +1414,8 @@ def test_filter_day_of_year():
             ],
         )
     )
-    assert "EXTRACT(DAYOFYEAR FROM dt) <= 31" in spec.where
+    assert "EXTRACT(DAYOFYEAR FROM factcat_period_start_shifted(dt, " in spec.where
+    assert "'reporting')) <= 31" in spec.where
 
 
 def test_filter_same_hour():
@@ -1433,10 +1436,9 @@ def test_filter_same_hour():
         )
     )
     assert (
-        "DATETIME_TRUNC(DATETIME(factcat_as_instant(occurred_at), 'UTC'), HOUR)"
-        in spec.where
+        "CAST(factcat_hour_trunc(occurred_at, 'UTC', 'utc') AS TIMESTAMP)"
+        " = TIMESTAMP '2026-05-18 14:00:00'" in spec.where
     )
-    assert "DATETIME_TRUNC(DATETIME '2026-05-18 14:30:00', HOUR)" in spec.where
 
 
 def test_filter_hour_on_date_is_rejected():
@@ -2283,7 +2285,7 @@ def test_hour_filter_parses_12_hour_clock():
             ],
         )
     )
-    assert "EXTRACT(HOUR" in spec.where
+    assert "factcat_hour_of_day(occurred_at" in spec.where
     assert "= 15" in spec.where or "=15" in spec.where.replace(" ", "")
 
 

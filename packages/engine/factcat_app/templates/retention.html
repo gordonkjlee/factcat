@@ -17,6 +17,7 @@
 {% include "components/report-pane/pane-head.css" %}
 {% include "components/estimate-chip/estimate-chip.css" %}
 {% include "components/report-pane/pane-actions.css" %}
+{% include "components/chart-subtitle/chart-subtitle.css" %}
 {% include "components/range-control/range-hidden.css" %}
 {% include "components/event-card/plus.css" %}
 {% include "components/cfg-section/cfg-section.css" %}
@@ -250,6 +251,7 @@
         </span>
       </div>
       <div class="pane-body chart-body" id="chart-pane-body">
+        <p id="chart-subtitle" class="chart-subtitle" hidden></p>
         <div id="chart-empty" class="empty-state">
           <img id="waiting-cat" src="/static/waiting.jpg" width="160" height="160" alt="">
           <p id="empty-copy">{% if mapping_ready %}Say what counts as retained.{% else %}Map a table on Setup before Retention can run.{% endif %}</p>
@@ -1554,6 +1556,12 @@ function setPaneOpen(name, open, persist) {
 {% include "components/report-pane/export-file.js" %}
 {% include "components/report-pane/sql-export.js" %}
 {% include "components/report-pane/pop-close.js" %}
+{% include "components/chart-subtitle/chart-subtitle.js" %}
+// What the exported chart says under the picture: the caption shown there.
+function exportFootnotes() {
+  const el = document.getElementById("retention-caption");
+  return el && !el.hidden && el.textContent.trim() ? [el.textContent.trim()] : [];
+}
 {% include "components/report-pane/chart-export.js" %}
 
 form.addEventListener("submit", async (e) => {
