@@ -766,13 +766,13 @@ def test_retention_page_includes_the_shared_partials_never_copies_them():
     text = _template("retention.html")
     for partial in ("mascot/mascot.js", "mascot/mascot.css", "estimate-chip/estimate-chip.js",
                     "estimate-chip/estimate-chip.css", "mapping-fields/mapping-fields.html",
-                    "mapping-checks/mapping-checks.js", "filter-chips/filter-chips.js",
-                    "filter-chips/filter-chips.css", "report-range/report-range.html",
+                    "mapping-checks/mapping-checks.js", "filter-row/filter-row.js",
+                    "filter-row/filter-row.css", "report-range/report-range.html",
                     "report-range/report-range.js"):
         partial = f"components/{partial}"
         assert f'{{% include "{partial}" %}}' in text, partial
     for defined in ("function setCatSrc", "function paintEstimate", "function writeDestReady",
-                    "function addChip", "function readRange"):
+                    "function addFilterLine", "function readRange"):
         assert defined not in text, defined
 
 

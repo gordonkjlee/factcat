@@ -46,7 +46,9 @@ Mutations that must fail:
   ``test_a_mapping_that_cannot_be_written_undoes_the_save``;
 - a rename counts as a save (``rename``): ``test_rename_is_immediate_and_not_a_change``;
 - the write failure is not logged (``_reports_fail``):
-  ``test_a_failed_write_is_logged_and_a_refusal_is_one_line``.
+  ``test_a_failed_write_is_logged_and_a_refusal_is_one_line``;
+- a Funnel or Retention card's filters are compared as stored (``_card_filters``):
+  ``test_a_saved_chip_filter_and_the_rows_spelling_of_it_are_one_form``.
 """
 
 from __future__ import annotations
@@ -417,6 +419,34 @@ def _legacy_report() -> str:
          "saved_at": datetime.now(timezone.utc).isoformat()},
     ]}), encoding="utf-8")
     return "legacy"
+
+
+CHIP_FILTERS = [
+    {"column": "plan", "type": "STRING", "op": "is", "value": "pro", "value_to": ""},
+    {"column": "country", "type": "STRING", "op": "is_any_of", "value": "GB, US", "value_to": ""},
+]
+# The same two filters as the filter row reads them back.
+ROW_FILTERS = [
+    {"column": "plan", "json_key": "", "op": "is", "date_part": "", "value": "pro", "values": [],
+     "value_to": "", "value_time": "", "value_to_time": "", "expr": "", "type": "STRING",
+     "case_sensitive": True},
+    {"column": "country", "json_key": "", "op": "is_any_of", "date_part": "", "value": "GB\nUS",
+     "values": ["GB", "US"], "value_to": "", "value_time": "", "value_to_time": "", "expr": "",
+     "type": "STRING", "case_sensitive": True},
+]
+
+
+@pytest.mark.parametrize(("kind", "key", "card"), [
+    ("funnel", "funnel_steps", lambda f: [{"mode": "event", "event": "a", "filters": f, "sql": ""}]),
+    ("retention", "retention_start", lambda f: {"mode": "event", "event": "a", "filters": f, "sql": ""}),
+])
+def test_a_saved_chip_filter_and_the_rows_spelling_of_it_are_one_form(kind, key, card):
+    """A report saved from filter chips reads "Saved" once the filter row has read it back."""
+    assert reports.same_form(kind, {key: card(CHIP_FILTERS)}, {key: card(ROW_FILTERS)})
+    changed = [dict(ROW_FILTERS[0]), {**ROW_FILTERS[1], "values": ["GB"], "value": "GB"}]
+    assert not reports.same_form(kind, {key: card(CHIP_FILTERS)}, {key: card(changed)})
+    insensitive = [{**ROW_FILTERS[0], "case_sensitive": False}, ROW_FILTERS[1]]
+    assert not reports.same_form(kind, {key: card(CHIP_FILTERS)}, {key: card(insensitive)})
 
 
 def test_a_stored_form_and_the_pages_spelling_of_it_are_one_form(client):

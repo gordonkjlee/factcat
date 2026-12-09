@@ -30,11 +30,13 @@ from .config import (
     save,
     swap_file,
 )
+from .filters import FILTER_OP_META
 from .query import (
     _caption_day,
     _case_sensitive,
     _now_in_zone,
     _report_range_form,
+    _tokens_from_row,
     range_words,
     window_days,
 )
@@ -358,9 +360,33 @@ def _events_essence(form: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _card_filters(card: Any) -> Any:
+    """A Funnel step or Retention card, its filters spelled one way: a list
+    saved as one "a, b" string and the same list as values are one filter."""
+    if not isinstance(card, dict) or not isinstance(card.get("filters"), list):
+        return card
+    rows = []
+    for raw in card["filters"]:
+        if not isinstance(raw, dict):
+            continue
+        row = _filter(raw)
+        if FILTER_OP_META.get(row.get("op", "is"), {}).get("value") == "list":
+            row.pop("value", None)
+            row["values"] = _tokens_from_row(raw)
+        rows.append(row)
+    return {**card, "filters": rows}
+
+
 def _essence(kind: str, source: dict[str, Any]) -> Any:
     form = form_of(kind, source)
-    return _canon(_events_essence(form) if kind == "events" else form)
+    if kind == "events":
+        form = _events_essence(form)
+    elif kind == "funnel":
+        form["funnel_steps"] = [_card_filters(step) for step in form.get("funnel_steps") or []]
+    else:
+        for key in ("retention_start", "retention_return"):
+            form[key] = _card_filters(form.get(key))
+    return _canon(form)
 
 
 def same_form(kind: str, one: dict[str, Any], other: dict[str, Any]) -> bool:

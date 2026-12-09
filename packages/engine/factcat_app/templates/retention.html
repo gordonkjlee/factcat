@@ -18,10 +18,6 @@
     #refresh-events[hidden] { display: none !important; }
     .catalog-status { font-weight: 400; color: var(--fc-slate); font-size: 0.7rem; margin: 0 0 0.5rem; }
     .catalog-status[hidden] { display: none !important; }
-    code.fc-sql {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-      font-size: 0.92em; background: var(--fc-paper); padding: 0 0.2rem; border-radius: 0.2rem;
-    }
     .source {
       border: 1px solid var(--fc-line); border-radius: 0.5rem; background: var(--fc-snow);
       padding: 0.55rem 0.7rem 0.6rem; margin: 0 0 0.8rem;
@@ -63,9 +59,10 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
       font-size: 0.78rem;
     }
-    .card-pick[hidden], .card-sql[hidden], .step-chips[hidden], .card .add-filter[hidden], .card .card-mode[hidden] { display: none !important; }
-    .step-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; max-width: 100%; }
-{% include "components/filter-chips/filter-chips.css" %}
+    .card-pick[hidden], .card-sql[hidden], .card-filters[hidden], .card .card-mode[hidden] { display: none !important; }
+    .card-filters { margin: 0 0 0 1.75rem; }
+    .card-filters:has(.filter-line) { padding: 0 0 0.2rem 0.55rem; border-left: 2px solid var(--fc-line); }
+{% include "components/filter-row/filter-row.css" %}
     .card-actions { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; }
     .card-actions .linkish { margin: 0; }
     .card .hint { margin: 0.35rem 0 0; font-size: 0.72rem; line-height: 1.45; }
@@ -220,12 +217,11 @@
           <span class="card-n" aria-hidden="true">1</span>
           <select class="card-pick" aria-label="Entered when"></select>
           <input class="card-sql" autocomplete="off" spellcheck="false" placeholder="event_name = 'signup_completed'" aria-label="Entered when, SQL condition">
-          <span class="step-chips"></span>
           <span class="card-actions">
-            <button type="button" class="linkish add-filter">+ Filter</button>
             <button type="button" class="linkish card-mode"></button>
           </span>
         </div>
+        <div class="card-filters"></div>
         <p class="hint" id="start-hint"><span id="entry-time-wrap">Entry time:<select id="entry-time" aria-label="Entry time"></select>· </span><span id="start-hint-text"></span></p>
       </section>
       <section class="card" id="card-return" aria-labelledby="card-return-title">
@@ -234,12 +230,11 @@
           <span class="card-n" aria-hidden="true">2</span>
           <select class="card-pick" aria-label="Counts as retained when"></select>
           <input class="card-sql" autocomplete="off" spellcheck="false" placeholder="status = 'collected' AND within_period_offset <= 5" aria-label="Counts as retained when, SQL condition">
-          <span class="step-chips"></span>
           <span class="card-actions">
-            <button type="button" class="linkish add-filter">+ Filter</button>
             <button type="button" class="linkish card-mode"></button>
           </span>
         </div>
+        <div class="card-filters"></div>
         <p class="hint" id="return-hint"></p>
       </section>
     </div>
@@ -343,6 +338,8 @@
 const MAPPING_READY = {{ mapping_ready|tojson }};
 const CAPABILITIES = new Set({{ capabilities|tojson }});
 const FILTER_UI = {{ filter_ui|tojson }};
+const JSON_TYPES = new Set({{ json_types|tojson }});
+const SUPPORTS_JSON_VALUE = {{ supports_json_value|tojson }};
 const TYPE_SETS = {{ type_sets|tojson }};
 const SETUP_ENTITIES = {{ fc_entities|tojson }};
 const SETUP_ENTITY = {{ (config.entity_label or "")|tojson }};
@@ -391,16 +388,8 @@ if (!Array.isArray(source.columns)) source.columns = [];
 function setError(text) {
   document.getElementById("error").textContent = text || "";
 }
-function thousandChar() {
-  const v = FILTER_UI.thousand_sep || "comma";
-  if (v === "none") return "";
-  if (v === "space") return " ";
-  if (v === "period") return ".";
-  return ",";
-}
-function decimalChar() {
-  return (FILTER_UI.decimal_sep || "period") === "comma" ? "," : ".";
-}
+{% include "components/vocab/vocab.js" %}
+{% include "components/number-format/number-format.js" %}
 function fmtInt(n) {
   if (n == null) return "–";
   return String(Math.round(Number(n))).replace(/\B(?=(\d{3})+(?!\d))/g, thousandChar());
@@ -442,8 +431,20 @@ function entityOne() {
   const word = raw.toLowerCase();
   return otherTable() && word.endsWith("s") ? word.slice(0, -1) : word;
 }
-function chipColumns() {
+// Filters read the table the cards read: another table's own columns, never Setup's.
+function filterColumns() {
   return otherTable() ? source.columns : cachedColumns;
+}
+function filterEventTime() {
+  return otherTable() ? source.event_time : SETUP_EVENT_TIME;
+}
+function filterChanged() {
+  formChanged();
+}
+function filterRemoved() {}
+function isJsonColumn(name) {
+  const col = (filterColumns() || []).find((c) => c && c.name === name);
+  return SUPPORTS_JSON_VALUE && !!col && JSON_TYPES.has(String(col.type || "").toUpperCase());
 }
 function typeSet(role) {
   return new Set(((TYPE_SETS[KIND] || {})[role]) || []);
@@ -687,7 +688,7 @@ function setSourceMode(mode) {
 }
 
 // --- Cards ------------------------------------------------------------
-{% include "components/filter-chips/filter-chips.js" %}
+{% include "components/filter-row/filter-row.js" %}
 const ANY = "__any__";
 function anyLabel() {
   return hasEventList() ? "(any event)" : "(any row)";
@@ -725,8 +726,7 @@ function setCardMode(card, mode) {
   card.dataset.mode = sql ? "sql" : "event";
   card.querySelector(".card-pick").hidden = sql;
   card.querySelector(".card-sql").hidden = !sql;
-  card.querySelector(".step-chips").hidden = sql;
-  card.querySelector(".add-filter").hidden = sql || otherTable();
+  card.querySelector(".card-filters").hidden = sql || otherTable();
   const toggle = card.querySelector(".card-mode");
   toggle.textContent = sql ? (hasEventList() ? "Event" : "Pick") : "SQL";
   toggle.title = sql ? "Pick from the list instead" : "Write a SQL condition instead";
@@ -736,12 +736,9 @@ function initCard(card, data) {
   const mode = d.mode || (d.sql && !d.event ? "sql" : "event");
   fillPick(card.querySelector(".card-pick"), mode === "any" ? ANY : (d.event || ""));
   card.querySelector(".card-sql").value = d.sql || "";
-  const chips = card.querySelector(".step-chips");
-  (Array.isArray(d.filters) ? d.filters : []).forEach((f) => addChip(chips, f));
-  card.querySelector(".add-filter").addEventListener("click", () => {
-    const chip = addChip(chips, {});
-    chip.querySelector(".chip-col").focus();
-  });
+  const filtersEl = card.querySelector(".card-filters");
+  addFilterControl(filtersEl);
+  (Array.isArray(d.filters) ? d.filters : []).forEach((f) => addFilterLine(filtersEl, f));
   card.querySelector(".card-mode").addEventListener("click", () => {
     setCardMode(card, card.dataset.mode === "sql" ? "event" : "sql");
     const focus = card.querySelector(card.dataset.mode === "sql" ? ".card-sql" : ".card-pick");
@@ -758,7 +755,7 @@ function readCard(card) {
   const pick = card.querySelector(".card-pick").value;
   const filters = otherTable()
     ? []
-    : [...card.querySelectorAll(".chip")].map(readChip).filter((f) => f.column);
+    : [...card.querySelectorAll(".filter-line")].map(readFilterLine).filter((f) => f.column || f.expr);
   if (pick === ANY) return {mode: "any", event: "", filters, sql: ""};
   return {mode: "event", event: pick, filters, sql: ""};
 }
@@ -794,7 +791,8 @@ function syncCards() {
   [startEl, returnEl].forEach((card) => {
     fillPick(card.querySelector(".card-pick"));
     setCardMode(card, card.dataset.mode);
-    card.querySelector(".step-chips").hidden = card.dataset.mode === "sql" || otherTable();
+    card.querySelector(".card-filters").hidden = card.dataset.mode === "sql" || otherTable();
+    card.querySelectorAll(".filter-line").forEach(syncFilterLine);
   });
   document.getElementById("entry-time-wrap").hidden = otherTable();
   if (!otherTable()) fillEntryTime();
@@ -814,7 +812,7 @@ function syncCards() {
     setMarked(returnHint, "Event list includes `(any event)`. SQL can use "
       + derived.map((n) => "`" + n + "`").join(", ") + ".");
   } else {
-    const names = (chipColumns() || []).map((c) => c && c.name).filter(Boolean);
+    const names = (filterColumns() || []).map((c) => c && c.name).filter(Boolean);
     const shown = names.slice(0, 6).join(", ") + (names.length > 6 ? " …" : "");
     setMarked(returnHint, (shown ? "Columns: " + shown + " plus " : "SQL can use ")
       + derived.map((n) => "`" + n + "`").join(", ") + " (whole days since this period opened).");
