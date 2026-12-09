@@ -48,7 +48,18 @@ Mutations that must fail:
 - the write failure is not logged (``_reports_fail``):
   ``test_a_failed_write_is_logged_and_a_refusal_is_one_line``;
 - a Funnel or Retention card's filters are compared as stored (``_card_filters``):
-  ``test_a_saved_chip_filter_and_the_rows_spelling_of_it_are_one_form``.
+  ``test_a_saved_chip_filter_and_the_rows_spelling_of_it_are_one_form``;
+- Funnel or Retention compared without its essence function, an automatic
+  title compared, an empty step kept, No limit ignored, or the source's
+  worked-out lists compared (``_funnel_essence``, ``_retention_essence``,
+  ``_title``, ``_source``):
+  ``test_what_the_funnel_and_retention_pages_derive_is_not_a_change`` and
+  ``test_what_retentions_pickers_work_out_about_another_table_is_not_a_change``;
+- a screen's save also writes the open report, keeps every key posted, or
+  skips the tab-left-behind check (``_screen_save``):
+  ``test_a_screen_save_keeps_the_working_copy_and_its_layout_and_never_a_report``;
+- Open copies a Funnel or Retention stored form as it is (``_replace``):
+  ``test_opening_leaves_setup_and_events_byte_identical``.
 """
 
 from __future__ import annotations
