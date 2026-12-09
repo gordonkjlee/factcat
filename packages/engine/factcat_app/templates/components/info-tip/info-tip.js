@@ -50,10 +50,19 @@ document.addEventListener("click", (e) => {
   if (open) btn.dispatchEvent(new CustomEvent("info-tip-open", {bubbles: true, detail: {panel}}));
   panel.hidden = !open;
 });
+// Esc belongs to the tip only while focus is in its control block: a menu or
+// dialog elsewhere that handles Esc must keep its focus.
+function infoTipBlock(btn, panel) {
+  let block = btn.parentElement;
+  while (block && !block.contains(panel)) block = block.parentElement;
+  return block;
+}
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
+  if (e.key !== "Escape" || e.defaultPrevented) return;
   const btn = document.querySelector('.info-tip-btn[aria-expanded="true"]');
   if (!btn) return;
+  const block = infoTipBlock(btn, document.getElementById(btn.getAttribute("aria-controls")));
+  if (!block || !block.contains(document.activeElement)) return;
   closeInfoTips();
   btn.focus();
 });

@@ -14,6 +14,8 @@ Mutations that must fail:
 - drop the numbering in ``series_labels`` -> test_two_identical_cards_keep_their_own_lines
 - put a shared filter in the series name (skip the ``common`` subtraction) ->
   test_a_filter_every_series_shares_goes_in_the_subtitle_not_the_names
+- quote the series literal by doubling quotes (``_sql_string``) ->
+  test_each_series_literal_reads_back_as_its_label
 - ``_empty_value`` back on the bare event label ->
   test_an_empty_period_reads_as_its_own_series_measure
 - the subtitle cut clause without ``cut`` -> test_the_cut_appears_only_when_the_result_was_cut
@@ -30,9 +32,10 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+import sqlglot
 from fastapi.testclient import TestClient
 
-from factcat.warehouses import QueryResult
+from factcat.warehouses import ADAPTERS, QueryResult
 from factcat_app import reports
 from factcat_app.config import OPEN_REPORT_KEYS, load, save
 from factcat_app.filters import EXPLAIN, explain_copy, filter_ui
@@ -44,8 +47,11 @@ from factcat_app.query import (
     events_sql_from_form,
     fill_periods,
     series_labels,
+    series_names,
     top_n_cut,
 )
+
+COPY = explain_copy("plain")
 
 TEMPLATES = Path(APP_DIR) / "templates"
 
@@ -148,12 +154,33 @@ def test_the_page_renders_the_labels_and_the_help():
 def test_two_series_on_one_event_are_named_by_the_filter_that_tells_them_apart():
     form = {**FORM, "series": _cards([IOS], [ANDROID])}
     assert series_labels(form) == ["page_view · platform is iOS", "page_view · platform is Android"]
-    sql = {**form, "vocab": "sql"}
-    assert series_labels(sql) == ["page_view · platform = 'iOS'", "page_view · platform = 'Android'"]
-    # The name is the literal each arm emits, quoted for the warehouse.
-    emitted = events_sql_from_form(sql)
-    assert "'page_view · platform = ''iOS''' AS series" in emitted
-    assert "'page_view · platform = ''Android''' AS series" in emitted
+    # The SQL wording is display only: the label and the statement do not move.
+    sql = {**form, "vocab": "sql", "sql_case": "lower"}
+    assert series_labels(sql) == series_labels(form)
+    assert events_sql_from_form(sql) == events_sql_from_form(form)
+    names = series_names(sql)
+    assert [n["sql"] for n in names] == [
+        [{"text": "page_view"}, {"text": " · "}, {"sql": "platform = 'iOS'"}],
+        [{"text": "page_view"}, {"text": " · "}, {"sql": "platform = 'Android'"}],
+    ]
+    assert [n["plain"] for n in names] == [[{"text": n["label"]}] for n in names]
+
+
+ODD = {"column": "platform", "op": "is", "value": "O'Brien\\x"}
+
+
+@pytest.mark.parametrize("kind", sorted(ADAPTERS))
+@pytest.mark.parametrize("vocab", ["plain", "sql"])
+def test_each_series_literal_reads_back_as_its_label(kind, vocab):
+    """An apostrophe or a backslash in a filter value survives the warehouse's
+    own string rules: the literal parses back to exactly the label."""
+    form = {**FORM, "kind": kind, "vocab": vocab, "sql_case": "lower", "series": _cards([ODD], [IOS])}
+    sql = events_sql_from_form(form)
+    tree = sqlglot.parse_one(sql, read=kind)
+    read = [alias.this.this for alias in tree.find_all(sqlglot.exp.Alias)
+            if alias.alias == "series" and isinstance(alias.this, sqlglot.exp.Literal)]
+    assert read == series_labels(form)
+    assert read[0] == "page_view · platform is O'Brien\\x"
 
 
 def test_a_filter_every_series_shares_goes_in_the_subtitle_not_the_names():
@@ -236,7 +263,8 @@ def test_the_cut_appears_only_when_the_result_was_cut():
     assert chart_subtitle(form, cut=False) == []
     assert [_text(c) for c in chart_subtitle(form, cut=True)] == ["Top 8 country values; the rest in (other)"]
     off = {**form, "include_other": False}
-    assert [_text(c) for c in chart_subtitle(off, cut=True)] == ["Top 8 country values; the rest not shown"]
+    # With Show (other) off the rest is dropped unseen: name the Top N, claim nothing more.
+    assert [_text(c) for c in chart_subtitle(off, cut=True)] == ["Top 8 country values"]
     sql = chart_subtitle({**form, "vocab": "sql"}, cut=True)[0]["parts"]
     assert sql == [{"text": "Top 8 "}, {"sql": "country"}, {"text": " values; the rest in (other)"}]
 
@@ -269,7 +297,10 @@ def test_the_as_of_clause_names_the_moment_and_the_source():
         return [_text(c) for c in chart_subtitle(form)]
 
     assert clause(value_at="event") == []
-    assert clause(value_at="event", if_missing="fill", fill_from_event="plan_changed") == []
+    assert clause(value_at="event", if_missing="fill", fill_from_event="plan_changed") == [
+        "country filled from plan_changed"]
+    assert clause(value_at="event", if_missing="fill") == ["country filled from any event"]
+    assert clause(value_at="event", fill_from_event="plan_changed") == []
     assert clause(value_at="range_start") == ["country as of range start"]
     assert clause(value_at="range_end", fill_from_event="plan_changed") == [
         "country as of range end, filled from plan_changed"]
@@ -306,7 +337,7 @@ def test_an_expression_filter_is_shown_as_its_sql():
 def test_footnotes_name_caveats_only_when_they_apply():
     form = {**FORM, "series": _cards([])}
     assert chart_footnotes(form) == []
-    assert chart_footnotes({**form, "exact": False}) == ["Uniques approximate (about ±1%)."]
+    assert chart_footnotes({**form, "exact": False}) == [COPY["foot_approx"]]
     assert chart_footnotes({**form, "exact": False, "series": _cards([], measure="total")}) == []
     assert chart_footnotes({**form, "reporting_timezone": "Europe/London"}) == ["Times in Europe/London."]
     assert chart_footnotes({**form, "week_start": "sunday"}) == []
@@ -328,12 +359,15 @@ def test_a_run_words_the_result_and_saves_no_preference(monkeypatch):
     assert body["ok"] is True, body
     assert [c["kind"] for c in body["subtitle"]] == ["filter", "cut"]
     assert body["subtitle"][0]["parts"] == [{"sql": "WHERE platform = 'iOS'"}]
-    assert body["footnotes"] == ["Uniques approximate (about ±1%)."]
+    assert body["footnotes"] == [COPY["foot_approx"]]
     stored = json.loads(Path(__import__("os").environ["FACTCAT_CONFIG"]).read_text(encoding="utf-8"))
     assert "vocab" not in stored and "sql_case" not in stored
     two = {**FORM, "series": _cards([IOS], [ANDROID])}
     warehouse.run.return_value = QueryResult(rows=[])
     body = TestClient(app).post("/api/run", json=two).json()
-    assert body["series_order"] == ["page_view · platform = 'iOS'", "page_view · platform = 'Android'"]
+    # The rows carry the plain label; the SQL wording rides beside it for display.
+    assert body["series_order"] == ["page_view · platform is iOS", "page_view · platform is Android"]
+    assert [n["sql"][-1] for n in body["series_names"]] == [
+        {"sql": "platform = 'iOS'"}, {"sql": "platform = 'Android'"}]
     pane = TestClient(app).post("/api/sql", json=two).json()["sql"]
-    assert "'page_view · platform = ''iOS''' AS series" in pane
+    assert "'page_view · platform is iOS' AS series" in pane

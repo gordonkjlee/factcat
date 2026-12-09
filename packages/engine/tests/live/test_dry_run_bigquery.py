@@ -141,6 +141,18 @@ def _overlay_group_by(live: Any) -> dict[str, Any]:
     )
 
 
+def _overlay_filter_names(live: Any) -> dict[str, Any]:
+    """Two series on one event told apart by a filter: each arm's series name
+    carries the filter value, apostrophe and backslash included."""
+    (col,) = _text(live, 1)
+    return live.form(
+        series=[
+            {"event": PROBE_EVENT, "filters": [{"column": col, "op": "is", "value": "O'Brien\\x"}]},
+            {"event": PROBE_EVENT, "filters": [{"column": col, "op": "is", "value": "plain"}]},
+        ],
+    )
+
+
 def _overlay_per_series(live: Any) -> dict[str, Any]:
     (col,) = _text(live, 1)
     return live.form(
@@ -273,6 +285,7 @@ EVENT_SHAPES: dict[str, Callable[[Any], dict[str, Any]]] = {
     "two_breakdowns": _two_breakdowns,
     "overlay_group_by": _overlay_group_by,
     "overlay_per_series": _overlay_per_series,
+    "overlay_filter_names": _overlay_filter_names,
     "value_semantics": _value_semantics,
     "numeric_fold": _numeric_fold,
     "epoch_millis": _epoch_millis,

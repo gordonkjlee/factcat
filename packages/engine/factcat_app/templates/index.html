@@ -606,7 +606,8 @@
        preference. */
     .cfg-section-head code.fc-sql { text-transform: none; letter-spacing: 0; }
     .cfg-section-body { padding: .5rem .55rem .45rem; min-width: 0; }
-    .cfg-section-body > .row:first-child { margin-top: 0; }
+    .cfg-section-body > .row:first-child,
+    .cfg-section-body > .info-tip:first-child + .row { margin-top: 0; }
     /* Seams: adjacent vertical margins COLLAPSE (the larger wins, they do
        not add). Exact hidden (the first-run default): section bottom
        .75rem meets the next section = 12px. Exact shown: .75rem meets
@@ -4213,7 +4214,16 @@ const CHANGE_KEY = "fc_change";
 function seriesFromRow(row) {
   const skip = new Set(["bucket", "value", "incomplete", ...compareKeys]);
   const keys = Object.keys(row).filter((k) => !skip.has(k));
-  return keys.map((k) => labelText(row[k])).join(" · ");
+  return keys.map((k) => (k === "series" ? seriesDisplay(row[k]) : labelText(row[k]))).join(" · ");
+}
+// A row's series cell is its card's plain label (the SQL's), groups joined after
+// it; the card's part is shown in the user's wording, from the run's series_names.
+let seriesShown = new Map();
+function seriesDisplay(cell) {
+  const rank = seriesRank(cell);
+  const label = seriesOrder[rank];
+  if (label == null || !seriesShown.has(label)) return labelText(cell);
+  return seriesShown.get(label) + String(cell).slice(label.length);
 }
 function cssToken(name, fallback) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
@@ -4975,6 +4985,8 @@ form.addEventListener("submit", async (e) => {
     setTableActions("table");
     snapshotLastRun(body);
     seriesOrder = Array.isArray(data.series_order) ? data.series_order : [];
+    seriesShown = new Map((data.series_names || []).map((n) =>
+      [n.label, segmentsText(FILTER_UI.vocab === "sql" ? n.sql : n.plain)]));
     compareKeys = data.compare ? ["fc_prev", "fc_prev_bucket"] : [];
     compareRun = data.compare || null;
     compareRunName = compareNameOf(body, compareRun);
@@ -4989,7 +5001,7 @@ form.addEventListener("submit", async (e) => {
         bucketRaw: row.bucket,
         value: row.value,
         series: seriesFromRow(row),
-        seriesCell: "series" in row ? row.series : undefined,
+        seriesCell: "series" in row ? (row.series == null ? row.series : seriesDisplay(row.series)) : undefined,
         rank: seriesRank(row.series),
         dims,
         dimKeys: Object.keys(dims),

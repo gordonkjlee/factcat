@@ -1,4 +1,4 @@
-    /* Under the chart title, aligned with its text; tokens only. */
-    .chart-subtitle { margin: 0.1rem 0 0.25rem 2.45rem; font-size: 0.78rem; line-height: 1.35; color: var(--fc-slate); }
+    /* Under the chart title; the margin lines it up with the title input's text (measured). */
+    .chart-subtitle { margin: 0.1rem 0 0.25rem 2.25rem; font-size: 0.78rem; line-height: 1.35; color: var(--fc-slate); }
     .chart-subtitle[hidden] { display: none !important; }
     .chart-subtitle code.fc-sql { font-size: 0.74rem; }

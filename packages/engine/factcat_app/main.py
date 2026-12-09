@@ -106,6 +106,7 @@ from .query import (
     retention_source_form,
     retention_sql_from_form,
     series_labels,
+    series_names,
     split_compare_rows,
     stored_event_name_cache,
     top_n_cut,
@@ -837,8 +838,9 @@ def _sql_for_pane(sql: str, form: dict[str, Any]) -> str:
 
 
 def _worded(form: dict[str, Any]) -> dict[str, Any]:
-    """The form with the user's wording, which series names and the subtitle
-    follow. Added after the form is saved: it is a preference, not the chart's."""
+    """The form with the user's wording, for the copy around a result (series
+    display names, subtitle, footnotes). Never for SQL: a preference must not
+    change the statement."""
     user = prefs_mod.load()
     return {**form, "vocab": user.get("vocab"), "sql_case": user.get("sql_case")}
 
@@ -855,7 +857,7 @@ async def api_sql(request: Request) -> JSONResponse:
     """Compile Events SQL from the form. No warehouse round-trip."""
     form = await request.json()
     try:
-        form = _worded(await run_in_threadpool(ensure_epoch, form))
+        form = await run_in_threadpool(ensure_epoch, form)
         sql = events_sql_from_form(form)
     except ValueError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
@@ -891,7 +893,7 @@ async def api_estimate(request: Request) -> JSONResponse:
         if CAP_DRY_RUN not in caps:
             return _no_estimate()
         conn = connection_from_form(form)
-        form = _worded(_with_managed(form, load()))
+        form = _with_managed(form, load())
         # An estimate is a free dry run: the plan reads only cached facts
         # (no probe, no bookmark query) and nothing is written.
         plan = managed_mod.build_plan(form, None)
@@ -990,7 +992,7 @@ async def api_run(request: Request) -> JSONResponse:
         save(_form_only(form))
         # The config file owns the registry mirror, the sweep clock and the
         # Setup knobs; the request carries the chart, not the bookkeeping.
-        form = _worded(_with_managed(form, cfg))
+        form = _with_managed(form, cfg)
         keep_registry = managed_mod.RegistryFile(managed_mod.registry_from_form(form))
         warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
         extra_save: dict[str, Any] = {}
@@ -1135,6 +1137,7 @@ async def api_run(request: Request) -> JSONResponse:
         now=asked_at,
     )
     note = active_caption(form, asked_at)
+    worded = _worded(form)
     compared = None
     if earlier_rows is not None:
         try:
@@ -1147,8 +1150,9 @@ async def api_run(request: Request) -> JSONResponse:
         "active_note": note,
         "rows": rows,
         "series_order": series_labels(form),
-        "subtitle": chart_subtitle(form, cut=top_n_cut(form, raw_rows)),
-        "footnotes": chart_footnotes(form),
+        "series_names": series_names(worded),
+        "subtitle": chart_subtitle(worded, cut=top_n_cut(form, raw_rows)),
+        "footnotes": chart_footnotes(worded),
         "truncated": fetched >= limit,
         "limit": limit,
     }

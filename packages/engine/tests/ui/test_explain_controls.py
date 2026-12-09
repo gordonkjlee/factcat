@@ -15,6 +15,13 @@ Mutations that must fail:
   test_the_subtitle_says_what_the_run_counted
 - two series on one event named by the event only -> test_two_series_on_one_event_get_their_own_names
 - the export draws the canvas only -> test_the_exported_picture_carries_title_subtitle_and_footnotes
+- the section tip ahead of the first row without its owner rule ->
+  test_the_each_series_row_sits_flush_under_the_section_head
+- the tip's Esc acting outside its block -> test_esc_in_another_menu_keeps_its_focus
+- no fold, or no refit on width change -> test_a_long_subtitle_folds_to_two_lines_and_refits
+- one tip id shared by every card -> test_per_series_tips_are_per_card_and_ever_hides_if_missing
+- display names ignored (``seriesDisplay`` returns the label) ->
+  test_series_names_follow_the_users_wording_and_the_sql_does_not
 """
 
 from __future__ import annotations
@@ -225,11 +232,11 @@ def test_the_subtitle_says_what_the_run_counted(events):
         "platform is iOS · Top 2 country values; the rest in (other)"
         " · country as of range start, filled from plan_changed"
     )
-    # Show (other) off: the rest is not shown, and the subtitle says so after the run.
+    # Show (other) off: the rest is dropped unseen, so the subtitle names the Top N only.
     page.click("#include_other")
     assert "the rest in (other)" in sub.inner_text(), "the subtitle followed an unsaved edit"
     _run(page)
-    assert "Top 2 country values; the rest not shown" in sub.inner_text()
+    assert sub.inner_text().startswith("platform is iOS · Top 2 country values · country as of")
     assert page.errors == []
 
 
@@ -255,6 +262,117 @@ def test_two_series_on_one_event_get_their_own_names(events):
     legend = page.evaluate("() => chart.legend.legendItems.map((i) => i.text)")
     assert legend == ["page_view · platform is iOS", "page_view · platform is Android"]
     assert page.locator("#chart-subtitle").is_hidden()
+
+
+def test_series_names_follow_the_users_wording_and_the_sql_does_not(events):
+    page = events({**TWO, "pane_table_open": True}, {"vocab": "sql", "sql_case": "lower"})
+    _run(page)
+    legend = page.evaluate("() => chart.legend.legendItems.map((i) => i.text)")
+    assert legend == ["page_view · platform = 'iOS'", "page_view · platform = 'Android'"]
+    cells = page.evaluate("() => tableRows.slice(0, 2).map((r) => r.seriesCell)")
+    assert set(cells) <= set(legend) and cells
+    # The rows still carry the plain label the SQL emitted.
+    assert page.evaluate("() => seriesOrder") == ["page_view · platform is iOS", "page_view · platform is Android"]
+
+
+def test_the_each_series_row_sits_flush_under_the_section_head(events):
+    page = events(BROKEN_DOWN)
+    gap = page.evaluate("""() => {
+      const body = document.querySelector("#breakdown-band .cfg-section-body").getBoundingClientRect();
+      const row = document.querySelector("#breakdown-band .cfg-section-body > .row");
+      return {margin: getComputedStyle(row).marginTop, top: row.getBoundingClientRect().top - body.top};
+    }""")
+    assert gap["margin"] == "0px", gap
+
+
+def test_esc_in_another_menu_keeps_its_focus(events):
+    page = events(BROKEN_DOWN)
+    tip_btn = page.locator("#breakdown-chart .bd-value-pair").nth(0).locator(".info-tip-btn")
+    tip_btn.click()
+    page.click("#compare_choice")
+    assert page.locator("#compare-list").is_visible()
+    page.keyboard.press("Escape")
+    assert page.evaluate("document.activeElement.id") == "compare_choice"
+    assert tip_btn.get_attribute("aria-expanded") == "true"
+    assert page.errors == []
+
+
+LONG = [{"column": c, "op": "is_any_of", "values": ["alpha_long_value", "beta_long_value", "gamma_long_value"]}
+        for c in ("platform", "plan", "campaign_source", "region", "browser_family")]
+FOLDING = {**BROKEN_DOWN, "series": [{"event": "page_view", "measure": "uniques", "filters": LONG}],
+           "layout_config_px": 420}
+SUB_STATE = """() => { const s = document.getElementById("chart-subtitle");
+  return {lines: s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight),
+          text: s.innerText}; }"""
+
+
+def test_a_long_subtitle_folds_to_two_lines_and_refits(events):
+    page = events(FOLDING)
+    page.set_viewport_size({"width": 1300, "height": 1000})
+    _run(page)
+    narrow = page.evaluate(SUB_STATE)
+    assert narrow["lines"] <= 2.05, narrow
+    assert " more filter" in narrow["text"], narrow
+    assert narrow["text"].startswith("platform is any of"), narrow
+    folded = int(narrow["text"].split("+")[1].split(" ")[0])
+    # Closed, the pane keeps what it had; reopened wider, the fold is measured again.
+    page.click('.pane-toggle[data-pane="chart"]')
+    page.set_viewport_size({"width": 1900, "height": 1000})
+    page.click('.pane-toggle[data-pane="chart"]')
+    page.wait_for_timeout(300)
+    wide = page.evaluate(SUB_STATE)
+    assert wide["lines"] <= 2.05, wide
+    assert (int(wide["text"].split("+")[1].split(" ")[0]) if "+" in wide["text"] else 0) < folded, wide
+    # A plain window resize refits too.
+    page.set_viewport_size({"width": 1300, "height": 1000})
+    page.wait_for_timeout(300)
+    again = page.evaluate(SUB_STATE)
+    assert again["lines"] <= 2.05 and " more filter" in again["text"], again
+    # The export folds the same way: two subtitle lines at most, the fold named.
+    page.evaluate("""() => {
+      window.drawn = [];
+      const fill = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (text, x, y) {
+        if (this.canvas !== chart.canvas) window.drawn.push({text: String(text), font: this.font});
+        return fill.apply(this, arguments);
+      };
+      chartExportCanvas(1, false);
+      CanvasRenderingContext2D.prototype.fillText = fill;
+    }""")
+    sub = [d["text"] for d in page.evaluate("window.drawn") if d["font"].startswith("12px")]
+    assert 1 <= len(sub) <= 2 and " more filter" in " ".join(sub), sub
+    assert page.errors == []
+
+
+PER_SERIES = {
+    **BASE, "breakdown_by_series": True, "breakdown_column": "", "breakdowns": [],
+    "series": [
+        {"event": "page_view", "measure": "uniques", "filters": [],
+         "breakdowns": [{"breakdown_column": "country", "value_at": "range_start"}]},
+        {"event": "plan_changed", "measure": "uniques", "filters": [],
+         "breakdowns": [{"breakdown_column": "plan", "value_at": "range_start"}]},
+    ],
+}
+
+
+def test_per_series_tips_are_per_card_and_ever_hides_if_missing(events):
+    page = events(PER_SERIES)
+    cards = page.locator("#event-cards > .event-series")
+    one, two = (cards.nth(i).locator(".bd-value-controls").first for i in (0, 1))
+    two.locator(".bd-value-pair .info-tip-btn").first.click()
+    assert two.locator(".info-tip").first.is_visible()
+    assert one.locator(".bd-value-pair .info-tip-btn").first.get_attribute("aria-expanded") == "false"
+    assert one.locator(".info-tip").first.is_hidden()
+    ids = page.evaluate("() => [...document.querySelectorAll('.info-tip')].map((t) => t.id)")
+    assert len(ids) == len(set(ids)), ids
+    # An ever anchor has no If missing: its line and (i) go with the pair.
+    one.locator(".bd-value-at").select_option("first_record")
+    missing = one.locator(".bd-value-pair").nth(1)
+    assert missing.is_hidden()
+    assert missing.locator(".bd-desc-missing").is_hidden()
+    assert missing.locator(".info-tip-btn").is_hidden()
+    assert one.locator(".bd-desc-at").inner_text() == _line("desc_at_first_record")
+    assert page.errors == []
 
 
 def _png_size(path) -> tuple[int, int]:

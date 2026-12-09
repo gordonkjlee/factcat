@@ -41,6 +41,7 @@ from factcat.dialects import (
     splice_placeholders,
 )
 from factcat_app.config import DEFAULTS, WAREHOUSE_KINDS
+from sqlglot import exp
 from .filters import (
     EXACT_STRING_OPS,
     FILTER_FAMILY_OPS,
@@ -2800,7 +2801,8 @@ def _series_arm_sql(
     With ``extra_cols`` the groups stay their own columns and ``series`` is the
     event label; without them the groups are joined into ``series``.
     """
-    quoted = _sql_string(label)
+    # Per dialect: BigQuery reads a backslash escape inside a string, so doubling quotes is not enough.
+    quoted = exp.Literal.string(label).sql(dialect=dialect)
     body = _indent_sql(inner.rstrip(), 4)
     if spec.breakdowns and not extra_cols:
         # CONCAT of a NULL is NULL on BigQuery and Snowflake, which would
@@ -2965,53 +2967,71 @@ def _chart_filter_words(form: dict[str, Any]) -> tuple[list[tuple[str, list[Segm
     return shared, [[w for w in ws if w[0] not in common] for ws in words]
 
 
-def _arm_label(
+def _arm_names(
     form: dict[str, Any],
     unit: dict[str, Any],
-    own: list[tuple[str, list[Segment], str]] | None = None,
-) -> str:
-    """The ``series`` value of one overlay card's rows.
+    own: list[tuple[str, list[Segment], str]],
+) -> tuple[str, list[Segment]]:
+    """One overlay card's name: the plain label its rows carry as ``series``,
+    and the same name in SQL wording, for display only.
 
     ``own`` are the card's filters no other card shares: they are what tells
     two cards on one event apart, so they join its name.
     """
-    _pred, label = _unit_predicate(
+    _pred, event = _unit_predicate(
         unit, (form.get("event_column") or "").strip(), form
     )
+    plain, sql = event, [{"text": event}]
     if own:
-        vocab, case = form_wording(form)
-        if vocab == "sql":
-            joiner = " and " if case == "lower" else " AND "
-            label = f"{label} · " + joiner.join(shown for _sql, _plain, shown in own)
-        else:
-            label = f"{label} · " + " and ".join(_worded_text(plain) for _sql, plain, _s in own)
+        plain += " · " + " and ".join(_worded_text(words) for _id, words, _shown in own)
+        joiner = " and " if form_wording(form)[1] == "lower" else " AND "
+        sql += [{"text": " · "}, {"sql": joiner.join(shown for _id, _words, shown in own)}]
     if _unit_is_active(form, unit):
         # Two cards on one event differ only by window; the name keeps
         # their lines apart.
         plural = str(form.get("entity_label_plural") or "users")
-        label = f"{label} · {active_name(_active_window_days(form, unit), plural)}"
-    return label
+        tail = f" · {active_name(_active_window_days(form, unit), plural)}"
+        plain += tail
+        sql.append({"text": tail})
+    return plain, sql
+
+
+def _arm_label(form: dict[str, Any], unit: dict[str, Any], own=()) -> str:
+    """The ``series`` value of one overlay card's rows: always plain wording,
+    so a display preference never reaches the generated SQL."""
+    return _arm_names(form, unit, list(own))[0]
+
+
+def series_names(form: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each overlay arm's ``label`` (its ``series`` value) with its display name
+    in each wording, ``plain`` and ``sql`` segments; [] for one series.
+
+    Two cards left with one label (the same event, filters and window) are
+    numbered, or their rows would merge into one line.
+    """
+    units = _series_units(form)
+    if len(units) < 2:
+        return []
+    _shared, own = _chart_filter_words(form)
+    names = [_arm_names(form, unit, mine) for unit, mine in zip(units, own)]
+    seen: dict[str, int] = {}
+    out = []
+    for plain, sql in names:
+        seen[plain] = seen.get(plain, 0) + 1
+        tail = "" if seen[plain] == 1 else f" ({seen[plain]})"
+        label = plain + tail
+        out.append({"label": label, "plain": [{"text": label}],
+                    "sql": sql + ([{"text": tail}] if tail else [])})
+    return out
 
 
 def series_labels(form: dict[str, Any]) -> list[str]:
     """The ``series`` value of each overlay arm, in card order; [] for one series.
 
     The run returns it so the chart can order lines by card, not by which
-    row the warehouse happened to send first. Two cards left with one name
-    (the same event, filters and window) are numbered, or their rows would
-    merge into one line.
+    row the warehouse happened to send first.
     """
-    units = _series_units(form)
-    if len(units) < 2:
-        return []
-    _shared, own = _chart_filter_words(form)
-    labels = [_arm_label(form, unit, mine) for unit, mine in zip(units, own)]
-    seen: dict[str, int] = {}
-    out = []
-    for label in labels:
-        seen[label] = seen.get(label, 0) + 1
-        out.append(label if seen[label] == 1 else f"{label} ({seen[label]})")
-    return out
+    return [name["label"] for name in series_names(form)]
 
 
 def _slot_name(slot: dict[str, Any], vocab: str) -> list[Segment] | None:
@@ -3043,10 +3063,9 @@ def _as_of_clause(
     name = _slot_name(slot, vocab)
     if name is None:
         return None
-    value_at, _missing = _slot_semantics(slot, form)
-    if value_at == "event":
+    value_at, missing = _slot_semantics(slot, form)
+    if value_at == "event" and missing != "fill":
         return None
-    parts = _worded(copy["sub_as_of"], {"col": name, "at": [{"text": copy[f"sub_at_{value_at}"]}]})
     fill_expr = str(slot.get("fill_from_expr") or "").strip()
     fill_event = str(slot.get("fill_from_event") or "").strip()
     source: list[Segment] | None = None
@@ -3058,6 +3077,10 @@ def _as_of_clause(
         source = [{"text": copy["sub_fill_series"]}]
     elif fill_event:
         source = [_named(fill_event, vocab)]
+    if value_at == "event":
+        # Each event's own value, with a missing one filled: the fill decides grouping.
+        return _worded(copy["sub_filled_only"], {"col": name, "source": source or [{"text": copy["sub_fill_any"]}]})
+    parts = _worded(copy["sub_as_of"], {"col": name, "at": [{"text": copy[f"sub_at_{value_at}"]}]})
     if source:
         parts += _worded(copy["sub_filled"], {"source": source})
     return parts
@@ -3068,8 +3091,9 @@ def chart_subtitle(form: dict[str, Any], *, cut: bool = False) -> list[dict[str,
 
     In order: filters every series shares (one clause each, so the page can
     fold the overflow into "+N more filters"), the Top N cut when ``cut``
-    says the result had more values than N, then any value read as of a
-    moment other than each event. Empty when none applies. Each clause is
+    says the result may have had more values than N, then any value read as
+    of a moment other than each event or filled from history. Empty when none
+    applies. Each clause is
     ``{"kind", "parts"}``, its parts caption segments (``text`` or ``sql``).
     Funnel and Retention call this with their own forms.
     """
@@ -3096,7 +3120,7 @@ def chart_subtitle(form: dict[str, Any], *, cut: bool = False) -> list[dict[str,
             col: list[Segment] = []
             for i, name in enumerate(names):
                 col += ([{"text": ", "}] if i else []) + name
-            key = "sub_top_other" if _bool(form, "include_other", True) else "sub_top_hidden"
+            key = "sub_top_other" if _bool(form, "include_other", True) else "sub_top"
             clauses.append({
                 "kind": "cut",
                 "parts": _worded(copy[key], {"n": [{"text": str(_top_n(form))}], "col": col}),
@@ -3131,8 +3155,9 @@ def top_n_cut(form: dict[str, Any], rows: list[dict[str, Any]]) -> bool:
     """Whether a breakdown kept only the top N of more values than N.
 
     With Show (other) on, an (other) group says so. With it off the rest is
-    dropped in the warehouse, so a series that filled all N groups is taken
-    as cut: the result cannot tell N values from more.
+    dropped in the warehouse, so a series that filled all N groups may or may
+    not have been cut; the subtitle then names the Top N and claims nothing
+    about the rest.
     """
     if not any(_slot_name(slot, "plain") for slot, _unit in _subtitle_slots(form)):
         return False
