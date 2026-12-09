@@ -314,14 +314,6 @@
       .pane-toggle svg { transition: none; }
     }
     #sql { margin: 0; min-height: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 0.78rem; }
-    code.fc-sql {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-      font-size: 0.92em;
-      font-weight: 650;
-      background: var(--fc-ochre-wash);
-      padding: 0.08em 0.28em;
-      border-radius: 0.2rem;
-    }
     html[data-vocab="sql"] .series-measure,
     html[data-vocab="sql"] #measure {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
@@ -724,7 +716,6 @@
       background: var(--fc-snow); margin: 0;
     }
     .card-actions { margin-top: 0.35rem; }
-    .add-card-filter { margin: 0.2rem 0 0 0; }
     .series-bd { margin-top: 0.45rem; }
     .series-bd[hidden], #breakdown-chart[hidden] { display: none !important; }
     .series-bd label { font-size: 0.75rem; font-weight: 400; }
@@ -751,7 +742,6 @@
     #result-table td.no-change { color: var(--fc-slate); }
     #compare-note .linkish { margin: 0; }
     #custom-snap-hint { margin: 0.35rem 0 0; }
-    .event-card-filters .add-card-filter { margin: 0.2rem 0 0 0; }
 {% endblock %}
 {% block body %}
 <main class="workspace">
@@ -2318,9 +2308,7 @@ function addEventCard(init, parent, before) {
     + '<select class="event-card-name" aria-label="Event"></select>'
     + '<button type="button" class="linkish event-card-remove">Remove</button>'
     + "</div>"
-    + '<div class="event-card-filters">'
-    + '<button type="button" class="linkish add-card-filter">' + tHtml("add_filter") + "</button>"
-    + "</div>"
+    + '<div class="event-card-filters"></div>'
   );
   const host = parent || eventCardsEl;
   if (!nested) card.classList.add("event-series");
@@ -2330,6 +2318,7 @@ function addEventCard(init, parent, before) {
   fillEventNameSelect(nameSel, data.event || "");
   nameSel.hidden = !eventColumnEl.value;
   const filtersEl = card.querySelector(".event-card-filters");
+  addFilterControl(filtersEl);
   (data.filters || []).forEach((f) => addFilterLine(filtersEl, f));
   if (!nested) {
     attachSeriesMeasure(card, data);
@@ -2346,10 +2335,6 @@ function addEventCard(init, parent, before) {
     });
     syncCombinePlus(card);
   }
-  card.querySelector(".add-card-filter").addEventListener("click", () => {
-    addFilterLine(filtersEl);
-    scheduleEstimate();
-  });
   card.querySelector(".event-card-remove").addEventListener("click", () => {
     const nest = card.parentElement;
     const root = nest === eventCardsEl;

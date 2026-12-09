@@ -61,8 +61,9 @@ KNOWN_COPIES = {
     ),
     "formChanged": (
         "funnel.html retention.html",
-        "each report's change handler (autosave, then the estimate); "
-        "a Requires hook once the run toolbar is a component",
+        "each report's change handler (autosave, then the estimate); a filter-chips Requires: hook "
+        "until that component was removed, so listed here rather than new; "
+        "a Requires hook again once the run toolbar is a component",
     ),
     "formIncomplete": (
         "funnel.html retention.html",

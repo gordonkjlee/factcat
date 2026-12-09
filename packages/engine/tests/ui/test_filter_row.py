@@ -11,7 +11,8 @@ Mutations that must fail:
   -> test_retention_on_another_table_offers_that_tables_columns
 - a saved number goes into a number box with its thousands separator
   -> test_a_saved_number_reopens_in_its_box_on_events (and the saved-chip test)
-- Funnel's Add filter label is written in the page, not t("add_filter") -> test_the_row_speaks_the_users_wording
+- the add control is rendered with t() instead of tHtml() -> test_the_row_speaks_the_users_wording
+- the add control goes back into the card's head row -> test_the_add_control_sits_under_the_event_it_filters
 """
 
 from __future__ import annotations
@@ -48,10 +49,10 @@ MAPPING = {
     "event_names": ["signup_completed", "invoice_paid"], "columns": COLUMNS, "managed_mode": "off",
 }
 SCREENS = {
-    "funnel": {"host": ".step:first-child .step-filters", "add": ".step:first-child .add-filter",
-               "save": "/api/funnel/save"},
-    "retention": {"host": "#card-start .card-filters", "add": "#card-start .add-filter",
-                  "save": "/api/retention/save"},
+    "funnel": {"host": ".step:first-child .step-filters", "add": ".step:first-child .step-filters > .add-card-filter",
+               "event": ".step:first-child .step-event", "save": "/api/funnel/save"},
+    "retention": {"host": "#card-start .card-filters", "add": "#card-start .card-filters > .add-card-filter",
+                  "event": "#card-start .card-pick", "save": "/api/retention/save"},
 }
 
 
@@ -247,6 +248,12 @@ def test_every_kind_of_filter_edit_reaches_the_working_copy(new_page, base_url, 
 def test_the_row_speaks_the_users_wording(new_page, base_url, screen, vocab, add, column_label, sql_option):
     s = _open(new_page, base_url, screen, vocab=vocab)
     assert s.page.inner_text(SCREENS[screen]["add"]).strip() == add
+    code = s.page.locator(SCREENS[screen]["add"] + " code.fc-sql")
+    assert code.count() == (1 if vocab == "sql" else 0)
+    if vocab == "sql":
+        # The shared code.fc-sql rule reaches this page: monospace on a wash, as on Events.
+        style = code.evaluate("(el) => [getComputedStyle(el).fontFamily, getComputedStyle(el).backgroundColor]")
+        assert "monospace" in style[0] and style[1] not in ("rgba(0, 0, 0, 0)", "transparent"), style
     row = s.add()
     assert row.locator(".filter-column").get_attribute("aria-label") == column_label
     assert row.locator(".filter-column option").all_inner_texts()[-1] == sql_option
@@ -284,3 +291,18 @@ def test_a_saved_number_reopens_in_its_box_on_events(new_page, base_url, thousan
     got = ev.page.evaluate("() => readFilterLine(document.querySelector('.event-card .filter-line')).value")
     assert got == "1250.5"
     assert ev.errors == []
+
+
+@pytest.mark.parametrize("screen", SCREENS)
+def test_the_add_control_sits_under_the_event_it_filters(new_page, base_url, screen):
+    """As on Events: inside the filters, under the event, left edges lined up; new rows go above it."""
+    s = _open(new_page, base_url, screen, filters=CHIPS[:1])
+    box = s.page.evaluate("""([host, add, event]) => {
+      const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+      return {host: r(host), add: r(add), event: r(event)};
+    }""", [SCREENS[screen]["host"], SCREENS[screen]["add"], SCREENS[screen]["event"]])
+    assert abs(box["host"]["left"] - box["event"]["left"]) <= 1, box
+    assert box["add"]["top"] >= box["event"]["bottom"], box
+    s.add()
+    assert s.page.evaluate(f"""() => document.querySelector("{s.host}").lastElementChild.classList.contains("add-card-filter")""")
+    assert s.rows().count() == 2
