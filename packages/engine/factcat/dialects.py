@@ -42,6 +42,9 @@ window functions. These constructs do not survive cleanly:
    difference there is taken between two epochs. Known gap: on Snowflake a
    DATE meets a zoned timestamp at the session zone's midnight, while
    BigQuery reads it as midnight UTC.
+10. **ISO week of year.** DuckDB has no ``ISOWEEK`` specifier; its ISO week is
+   ``EXTRACT(WEEK)``, which sqlglot passes to BigQuery as the Sunday-based
+   ``WEEK``, and ``weekofyear`` becomes a BigQuery function that does not exist.
 
 Everything else is one emitter.
 """
@@ -693,6 +696,20 @@ def weekday_index(expr: str, dialect: str, timezone: str, time_kind: str) -> str
     return f"(CAST(EXTRACT(ISODOW FROM {civil}) AS INTEGER) - 1)"
 
 
+def iso_week(expr: str, dialect: str) -> str:
+    """ISO 8601 week number (1–53) of the DATE ``expr``."""
+    if dialect not in SUPPORTED:
+        raise ValueError(f"unsupported dialect {dialect!r}")
+    if dialect == "bigquery":
+        return f"EXTRACT(ISOWEEK FROM {expr})"
+    if dialect == "snowflake":
+        return f"WEEKISO({expr})"
+    if dialect == "clickhouse":
+        return f"toISOWeek({expr})"
+    # Every other supported dialect's WEEK is the ISO week.
+    return f"EXTRACT(WEEK FROM {expr})"
+
+
 def hours_ago(
     n: int,
     dialect: str,
@@ -978,6 +995,9 @@ def splice_placeholders(sql: str, dialect: str) -> str:
         sql,
         "factcat_dow",
         lambda inner: _tz_kind_call(inner, "factcat_dow", weekday_index),
+    )
+    sql = _replace_func_calls(
+        sql, "factcat_iso_week", lambda inner: iso_week(inner.strip(), dialect)
     )
 
     def hours_ago_call(inner: str) -> str:
