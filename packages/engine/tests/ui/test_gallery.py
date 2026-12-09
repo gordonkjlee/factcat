@@ -43,7 +43,7 @@ class Shots:
     def __init__(self, name, theme, states):
         self.name, self.theme, self.states = name, theme, states
 
-    def __call__(self, page, state, caption, *targets, pad=8, max_height=760):
+    def __call__(self, page, state, caption, *targets, pad=8, pad_top=None, max_height=760):
         """Picture the union of ``targets`` (CSS, first visible match each), ``pad`` px around it."""
         page.wait_for_timeout(150)
         box = page.evaluate("""([sels, pad]) => {
@@ -56,6 +56,9 @@ class Shots:
           return {x, y, width: Math.min(innerWidth, Math.max(...rs.map((r) => r.right)) + pad) - x,
                   height: Math.min(innerHeight, Math.max(...rs.map((r) => r.bottom)) + pad) - y};
         }""", [list(targets), pad])
+        if pad_top is not None and "missing" not in box:
+            box["y"] += pad - pad_top
+            box["height"] -= pad - pad_top
         assert "missing" not in box, (self.name, state, box)
         box["height"] = min(box["height"], max_height)
         page.screenshot(path=str(OUT / gallery.picture(self.name, state, self.theme)), clip=box)
@@ -154,14 +157,14 @@ def _filter_row(g, theme, shot):
     shot(page, "all", "Every kind on one card, with the add control under them",
          f"{s.host}")
     shot(page, "number", "A number column: operator for numbers, a number box",
-         f"{row}:nth-child(1)")
-    shot(page, "date", "A date column: date part, operator, a date box", f"{row}:nth-child(2)")
+         f"{row}:nth-child(1)", pad_top=2)
+    shot(page, "date", "A date column: date part, operator, a date box", f"{row}:nth-child(2)", pad_top=2)
     s.row(1).locator(".filter-part").select_option("month")
     s.row(1).locator(".filter-month").fill("2026-05")
-    shot(page, "date-part", "A date part (month) with its month picker", f"{row}:nth-child(2)")
-    shot(page, "pills", "A list operator: values as pills", f"{row}:nth-child(3)")
-    shot(page, "text", "A text column: operator, value, Case sensitive", f"{row}:nth-child(4)")
-    shot(page, "sql", "A SQL condition in place of a column", f"{row}:nth-child(5)")
+    shot(page, "date-part", "A date part (month) with its month picker", f"{row}:nth-child(2)", pad_top=2)
+    shot(page, "pills", "A list operator: values as pills", f"{row}:nth-child(3)", pad_top=2)
+    shot(page, "text", "A text column: operator, value, Case sensitive", f"{row}:nth-child(4)", pad_top=2)
+    shot(page, "sql", "A SQL condition in place of a column", f"{row}:nth-child(5)", pad_top=2)
     _no_errors(s.errors)
 
 
@@ -185,20 +188,24 @@ def _report_strip(g, theme, shot):
     _no_errors(ev.errors)
 
 
+FLYOUT_OPACITY = "getComputedStyle(document.querySelector('.col-flyout')).opacity"
+
+
 @case("query-panel")
 def _query_panel(g, theme, shot):
     ev = _events_page(g, theme)
     page = ev.page
     shot(page, "open", "Open, with the divider that resizes it", ".filters", "#col-divider", max_height=520)
     page.hover("#config-toggle")
-    page.wait_for_selector(".col-flyout", state="visible")
+    page.wait_for_function(FLYOUT_OPACITY + " === '1'")
     shot(page, "flyout", "The handle's flyout: collapse, default width, wide", "#config-toggle", ".col-flyout",
          pad=16)
     page.mouse.move(1200, 900)
     page.click("#config-toggle")
     page.wait_for_selector(".filters", state="hidden")
     page.mouse.move(1200, 900)
-    shot(page, "collapsed", "Collapsed to the handle", "#config-toggle", ".results-toolbar .toolbar-field", pad=16)
+    page.wait_for_function(FLYOUT_OPACITY + " === '0'")
+    shot(page, "collapsed", "Collapsed to a tab on the rail's edge", "#config-toggle", pad=24)
     _no_errors(ev.errors)
 
 

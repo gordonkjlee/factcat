@@ -12,7 +12,7 @@ is every page that includes it. `tests/test_components.py` holds this index, tho
 the includes to each other.
 
 To see every component in its main states, light and dark: `python -m pytest -m ui tests/ui/test_gallery.py`
-from `packages/engine`, then open `test-results/ui/gallery/index.html`. CI builds the same gallery on every run
+from `packages/engine` (needs `playwright` and `python -m playwright install chromium`), then open `test-results/ui/gallery/index.html`. CI builds the same gallery on every run
 and uploads it in the `ui-screenshots` artifact.
 
 | Component | For | Page supplies | Used by |
