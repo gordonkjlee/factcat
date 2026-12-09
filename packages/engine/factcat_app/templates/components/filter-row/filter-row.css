@@ -1,0 +1,58 @@
+    .filter-line {
+      display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center;
+      margin-top: 0.3rem;
+    }
+    .filter-line select, .filter-line input {
+      width: auto; flex: 1 1 5.5rem; font-size: 0.75rem; margin: 0;
+    }
+    .filter-line .filter-json[hidden], .filter-line .filter-expr[hidden],
+    .filter-line .filter-op[hidden], .filter-line .filter-value[hidden],
+    .filter-line .filter-value-to[hidden], .filter-line .filter-value-time[hidden],
+    .filter-line .filter-value-to-time[hidden], .filter-line .filter-case[hidden],
+    .filter-line .filter-pills[hidden], .filter-line .filter-part[hidden],
+    .filter-line .filter-enum[hidden],
+    .filter-line .filter-period[hidden], .filter-line .filter-period-to[hidden] {
+      display: none !important;
+    }
+    .filter-period, .filter-period-to {
+      display: inline-flex; flex-wrap: wrap; gap: 0.3rem; align-items: center;
+    }
+    .filter-week-n, .filter-week-n-to { width: 4.2rem; flex: 0 0 4.2rem; }
+    .filter-quarter-q, .filter-quarter-q-to { width: auto; flex: 0 0 auto; }
+    .filter-part { flex: 0 1 8.5rem; min-width: 7rem; }
+    .filter-pills {
+      display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center;
+      flex: 1 1 12rem; min-width: 8rem;
+      border: 1px solid var(--fc-line); background: var(--fc-snow);
+      padding: 0.15rem 0.3rem; min-height: 1.75rem;
+    }
+    .filter-pill {
+      display: inline-flex; align-items: center; gap: 0.15rem;
+      max-width: 12rem; padding: 0.05rem 0.15rem 0.05rem 0.4rem;
+      background: var(--fc-paper); border: 1px solid var(--fc-line);
+      font-size: 0.7rem; line-height: 1.2;
+    }
+    .filter-pill > span {
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .filter-pill button {
+      background: none; border: none; padding: 0 0.15rem; margin: 0;
+      cursor: pointer; color: var(--fc-slate); font-size: 0.85rem; line-height: 1;
+    }
+    .filter-pill button:hover { color: var(--fc-ink); }
+    .filter-line .filter-pills-input {
+      flex: 1 1 5rem; min-width: 5rem; width: auto; margin: 0; padding: 0.15rem 0;
+      border: none; background: transparent; font-size: 0.75rem;
+    }
+    .filter-line .filter-pills-input:focus { outline: none; }
+    .filter-case {
+      display: inline-flex; align-items: center; gap: 0.25rem;
+      font-size: 0.7rem; font-weight: 400; margin: 0; flex: 0 0 auto;
+    }
+    .filter-case input { width: auto; margin: 0; flex: none; }
+    .filter-line input[type="date"], .filter-line input[type="time"],
+    .filter-line input[type="number"] { flex: 0 1 8rem; }
+    html[data-vocab="sql"] .filter-op {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 0.78rem;
+    }

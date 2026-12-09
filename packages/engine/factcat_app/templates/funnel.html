@@ -42,9 +42,10 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
       font-size: 0.78rem;
     }
-    .step-event[hidden], .step-sql[hidden], .step-chips[hidden], .step .add-filter[hidden] { display: none !important; }
-    .step-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; max-width: 100%; }
-{% include "components/filter-chips/filter-chips.css" %}
+    .step-event[hidden], .step-sql[hidden], .step-filters[hidden], .step .add-filter[hidden] { display: none !important; }
+    .step-filters { max-width: 46rem; margin: 0 0 0 3.1rem; }
+    .step-filters:has(.filter-line) { padding: 0 0 0.2rem 0.55rem; border-left: 2px solid var(--fc-line); }
+{% include "components/filter-row/filter-row.css" %}
     .step-actions { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; }
     .step-actions .linkish { margin: 0; }
     #add-step { margin: 0.15rem 0 0; }
@@ -186,6 +187,8 @@
 const MAPPING_READY = {{ mapping_ready|tojson }};
 const CAPABILITIES = new Set({{ capabilities|tojson }});
 const FILTER_UI = {{ filter_ui|tojson }};
+const JSON_TYPES = new Set({{ json_types|tojson }});
+const SUPPORTS_JSON_VALUE = {{ supports_json_value|tojson }};
 const ENTITIES = {{ fc_entities|tojson }};
 const STEP_CAP = 10;
 const saved = {
@@ -208,16 +211,8 @@ let suppressChange = true;
 function setError(text) {
   document.getElementById("error").textContent = text || "";
 }
-function thousandChar() {
-  const v = FILTER_UI.thousand_sep || "comma";
-  if (v === "none") return "";
-  if (v === "space") return " ";
-  if (v === "period") return ".";
-  return ",";
-}
-function decimalChar() {
-  return (FILTER_UI.decimal_sep || "period") === "comma" ? "," : ".";
-}
+{% include "components/vocab/vocab.js" %}
+{% include "components/number-format/number-format.js" %}
 function fmtInt(n) {
   if (n == null) return "–";
   return String(Math.round(Number(n))).replace(/\B(?=(\d{3})+(?!\d))/g, thousandChar());
@@ -249,16 +244,27 @@ function fillEventSelect(sel, selected) {
   });
   sel.value = keep;
 }
-function chipColumns() {
+function filterColumns() {
   return cachedColumns;
 }
-{% include "components/filter-chips/filter-chips.js" %}
+function filterChanged() {
+  formChanged();
+}
+function filterRemoved() {}
+function isJsonColumn(name) {
+  const col = (filterColumns() || []).find((c) => c && c.name === name);
+  return SUPPORTS_JSON_VALUE && !!col && JSON_TYPES.has(String(col.type || "").toUpperCase());
+}
+function filterEventTime() {
+  return document.getElementById("event_time").value;
+}
+{% include "components/filter-row/filter-row.js" %}
 function setStepMode(li, mode) {
   const sql = mode === "sql" || !HAS_EVENT_COLUMN;
   li.dataset.mode = sql ? "sql" : "event";
   li.querySelector(".step-event").hidden = sql;
   li.querySelector(".step-sql").hidden = !sql;
-  li.querySelector(".step-chips").hidden = sql;
+  li.querySelector(".step-filters").hidden = sql;
   li.querySelector(".add-filter").hidden = sql;
   const toggle = li.querySelector(".step-mode");
   toggle.hidden = !HAS_EVENT_COLUMN;
@@ -277,19 +283,20 @@ function addStep(init) {
     + '<span class="step-n" aria-hidden="true"></span>'
     + '<select class="step-event" aria-label="Event"></select>'
     + '<input class="step-sql" autocomplete="off" spellcheck="false" placeholder="event_name = \'invoice_paid\' AND amount > 0" aria-label="SQL condition">'
-    + '<span class="step-chips"></span>'
     + '<span class="step-actions">'
-    + '<button type="button" class="linkish add-filter">+ Filter</button>'
+    + '<button type="button" class="linkish add-filter"></button>'
     + '<button type="button" class="linkish step-mode"></button>'
     + '<button type="button" class="linkish step-remove">Remove</button>'
-    + '</span></div>';
+    + '</span></div>'
+    + '<div class="step-filters"></div>';
+  li.querySelector(".add-filter").textContent = t("add_filter");
   fillEventSelect(li.querySelector(".step-event"), data.event || "");
   li.querySelector(".step-sql").value = data.sql || "";
-  const chips = li.querySelector(".step-chips");
-  (Array.isArray(data.filters) ? data.filters : []).forEach((f) => addChip(chips, f));
+  const filtersEl = li.querySelector(".step-filters");
+  (Array.isArray(data.filters) ? data.filters : []).forEach((f) => addFilterLine(filtersEl, f));
   li.querySelector(".add-filter").addEventListener("click", () => {
-    const chip = addChip(chips, {});
-    chip.querySelector(".chip-col").focus();
+    addFilterLine(filtersEl).querySelector(".filter-column").focus();
+    formChanged();
   });
   li.querySelector(".step-mode").addEventListener("click", () => {
     setStepMode(li, li.dataset.mode === "sql" ? "event" : "sql");
@@ -336,7 +343,7 @@ function readStep(li) {
   return {
     mode: sql ? "sql" : "event",
     event: sql ? "" : li.querySelector(".step-event").value,
-    filters: sql ? [] : [...li.querySelectorAll(".chip")].map(readChip).filter((f) => f.column),
+    filters: sql ? [] : [...li.querySelectorAll(".filter-line")].map(readFilterLine).filter((f) => f.column || f.expr),
     sql: sql ? li.querySelector(".step-sql").value : "",
     label: li.dataset.label || "",
   };

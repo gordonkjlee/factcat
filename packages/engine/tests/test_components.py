@@ -18,7 +18,7 @@ Mutations that must fail:
   reports.html -> test_duplicated_page_functions_only_shrink
 - delete retention.html's ``fmtPct`` (leaving its KNOWN_COPIES entry) -> same test
 - name a function under ``Provides:`` that the component lacks -> test_provides_are_defined
-- drop ``chipColumns`` from funnel.html -> test_requires_are_defined_by_every_including_page
+- drop ``filterColumns`` from funnel.html -> test_requires_are_defined_by_every_including_page
 """
 
 from __future__ import annotations
@@ -59,6 +59,11 @@ KNOWN_COPIES = {
         "funnel.html index.html retention.html",
         "each report's request body; a Requires hook once the run toolbar is a component",
     ),
+    "formChanged": (
+        "funnel.html retention.html",
+        "each report's change handler (autosave, then the estimate); "
+        "a Requires hook once the run toolbar is a component",
+    ),
     "formIncomplete": (
         "funnel.html retention.html",
         "each report's own form check; a Requires hook once the run toolbar is a component",
@@ -86,12 +91,12 @@ KNOWN_COPIES = {
         "theme-token reader copied into each report page; to become a shared helper",
     ),
     "decimalChar": (
-        "funnel.html index.html preferences.html retention.html",
-        "Preferences' decimal separator read, copied into each page; to become a shared helper",
+        "components/number-format/number-format.js preferences.html",
+        "Preferences reads its own form's separator as it is edited; reports read the saved one",
     ),
     "thousandChar": (
-        "funnel.html index.html preferences.html retention.html",
-        "Preferences' thousands separator read, copied into each page; to become a shared helper",
+        "components/number-format/number-format.js preferences.html",
+        "Preferences reads its own form's separator as it is edited; reports read the saved one",
     ),
     "fmtInt": (
         "funnel.html retention.html",
@@ -116,10 +121,6 @@ KNOWN_COPIES = {
     "readCard": (
         "index.html retention.html",
         "Events and Retention each read their own event card; the card is to be extracted from Events",
-    ),
-    "columnType": (
-        "components/filter-chips/filter-chips.js index.html",
-        "Events' filter row keeps its own lookup beside filter-chips, which it should replace",
     ),
     "choiceFromSaved": (
         "components/report-range/report-range.js index.html",

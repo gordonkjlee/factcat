@@ -17,13 +17,12 @@ the includes to each other.
 | [estimate-chip](estimate-chip/) | Bytes a run would scan, with a gauge against the job cap | `#run-estimate-wrap`, `#run-estimate`, `#run-estimate-bar`, `#run-estimate-fill`, `#bytes_cap_gb` | index.html (Events), funnel.html, retention.html |
 | [mapping-fields](mapping-fields/) | Hidden inputs carrying the Setup mapping and Preferences into a report's form | route context `config`, `prefs` | index.html (Events), funnel.html, retention.html |
 | [mapping-checks](mapping-checks/) | Write-destination and location readiness per warehouse kind | the mapping-fields inputs | index.html (Events), funnel.html, retention.html |
-| [filter-chips](filter-chips/) | Column, operator and value filters on a report card | `chipColumns()`, `formChanged()`, `FILTER_UI` | funnel.html, retention.html |
+| [filter-row](filter-row/) | One filter on a report card: typed column list, operator, and a value input that follows the column's type (date parts, list pills, JSON key, SQL) | `filterColumns()`, `filterChanged()`, `filterRemoved()`, `isJsonColumn(name)`, `filterEventTime()`, `FILTER_UI`, `#week_start`; vocab and number-format included first | index.html (Events), funnel.html, retention.html |
+| [vocab](vocab/) | Chrome labels in the user's wording, plain or SQL (`t`, `tHtml`) | `FILTER_UI` | index.html (Events), funnel.html, retention.html |
+| [number-format](number-format/) | Preferences' thousands and decimal separators, and a number written with them | `FILTER_UI` | index.html (Events), funnel.html, retention.html |
 | [report-range](report-range/) | A report screen's date range, saved as that screen's own object | `{% set range_label %}` | funnel.html, retention.html |
 | [report-strip](report-strip/) | The saved-report strip: name, state, Save and the actions menu | `fcReportStrip` (static/reports.js), `{% set report_title %}`, route context `report` | index.html (Events), reports.html |
 | [volume-pane](volume-pane/) | Event volume: rows per charted event per period, under the chart | the Events run machinery (`payload`, `estimateKey`, `syncCostGate`, …; full list in the contract) | index.html (Events) |
-
-The filter chips predate that rule: they are a second widget beside Events' filter row, and
-Events' row is the control to extract in their place.
 
 ## Shared scripts
 
