@@ -294,6 +294,11 @@ def test_esc_in_another_menu_keeps_its_focus(events):
     page.keyboard.press("Escape")
     assert page.evaluate("document.activeElement.id") == "compare_choice"
     assert tip_btn.get_attribute("aria-expanded") == "true"
+    # A field that does not handle Esc itself keeps its focus too.
+    page.click("#chart-title")
+    page.keyboard.press("Escape")
+    assert page.evaluate("document.activeElement.id") == "chart-title"
+    assert tip_btn.get_attribute("aria-expanded") == "true"
     assert page.errors == []
 
 
