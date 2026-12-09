@@ -1876,51 +1876,51 @@ def _date_part_meta(row: dict[str, Any]) -> dict[str, Any] | None:
     return meta
 
 
-def _as_filter_date(
-    lhs: str, row: dict[str, Any], form: dict[str, Any] | None
-) -> str:
+def _part_source(
+    row: dict[str, Any], form: dict[str, Any] | None
+) -> tuple[str, str, str]:
+    """(column, zone, time kind) a date part reads its calendar from. The raw
+    column, never the converted instant, so the splice converts it once."""
+    column = _ident_column(str(row.get("column") or ""), "filter")
     if _is_event_time_col(row, form) and form is not None:
-        if _event_time_kind(form) == "reporting":
-            return f"DATE({lhs})"
-        tz = _sql_string(_reporting_timezone(form))
-        return f"DATE({lhs}, {tz})"
-    typ = str(row.get("type") or "").strip().upper()
-    if typ == "DATE":
-        return lhs
-    if typ in {"DATETIME", "TIMESTAMP"}:
-        return f"DATE({lhs})"
-    if form is not None:
-        return f"DATE({lhs}, {_sql_string(_reporting_timezone(form))})"
-    return f"DATE({lhs})"
+        return column, _reporting_timezone(form), _event_time_kind(form)
+    if str(row.get("type") or "").strip().upper() == "TIMESTAMP":
+        # Same zone as a plain filter on this column, whose bound is a UTC literal.
+        return column, "UTC", "instant"
+    return column, "UTC", "reporting"
 
 
-def _as_filter_datetime(
-    lhs: str, row: dict[str, Any], form: dict[str, Any] | None
-) -> str:
-    if _is_event_time_col(row, form) and form is not None:
-        if _event_time_kind(form) == "reporting":
-            return lhs
-        tz = _sql_string(_reporting_timezone(form))
-        return f"DATETIME({lhs}, {tz})"
-    typ = str(row.get("type") or "").strip().upper()
-    if typ == "DATETIME":
-        return lhs
-    if typ == "TIMESTAMP":
-        return f"DATETIME({lhs})"
-    if form is not None:
-        return f"DATETIME({lhs}, {_sql_string(_reporting_timezone(form))})"
-    return f"DATETIME({lhs})"
+def _part_week_start(form: dict[str, Any] | None) -> str:
+    return _week_start(form) if form is not None else "monday"
 
 
-def _trunc_sql(date_expr: str, unit: str, form: dict[str, Any] | None) -> str:
-    if unit == "day":
-        return date_expr
+def _part_date(row: dict[str, Any], form: dict[str, Any] | None, unit: str) -> str:
+    """Start of ``unit`` (day … quarter) as a DATE, in the source's calendar."""
+    column, tz, kind = _part_source(row, form)
+    return (
+        f"factcat_period_start_shifted({column}, '{unit}', "
+        f"'{_part_week_start(form)}', 0, {_sql_string(tz)}, '{kind}')"
+    )
+
+
+def _part_clock(row: dict[str, Any], form: dict[str, Any] | None, name: str) -> str:
+    column, tz, kind = _part_source(row, form)
+    return f"{name}({column}, {_sql_string(tz)}, '{kind}')"
+
+
+def _trunc_iso(iso: str, unit: str, form: dict[str, Any] | None) -> str:
+    """The literal side of a "start of" compare, truncated here rather than in SQL."""
+    day = date.fromisoformat(_iso_date(iso, "filter"))
     if unit == "week":
-        week = "MONDAY"
-        if form is not None and _week_start(form) == "sunday":
-            week = "SUNDAY"
-        return f"DATE_TRUNC({date_expr}, WEEK({week}))"
-    return f"DATE_TRUNC({date_expr}, {unit.upper()})"
+        back = day.weekday()
+        if _part_week_start(form) == "sunday":
+            back = (back + 1) % 7
+        day -= timedelta(days=back)
+    elif unit == "month":
+        day = day.replace(day=1)
+    elif unit == "quarter":
+        day = date(day.year, 3 * ((day.month - 1) // 3) + 1, 1)
+    return day.isoformat()
 
 
 def _canon_name(token: str, names: tuple[str, ...], label: str) -> str:
@@ -1940,8 +1940,18 @@ def _canon_name(token: str, names: tuple[str, ...], label: str) -> str:
     raise ValueError(f"filter value must be a {label}")
 
 
-def _enum_compare(lhs: str, tokens: list[str], *, names: tuple[str, ...], label: str, negated: bool) -> str:
-    canon = [_sql_string(_canon_name(tok, names, label)) for tok in tokens]
+def _enum_compare(
+    lhs: str,
+    tokens: list[str],
+    *,
+    names: tuple[str, ...],
+    label: str,
+    negated: bool,
+    first: int,
+) -> str:
+    """Compare a part's number with the numbers of the named values. Names are
+    never rendered in SQL: no warehouse spells them the same way."""
+    canon = [str(names.index(_canon_name(tok, names, label)) + first) for tok in tokens]
     if len(canon) == 1:
         return f"{lhs} {'<>' if negated else '='} {canon[0]}"
     inner = ", ".join(canon)
@@ -1963,39 +1973,40 @@ def _apply_date_part(
         raise ValueError("hour is not a date part")
     trunc = str(meta.get("trunc") or "")
     if trunc == "hour":
-        civil = _as_filter_datetime(lhs, row, form)
-        return f"DATETIME_TRUNC({civil}, HOUR)", "timestamp"
-    date_expr = _as_filter_date(lhs, row, form)
+        # Wall clock without a zone on every kind: a Snowflake TIMESTAMP_TZ
+        # compared with the literal would read the literal in the session zone.
+        return f"CAST({_part_clock(row, form, 'factcat_hour_trunc')} AS TIMESTAMP)", "timestamp"
     if trunc:
-        return _trunc_sql(date_expr, trunc, form), "date"
+        return _part_date(row, form, trunc), "date"
     extract = str(meta.get("extract") or "")
     if extract == "HOUR":
-        civil = _as_filter_datetime(lhs, row, form)
-        return f"EXTRACT(HOUR FROM {civil})", "numeric"
+        return _part_clock(row, form, "factcat_hour_of_day"), "numeric"
+    day = _part_date(row, form, "day")
+    if extract == "ISOWEEK":
+        return f"factcat_iso_week({day})", "numeric"
     if extract:
-        return f"EXTRACT({extract} FROM {date_expr})", str(meta.get("family") or "numeric")
+        return f"EXTRACT({extract} FROM {day})", str(meta.get("family") or "numeric")
     if meta["id"] == "day_of_week":
-        return f"FORMAT_DATE('%A', {date_expr})", "weekday"
+        return _part_clock(row, form, "factcat_dow"), "weekday"
     if meta["id"] == "month_of_year":
-        return f"FORMAT_DATE('%B', {date_expr})", "monthname"
+        return f"EXTRACT(MONTH FROM {day})", "monthname"
     return lhs, family
 
 
 def _date_rhs(
     iso: str, row: dict[str, Any], form: dict[str, Any] | None
 ) -> str:
-    lit = _date_lit(iso)
     meta = _date_part_meta(row)
     trunc = str(meta.get("trunc") or "") if meta else ""
     if trunc and trunc != "hour":
-        return _trunc_sql(lit, trunc, form)
-    return lit
+        return _date_lit(_trunc_iso(iso, trunc, form))
+    return _date_lit(iso)
 
 
 def _hour_trunc_lit(iso: str, time_raw: str) -> str:
     clock = _parse_time_value(time_raw) if time_raw else "00:00:00"
-    stamp = f"{_iso_date(iso, 'filter')} {clock}"
-    return f"DATETIME_TRUNC(DATETIME {_sql_string(stamp)}, HOUR)"
+    stamp = f"{_iso_date(iso, 'filter')} {clock[:2]}:00:00"
+    return "TIMESTAMP " + _sql_string(stamp)
 
 
 def _part_numeric_lit(row: dict[str, Any], token: str) -> str:
@@ -2339,6 +2350,7 @@ def _filter_clause(
             names=WEEKDAYS,
             label="weekday",
             negated=op in {"is_not", "is_none_of"},
+            first=0,
         )
     if family == "monthname":
         tokens = _require_tokens(row) if op in {"is_any_of", "is_none_of"} else [_require_one(row)]
@@ -2348,6 +2360,7 @@ def _filter_clause(
             names=MONTHS,
             label="month",
             negated=op in {"is_not", "is_none_of"},
+            first=1,
         )
     if family == "date":
         if op == "between":

@@ -1,7 +1,7 @@
 {#- One filter on a report card: column (with its type), operator, and a value input that follows the
     column's type (number, date with date parts and period pickers, time, list pills, JSON key, SQL).
-    Requires: FILTER_UI, filterColumns, filterChanged, filterRemoved, isJsonColumn, filterEventTime, t, thousandChar, decimalChar, applySeps, #week_start
-    Provides: ensureOption, filterOpKind, addFilterLine, syncFilterLine, readFilterLine, .filter-line
+    Requires: FILTER_UI, filterColumns, filterChanged, filterRemoved, isJsonColumn, filterEventTime, t, tHtml, thousandChar, decimalChar, applySeps, #week_start
+    Provides: ensureOption, filterOpKind, addFilterControl, addFilterLine, syncFilterLine, readFilterLine, .filter-line
     Used by: index.html, funnel.html, retention.html
 -#}
 // The page's hooks: filterColumns() lists the {name, type} the row may offer;
@@ -36,6 +36,19 @@ function displayNumberToken(token) {
   const canon = /^-?[0-9]+(?:\.[0-9]+)?$/.test(raw) ? raw : canonNumber(raw);
   if (!/^-?[0-9]+(?:\.[0-9]+)?$/.test(canon)) return raw;
   return applySeps(canon);
+}
+// The add control sits in the host under the event it filters; new rows go above it.
+function addFilterControl(host) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "linkish add-card-filter";
+  btn.innerHTML = tHtml("add_filter");
+  btn.addEventListener("click", () => {
+    addFilterLine(host).querySelector(".filter-column").focus();
+    filterChanged();
+  });
+  host.appendChild(btn);
+  return btn;
 }
 function filterFamilyOf(type, json) {
   if (json) return "string";

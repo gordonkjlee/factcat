@@ -42,8 +42,9 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
       font-size: 0.78rem;
     }
-    .step-event[hidden], .step-sql[hidden], .step-filters[hidden], .step .add-filter[hidden] { display: none !important; }
-    .step-filters { max-width: 46rem; margin: 0 0 0 3.1rem; }
+    .step-event[hidden], .step-sql[hidden], .step-filters[hidden] { display: none !important; }
+    /* Under the event picker: .step-move, a gap, .step-n, a gap. */
+    .step-filters { max-width: 46rem; margin: 0 0 0 3.4rem; }
     .step-filters:has(.filter-line) { padding: 0 0 0.2rem 0.55rem; border-left: 2px solid var(--fc-line); }
 {% include "components/filter-row/filter-row.css" %}
     .step-actions { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; }
@@ -265,7 +266,6 @@ function setStepMode(li, mode) {
   li.querySelector(".step-event").hidden = sql;
   li.querySelector(".step-sql").hidden = !sql;
   li.querySelector(".step-filters").hidden = sql;
-  li.querySelector(".add-filter").hidden = sql;
   const toggle = li.querySelector(".step-mode");
   toggle.hidden = !HAS_EVENT_COLUMN;
   toggle.textContent = sql ? "Event" : "SQL";
@@ -284,20 +284,15 @@ function addStep(init) {
     + '<select class="step-event" aria-label="Event"></select>'
     + '<input class="step-sql" autocomplete="off" spellcheck="false" placeholder="event_name = \'invoice_paid\' AND amount > 0" aria-label="SQL condition">'
     + '<span class="step-actions">'
-    + '<button type="button" class="linkish add-filter"></button>'
     + '<button type="button" class="linkish step-mode"></button>'
     + '<button type="button" class="linkish step-remove">Remove</button>'
     + '</span></div>'
     + '<div class="step-filters"></div>';
-  li.querySelector(".add-filter").textContent = t("add_filter");
   fillEventSelect(li.querySelector(".step-event"), data.event || "");
   li.querySelector(".step-sql").value = data.sql || "";
   const filtersEl = li.querySelector(".step-filters");
+  addFilterControl(filtersEl);
   (Array.isArray(data.filters) ? data.filters : []).forEach((f) => addFilterLine(filtersEl, f));
-  li.querySelector(".add-filter").addEventListener("click", () => {
-    addFilterLine(filtersEl).querySelector(".filter-column").focus();
-    formChanged();
-  });
   li.querySelector(".step-mode").addEventListener("click", () => {
     setStepMode(li, li.dataset.mode === "sql" ? "event" : "sql");
     const focus = li.querySelector(li.dataset.mode === "sql" ? ".step-sql" : ".step-event");
