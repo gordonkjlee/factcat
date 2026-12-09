@@ -1288,7 +1288,7 @@ async def api_funnel_run(request: Request) -> JSONResponse:
     return JSONResponse(
         {
             "ok": True,
-            "sql": sql,
+            "sql": _sql_for_pane(sql, form),
             "rows": funnel_rows(list(result.rows)),
             "truncated": len(result.rows) >= limit,
             "limit": limit,
@@ -1372,7 +1372,7 @@ async def api_retention_run(request: Request) -> JSONResponse:
     return JSONResponse(
         {
             "ok": True,
-            "sql": sql,
+            "sql": _sql_for_pane(sql, form),
             **shaped,
             "grouping": retention_grouping(form),
             "period_days": retention_period_days(form),

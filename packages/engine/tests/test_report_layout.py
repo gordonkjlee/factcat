@@ -136,3 +136,31 @@ def test_a_report_screen_never_writes_events_range_keys(screen, monkeypatch):
     stored = json.loads(config_path().read_text(encoding="utf-8"))
     assert stored["range_mode"] == "last" and stored["range_n"] == 30
     assert stored[f"{screen}_range"]["include_current"] is False
+
+
+@pytest.mark.parametrize("screen", ["funnel", "retention"])
+def test_a_run_shows_the_sql_in_the_users_case(screen, monkeypatch):
+    """The SQL pane after Run matched the pane before it only in upper case.
+    Mutation: return the raw statement from the run endpoint -> red."""
+    from types import SimpleNamespace
+
+    from factcat_app import main
+    from factcat_app.prefs import prefs_path
+
+    sent = []
+
+    class Fake:
+        dialect = "bigquery"
+
+        def run(self, sql, dry_run=False, **kw):
+            sent.append(sql)
+            return SimpleNamespace(rows=[], bytes_processed=1, bytes_billed=1, job_id=None)
+
+    monkeypatch.setattr(main, "connect", lambda kind, **kw: Fake())
+    prefs_path().write_text(json.dumps({"vocab": "sql", "sql_case": "lower"}), encoding="utf-8")
+    form = {**MAPPING, "funnel_steps": [{"event": "a"}, {"event": "b"}],
+            "retention_return": {"mode": "any"}}
+    data = TestClient(app).post(f"/api/{screen}/run", json=form).json()
+    assert data["ok"], data
+    assert "select" in data["sql"] and "SELECT" not in data["sql"]
+    assert "SELECT" in sent[0]
