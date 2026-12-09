@@ -107,3 +107,17 @@ def test_layout_keys_never_join_a_saved_report():
         "pane_chart_open", "pane_table_open", "pane_sql_open",
         "layout_config_px", "layout_config_collapsed", "layout_chart_px"}
     assert "retention_pane_cohorts_open" in RETENTION_LAYOUT_KEYS
+
+
+@pytest.mark.parametrize("screen", ["funnel", "retention"])
+def test_each_pane_reads_its_own_key(screen):
+    """Every pane set apart from its neighbours, so a pane reading a sibling's key shows it."""
+    panes = PANES[screen]
+    for flip in (False, True):
+        want = {p: (i % 2 == 0) != flip for i, p in enumerate(panes)}
+        _write(**{f"{screen}_pane_{p}_open": v for p, v in want.items()},
+               **{f"pane_{p}_open": not v for p, v in want.items()})
+        html = TestClient(app).get(f"/{screen}").text
+        for pane, open_ in want.items():
+            assert _closed(html, pane) is not open_, (flip, pane)
+            assert f'data-pane="{pane}" aria-expanded="{"true" if open_ else "false"}"' in html, (flip, pane)
