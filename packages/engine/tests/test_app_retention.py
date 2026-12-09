@@ -764,9 +764,12 @@ def _template(name: str) -> str:
 
 def test_retention_page_includes_the_shared_partials_never_copies_them():
     text = _template("retention.html")
-    for partial in ("_mascot.js", "_estimate_chip.js", "_estimate_chip.css", "_chart_empty.css",
-                    "_mapping_fields.html", "_mapping_checks.js", "_filter_chips.js",
-                    "_filter_chips.css", "_report_range.html", "_report_range.js"):
+    for partial in ("mascot/mascot.js", "mascot/mascot.css", "estimate-chip/estimate-chip.js",
+                    "estimate-chip/estimate-chip.css", "mapping-fields/mapping-fields.html",
+                    "mapping-checks/mapping-checks.js", "filter-chips/filter-chips.js",
+                    "filter-chips/filter-chips.css", "report-range/report-range.html",
+                    "report-range/report-range.js"):
+        partial = f"components/{partial}"
         assert f'{{% include "{partial}" %}}' in text, partial
     for defined in ("function setCatSrc", "function paintEstimate", "function writeDestReady",
                     "function addChip", "function readRange"):
@@ -781,11 +784,11 @@ def test_write_dest_and_location_checks_live_in_one_partial():
     """Mutation: put one ``KIND === "snowflake"`` back in a report page -> red."""
     for page in ("index.html", "funnel.html", "retention.html"):
         text = _template(page)
-        assert '{% include "_mapping_checks.js" %}' in text, page
+        assert '{% include "components/mapping-checks/mapping-checks.js" %}' in text, page
         assert "function writeDestReady" not in text, page
         assert not _KIND_BRANCH.search(text), (page, _KIND_BRANCH.search(text).group(0))
     assert not _JINJA_KIND_BRANCH.search(_template("retention.html"))
-    assert "function writeDestReady" in _template("_mapping_checks.js")
+    assert "function writeDestReady" in _template("components/mapping-checks/mapping-checks.js")
 
 
 @pytest.mark.parametrize(("kind", "fields"), [

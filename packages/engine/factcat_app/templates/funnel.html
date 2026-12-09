@@ -44,7 +44,7 @@
     }
     .step-event[hidden], .step-sql[hidden], .step-chips[hidden], .step .add-filter[hidden] { display: none !important; }
     .step-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; max-width: 100%; }
-{% include "_filter_chips.css" %}
+{% include "components/filter-chips/filter-chips.css" %}
     .step-actions { margin-left: auto; display: flex; align-items: center; gap: 0.75rem; }
     .step-actions .linkish { margin: 0; }
     #add-step { margin: 0.15rem 0 0; }
@@ -67,7 +67,7 @@
     #run-estimate { font-size: 0.8rem; color: var(--fc-slate); }
     #cap-override { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; }
     #cap-override[hidden] { display: none !important; }
-{% include "_estimate_chip.css" %}
+{% include "components/estimate-chip/estimate-chip.css" %}
     .tabs { display: flex; gap: 1rem; border-bottom: 1px solid var(--fc-line); margin: 0.75rem 0 0.6rem; }
     .tabs button {
       margin: 0; padding: 0.3rem 0 0.35rem; background: none; color: var(--fc-ink-soft);
@@ -78,7 +78,7 @@
     .chart-body { position: relative; display: flex; flex-direction: column; min-height: 22rem; }
     .chart-canvas { position: relative; height: 22rem; }
     .chart-canvas:has(> canvas[hidden]) { display: none; }
-{% include "_chart_empty.css" %}
+{% include "components/mascot/mascot.css" %}
     #chart-empty { min-height: 22rem; }
     #empty-copy { margin: 0; }
     #error { margin: 0.6rem 0 0; }
@@ -109,7 +109,7 @@
       · {{ config.event_time }}
     </p>
 
-{% include "_mapping_fields.html" %}
+{% include "components/mapping-fields/mapping-fields.html" %}
     <input type="hidden" id="catalog_lookback_days" value="{{ config.catalog_lookback_days if config.catalog_lookback_days is not none else 90 }}">
 
     <section id="steps-band">
@@ -125,7 +125,7 @@
     </section>
 
     <div class="funnel-toolbar">
-{% set range_label = "Date range" %}{% include "_report_range.html" %}
+{% set range_label = "Date range" %}{% include "components/report-range/report-range.html" %}
       <div class="toolbar-cluster" id="window-cluster">
         <label for="window_days">Complete within</label>
         <input id="window_days" type="number" min="1" max="365" step="1" value="{{ config.funnel_window_days or 7 }}">
@@ -252,7 +252,7 @@ function fillEventSelect(sel, selected) {
 function chipColumns() {
   return cachedColumns;
 }
-{% include "_filter_chips.js" %}
+{% include "components/filter-chips/filter-chips.js" %}
 function setStepMode(li, mode) {
   const sql = mode === "sql" || !HAS_EVENT_COLUMN;
   li.dataset.mode = sql ? "sql" : "event";
@@ -357,7 +357,7 @@ function stepsIncomplete(steps) {
 }
 
 // --- Range and window -------------------------------------------------
-{% include "_report_range.js" %}
+{% include "components/report-range/report-range.js" %}
 function noLimit() {
   return noLimitEl.getAttribute("aria-pressed") === "true";
 }
@@ -422,7 +422,7 @@ window.addEventListener("pagehide", () => {
 });
 
 // --- Estimate and cost gate -------------------------------------------
-{% include "_estimate_chip.js" %}
+{% include "components/estimate-chip/estimate-chip.js" %}
 let estimateGen = 0;
 let estimateTimer = 0;
 let estimatePending = false;
@@ -581,7 +581,7 @@ document.getElementById("add-step").addEventListener("click", () => {
 });
 
 // --- Event names (same cache and refresh as Events) -------------------
-{% include "_mapping_checks.js" %}
+{% include "components/mapping-checks/mapping-checks.js" %}
 function catalogLookbackDays() {
   const n = Number(document.getElementById("catalog_lookback_days").value);
   return Number.isFinite(n) && n >= 0 ? n : 90;
@@ -622,7 +622,7 @@ if (HAS_EVENT_COLUMN) {
 }
 
 // --- Mascot (the Events cat, same kinds) ------------------------------
-{% include "_mascot.js" %}
+{% include "components/mascot/mascot.js" %}
 let failCopy = null;
 function setRunningCopy(copy) {
   if (!catReduceMotion()) {

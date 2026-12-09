@@ -4,7 +4,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </button>
         <h2>Event volume</h2>
-        {#- syncVolumeHead() in _volume_pane.js owns this text after load; keep the two in step. #}
+        {#- syncVolumeHead() in volume-pane.js owns this text after load; keep the two in step. #}
         <span id="volume-summary" class="volume-summary">{% if not config.pane_volume_open %}Not counted while closed{% endif %}</span>
         <span class="pane-actions">
           <button type="button" id="copy-volume" class="icon-btn" disabled title="Copy event volume" aria-label="Copy event volume">

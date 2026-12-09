@@ -1,3 +1,8 @@
+{#- A report screen's date range, saved as that screen's own object; the page labels it with range_label.
+    Requires: range_label
+    Provides: choiceFromSaved, syncRangeChrome, readRange, #range_choice, #range-last, #range_n, #custom-range, #start_date, #end_date
+    Used by: funnel.html, retention.html
+-#}
 // The range picker a report screen saves as one object (its own key, never
 // the Events range keys).
 function choiceFromSaved(r) {

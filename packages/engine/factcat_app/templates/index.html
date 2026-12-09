@@ -308,7 +308,7 @@
     .chart-canvas { position: relative; flex: 1 1 0; min-height: 0; }
     .chart-canvas:has(> canvas[hidden]) { display: none; }
     .chart-body canvas { width: 100% !important; height: 100% !important; }
-{% include "_chart_empty.css" %}
+{% include "components/mascot/mascot.css" %}
     @media (prefers-reduced-motion: reduce) {
       #waiting-cat { animation: none; }
       .pane-toggle svg { transition: none; }
@@ -352,9 +352,9 @@
     #run-row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap; }
     #run-row button { margin-top: 0; }
     #run-estimate, #table-count { font-size: 0.8rem; color: var(--fc-slate); }
-{% include "_estimate_chip.css" %}
-{% include "_report_strip.css" %}
-{% include "_volume_pane.css" %}
+{% include "components/estimate-chip/estimate-chip.css" %}
+{% include "components/report-strip/report-strip.css" %}
+{% include "components/volume-pane/volume-pane.css" %}
     /* Managed tables: cost, reason, next-run cost — in plain words.
        A child of the (wrapping) toolbar, NOT of #run-row: inside the run row
        its text width inflated the row's intrinsic size and wrapped the whole
@@ -824,7 +824,7 @@
       · {{ config.event_time }}
     </p>
 
-{% include "_mapping_fields.html" %}
+{% include "components/mapping-fields/mapping-fields.html" %}
 
     <section class="cfg-section" id="events-band">
       <div class="cfg-section-head">
@@ -981,7 +981,7 @@
   <div class="results"{% if config.layout_chart_px %} style="--fc-chart-px: {{ config.layout_chart_px }}px"{% endif %}>
 {% set report_title = config.chart_title or "Events" %}
     <div class="results-head">
-{% include "_report_strip.html" %}
+{% include "components/report-strip/report-strip.html" %}
     <div class="results-toolbar">
       <div class="toolbar-field">
         <label for="grain">Time grain</label>
@@ -1145,7 +1145,7 @@
       </div>
     </section>
     <div id="row-divider" class="row-divider" role="separator" aria-orientation="horizontal" aria-label="Resize the chart"{% if not config.pane_chart_open or not (config.pane_volume_open or config.pane_table_open) %} hidden{% endif %}></div>
-{% include "_volume_pane.html" %}
+{% include "components/volume-pane/volume-pane.html" %}
     <section class="pane pane-table{% if not config.pane_table_open %} closed{% endif %}">
       <div class="pane-head">
         <button type="button" class="pane-toggle" data-pane="table" aria-expanded="{{ 'true' if config.pane_table_open else 'false' }}" aria-controls="table-pane-body" title="{{ 'Collapse table' if config.pane_table_open else 'Expand table' }}">
@@ -3233,7 +3233,7 @@ function authBody() {
     credentials: credentialsEl.value.trim(),
   };
 }
-{% include "_mapping_checks.js" %}
+{% include "components/mapping-checks/mapping-checks.js" %}
 function catalogLookbackDays() {
   const raw = document.getElementById("catalog_lookback_days").value;
   if (raw === "" || raw == null) return 90;
@@ -3941,7 +3941,7 @@ function payload() {
 const reportStrip = fcReportStrip({
   kind: "events", form: payload, title: () => payload().chart_title, saveUrl: "/api/events/save",
 });
-{% include "_estimate_chip.js" %}
+{% include "components/estimate-chip/estimate-chip.js" %}
 let estimateGen = 0;
 // True from the moment an estimate is sent until it settles. The cap
 // override is offered while it is true: until the answer lands we do not
@@ -4932,8 +4932,8 @@ function effectiveChartType(n) {
   if (isCyclicGrain(resultGrain())) return "bar";
   return n <= 2 ? "bar" : "line";
 }
-{% include "_mascot.js" %}
-{% include "_volume_pane.js" %}
+{% include "components/mascot/mascot.js" %}
+{% include "components/volume-pane/volume-pane.js" %}
 // Managed tables: what the next run would prepare (from the
 // estimate) and the line under the run row. Business register only:
 // cost, reason, next-run cost; never the mechanism.
