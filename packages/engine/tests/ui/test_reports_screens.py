@@ -485,13 +485,13 @@ def test_the_pointer_reaches_the_flyout_from_the_folded_tab(new_page, base_url, 
 
 @pytest.mark.parametrize("screen", ("events",) + SCREENS)
 def test_a_double_click_on_the_folded_tab_opens_the_panel(new_page, base_url, screen):
-    """As the folded strip did before it let clicks through. Mutation: the
-    ``dblclick`` handler ignores the tab again -> red."""
+    """The first click opens it at its saved width and the tab moves away, so
+    the second does not fold it again. Mutation: drop ``.col-toggle
+    { pointer-events: auto }`` from the folded rule -> red."""
     s, prefix = _folded(new_page, base_url, screen)
     page = s.page
     page.dblclick("#config-toggle")
     page.wait_for_timeout(200)
     assert page.locator(".filters").is_visible()
     cfg = _saved_layout(prefix, lambda c, p: c.get(p + "layout_config_collapsed") is False)
-    assert cfg[prefix + "layout_config_collapsed"] is False and cfg[prefix + "layout_config_px"] == 0
-    assert s.errors == []
+    assert cfg[prefix + "layout_config_collapsed"] is False and s.errors == []

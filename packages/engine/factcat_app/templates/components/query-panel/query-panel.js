@@ -63,9 +63,7 @@ function bindDivider(el, opts) {
     window.addEventListener("pointercancel", up);
   });
   el.addEventListener("dblclick", (e) => {
-    // Folded, the tab is all there is to double-click: it opens the panel, as the strip did.
-    const folded = layoutForm.classList.contains("config-collapsed") && e.target.closest("#config-toggle");
-    if (e.target && e.target.closest("button") && !folded) return;
+    if (e.target && e.target.closest("button")) return;
     opts.reset();
   });
 }
