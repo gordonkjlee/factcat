@@ -3754,7 +3754,7 @@ def _funnel_step(
         raise ValueError("funnel steps must be objects")
     label = str(step.get("label") or "").strip()
     sql = str(step.get("sql") or "")
-    mode = str(step.get("mode") or ("sql" if sql.strip() else "event")).strip().lower()
+    mode = card_mode(step)
     if mode == "sql":
         try:
             pred = _single_expr(sql, f"Step {n}")
@@ -3986,9 +3986,14 @@ def _retention_card_dict(form: dict[str, Any], key: str) -> dict[str, Any]:
     return raw if isinstance(raw, dict) else dict(DEFAULTS[key])
 
 
-def _retention_card_mode(card: dict[str, Any]) -> str:
+def card_mode(card: dict[str, Any]) -> str:
+    """A Funnel step's or Retention card's mode; with none stored, any SQL text makes it a condition."""
     sql = str(card.get("sql") or "")
-    mode = str(card.get("mode") or ("sql" if sql.strip() else "event")).strip().lower()
+    return str(card.get("mode") or ("sql" if sql.strip() else "event")).strip().lower()
+
+
+def _retention_card_mode(card: dict[str, Any]) -> str:
+    mode = card_mode(card)
     if mode not in ("event", "any", "sql"):
         raise ValueError("A card is an event, every row, or a SQL condition")
     return mode

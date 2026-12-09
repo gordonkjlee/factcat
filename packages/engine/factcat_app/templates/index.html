@@ -399,11 +399,7 @@
     <section class="pane pane-chart{% if not config.pane_chart_open %} closed{% endif %}">
       <div class="pane-head">
 {% set pane = "chart" %}{% set pane_label = "chart" %}{% include "components/report-pane/pane-toggle.html" %}
-        <input id="chart-title" class="chart-title" name="chart_title" value="{{ config.chart_title }}" placeholder="Chart title" spellcheck="false">
-        <button type="button" id="reset-title" class="icon-btn" title="Reset title" aria-label="Reset title">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.36-6.36L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.36 6.36L3 16"/><path d="M3 21v-5h5"/></svg>
-        </button>
-        <input type="hidden" id="chart_title_locked" value="{{ 'true' if config.chart_title_locked else 'false' }}">
+{% include "components/chart-title/chart-title.html" %}
         <span class="pane-actions">
           <select id="chart_type" name="chart_type" title="Auto: bar for 1–2 points, otherwise line">
             <option value="auto" {% if config.chart_type == "auto" or not config.chart_type %}selected{% endif %}>Auto</option>
@@ -522,8 +518,7 @@ const credentialsEl = document.getElementById("credentials");
 const eventCardsEl = document.getElementById("event-cards");
 const grainEl = document.getElementById("grain");
 {% include "components/range-control/range-els.js" %}
-const titleEl = document.getElementById("chart-title");
-const titleLockedEl = document.getElementById("chart_title_locked");
+{% include "components/chart-title/chart-title.js" %}
 const cachedEventNames = {{ config.event_names|tojson }};
 const cachedColumns = {{ config.columns|tojson }};
 let eventNameCacheMeta = {{ (config.event_name_cache or {})|tojson }};
@@ -2163,12 +2158,9 @@ function defaultTitle() {
   const range = (rangeChoiceEl.selectedOptions[0] && rangeChoiceEl.selectedOptions[0].textContent) || "";
   return [measureTitle(), ev, by, range].filter(Boolean).join(" · ");
 }
-titleEl.addEventListener("input", () => { titleLockedEl.value = "true"; });
-document.getElementById("reset-title").addEventListener("click", () => {
-  titleLockedEl.value = "false";
-  titleEl.value = defaultTitle();
+function chartTitleReset() {
   reportStrip.check();
-});
+}
 
 // Reads the form and never writes it: this runs on every keystroke.
 function payload() {
@@ -2178,8 +2170,8 @@ function payload() {
   d.include_current = includeCurrentEl.checked;
   d.exclude_current = !d.include_current;
   d.chart_labels = document.getElementById("chart_labels").checked;
-  d.chart_title_locked = titleLockedEl.value === "true";
-  d.chart_title = titleLockedEl.value === "true" ? titleEl.value : defaultTitle();
+  d.chart_title_locked = titleLocked();
+  d.chart_title = chartTitle();
   d.override_cap = document.getElementById("override_cap").checked;
   d.volume_open = volumePaneOpen();
   d.query_row_limit_run = String(effectiveRowLimit());
@@ -3661,7 +3653,7 @@ form.addEventListener("submit", async (e) => {
     } else {
       setRunNote("", false, ran);
     }
-    if (titleLockedEl.value !== "true") titleEl.value = body.chart_title || defaultTitle();
+    if (!titleLocked()) titleEl.value = body.chart_title || defaultTitle();
     const tableEmpty = document.getElementById("table-empty");
     tableEmpty.hidden = true;
     tableEmpty.classList.remove("fail");

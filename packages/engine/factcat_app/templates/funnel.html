@@ -4,10 +4,12 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="/static/catalog.js"></script>
   <script src="/static/save.js"></script>
+  <script src="/static/reports.js"></script>
 {% endblock %}
 {% block extra_css %}
 {% include "components/query-panel/query-panel.css" %}
 {% include "components/run-toolbar/run-toolbar.css" %}
+{% include "components/report-strip/report-strip.css" %}
 {% include "components/range-control/range-control.css" %}
 {% include "components/run-toolbar/run-row.css" %}
 {% include "components/report-pane/report-pane.css" %}
@@ -57,7 +59,6 @@
 
 {% include "components/mapping-fields/mapping-fields.html" %}
     <input type="hidden" id="catalog_lookback_days" value="{{ config.catalog_lookback_days if config.catalog_lookback_days is not none else 90 }}">
-    <input type="hidden" id="chart-title" value="Funnel">
 
     <section class="cfg-section" id="steps-band">
       <div class="cfg-section-head">
@@ -78,6 +79,9 @@
   </div>
 {% include "components/query-panel/query-panel.html" %}
   <div class="results"{% if config.funnel_layout_chart_px %} style="--fc-chart-px: {{ config.funnel_layout_chart_px }}px"{% endif %}>
+{% set report_title = config.funnel_chart_title or "Funnel" %}
+    <div class="results-head">
+{% include "components/report-strip/report-strip.html" %}
     <div class="results-toolbar label-tops">
 {% set range_label = "Date range" %}{% include "components/range-control/range-field.html" %}
 {% set rng = config.funnel_range %}{% set range_fit = true %}{% include "components/range-control/range-extras.html" %}
@@ -91,10 +95,11 @@
       </div>
 {% include "components/run-toolbar/run-toolbar.html" %}
     </div>
+    </div>
     <section class="pane pane-chart{% if not config.funnel_pane_chart_open %} closed{% endif %}">
       <div class="pane-head">
 {% set pane = "chart" %}{% set pane_label = "chart" %}{% include "components/report-pane/pane-toggle.html" %}
-        <h2>Chart</h2>
+{% include "components/chart-title/chart-title.html" %}
         <span class="pane-actions">
 {% include "components/report-pane/chart-actions.html" %}
         </span>
@@ -157,7 +162,7 @@ const form = document.getElementById("f");
 const stepsEl = document.getElementById("steps");
 const eventColumnEl = document.getElementById("event_column");
 {% include "components/range-control/range-els.js" %}
-const titleEl = document.getElementById("chart-title");
+{% include "components/chart-title/chart-title.js" %}
 const windowEl = document.getElementById("window_days");
 const noLimitEl = document.getElementById("no-limit");
 const HAS_EVENT_COLUMN = !!eventColumnEl.value;
@@ -326,10 +331,13 @@ function stepsIncomplete(steps) {
   }
   return "";
 }
-// Names the export files and the SQL download's heading.
-function syncFunnelTitle(steps) {
-  const named = steps.map((s) => s.event || (s.sql ? "SQL" : "")).filter(Boolean);
-  titleEl.value = named.length >= 2 ? "Funnel " + named[0] + " to " + named[named.length - 1] : "Funnel";
+// The automatic title: the funnel's first and last steps.
+function defaultTitle() {
+  const named = collectSteps().map((s) => s.event || (s.sql ? "SQL" : "")).filter(Boolean);
+  return named.length >= 2 ? "Funnel " + named[0] + " to " + named[named.length - 1] : "Funnel";
+}
+function chartTitleReset() {
+  formChanged();
 }
 
 // --- Window -----------------------------------------------------------
@@ -353,9 +361,11 @@ function windowDays() {
   return Number.isInteger(n) && n >= 1 && n <= 365 ? n : null;
 }
 
-// --- Payload, autosave ------------------------------------------------
+// --- Payload, working copy -------------------------------------------
 function payload() {
   const d = withoutRangeFields(Object.fromEntries(new FormData(form).entries()));
+  d.funnel_chart_title = chartTitle();
+  d.funnel_chart_title_locked = titleLocked();
   d.funnel_steps = collectSteps();
   d.funnel_range = readRange();
   d.funnel_no_limit = noLimit();
@@ -370,27 +380,10 @@ function formIncomplete(body) {
   if (!noLimit() && windowDays() == null) return "Complete within must be 1 to 365 days";
   return rangeIncomplete(body.funnel_range);
 }
-let dirty = false;
-const autosave = fcAutosave({
-  save: (init) => {
-    const body = payload();
-    dirty = false;
-    return post("/api/funnel/save", {
-      funnel_steps: body.funnel_steps,
-      funnel_range: body.funnel_range,
-      funnel_no_limit: body.funnel_no_limit,
-      funnel_window_days: windowDays() || 7,
-    }, init);
-  },
-  onSaved: () => showToast("Saved", "saved"),
-  onFail: (msg) => showToast(msg ? "Not saved: " + msg : "Not saved", "fail"),
-  suppressed: () => suppressChange,
-  // Mid-edit invalidity is the inline hint's to report, not a fail toast.
-  gate: () => windowDays() != null || noLimit(),
-});
-// A rail link navigates away mid-debounce; only a keepalive flush survives it.
-window.addEventListener("pagehide", () => {
-  if (dirty) autosave.flush();
+// The strip keeps the working copy, never a saved report; a half-typed window waits.
+const reportStrip = fcReportStrip({
+  kind: "funnel", form: payload, title: chartTitle, saveUrl: "/api/funnel/save",
+  ready: () => windowDays() != null || noLimit(),
 });
 
 // --- Estimate and cost gate -------------------------------------------
@@ -525,13 +518,12 @@ function scheduleEstimate() {
     syncCostGate();
     compileSql();
     runEstimate();
+    reportStrip.check();
   }, 400);
 }
 function formChanged() {
   if (suppressChange) return;
-  dirty = true;
-  syncFunnelTitle(collectSteps());
-  autosave.schedule();
+  syncChartTitle();
   scheduleEstimate();
   if (!lastRun) setChartEmpty("wait");
 }
@@ -959,11 +951,12 @@ form.addEventListener("submit", async (e) => {
   syncWindow();
   const steps = Array.isArray(saved.steps) && saved.steps.length ? saved.steps : [{}];
   steps.slice(0, STEP_CAP).forEach((s) => addStep(s));
-  syncFunnelTitle(collectSteps());
+  syncChartTitle();
   prefetchCat();
   setChartEmpty("wait");
   syncCostGate();
   suppressChange = false;
+  reportStrip.loaded();
   scheduleEstimate();
 })();
 </script>

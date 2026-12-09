@@ -340,7 +340,8 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert 'id="reporting_timezone"' in html
     assert 'id="event_time_tz"' in html
     assert 'id="event_time_epoch"' in html
-    assert "syncChartTitle" not in html
+    # Events' automatic title moves on a run, not on each edit: the shared helper is defined, never called.
+    assert html.count("syncChartTitle(") == 1
     assert "Exact unique counts" in res.text
     assert 'v === "uniques" || v === "average"' in res.text
     assert "Break down by" in res.text

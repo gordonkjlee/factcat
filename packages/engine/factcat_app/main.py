@@ -57,6 +57,8 @@ from .config import (
     RETENTION_LAYOUT_KEYS,
     RETENTION_KEYS,
     RETENTION_SCOPE,
+    REPORT_KEYS,
+    TITLE_KEYS,
     WriteRefused,
     config_path,
     load,
@@ -237,6 +239,7 @@ def _page(request: Request, template: str, screen: str, cfg: dict) -> HTMLRespon
             "table_steps": table_steps(kind),
             "retention_scope": RETENTION_SCOPE,
             "report": reports_mod.state(screen, cfg, user=user),
+            "title_key": TITLE_KEYS[screen],
             "layout_prefix": LAYOUT_PREFIX[screen],
             "layout_save_url": LAYOUT_SAVE_URL[screen],
         },
@@ -1218,13 +1221,9 @@ async def api_volume(request: Request) -> JSONResponse:
 
 @app.post("/api/funnel/save")
 async def api_funnel_save(request: Request) -> JSONResponse:
-    """The Funnel screen's autosave. Only its own keys, so it can never
-    overwrite the Events form."""
-    form = await request.json()
-    if not isinstance(form, dict):
-        return JSONResponse({"ok": False, "error": "expected a JSON object"}, status_code=400)
-    save({key: form[key] for key in FUNNEL_KEYS + FUNNEL_LAYOUT_KEYS if key in form})
-    return JSONResponse({"ok": True})
+    """The Funnel screen's working copy and its layout. Only its own keys,
+    so it can never overwrite the Events form, and never a saved report."""
+    return await _reports_call(request, lambda body: _screen_save("funnel", body, FUNNEL_LAYOUT_KEYS))
 
 
 @app.post("/api/funnel/sql")
@@ -1300,13 +1299,9 @@ async def api_funnel_run(request: Request) -> JSONResponse:
 
 @app.post("/api/retention/save")
 async def api_retention_save(request: Request) -> JSONResponse:
-    """The Retention screen's autosave. Only its own keys: another table
-    chosen here never becomes Setup's, Events' or Funnel's."""
-    form = await request.json()
-    if not isinstance(form, dict):
-        return JSONResponse({"ok": False, "error": "expected a JSON object"}, status_code=400)
-    save({key: form[key] for key in RETENTION_KEYS + RETENTION_LAYOUT_KEYS if key in form})
-    return JSONResponse({"ok": True})
+    """The Retention screen's working copy and its layout. Only its own keys:
+    another table chosen here never becomes Setup's, Events' or Funnel's."""
+    return await _reports_call(request, lambda body: _screen_save("retention", body, RETENTION_LAYOUT_KEYS))
 
 
 @app.post("/api/retention/sql")
@@ -1422,6 +1417,17 @@ def _report_replace(body: dict[str, Any]) -> dict[str, Any]:
 
 def _report_state(kind: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
     return {"report": reports_mod.state(kind, form=_report_form(body or {}))}
+
+
+def _screen_save(kind: str, body: dict[str, Any], layout_keys: tuple[str, ...]) -> dict[str, Any]:
+    """A report screen's own save: its pane layout as it is, and its form
+    as the working copy, answered with what the strip now says."""
+    layout = {key: body[key] for key in layout_keys if key in body}
+    if layout:
+        save(layout)
+    if not any(key in body for key in REPORT_KEYS[kind]):
+        return {}
+    return {"report": reports_mod.keep_working_copy(kind, body)}
 
 
 @app.post("/api/events/save")

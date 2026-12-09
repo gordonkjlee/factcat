@@ -3,7 +3,7 @@
     Requires: fcReportStrip, report_title
     Context: report
     Provides: #report-strip, #report-name, #report-state, #report-save, #report-menu, #report-ask, .report-strip
-    Used by: index.html, reports.html
+    Used by: index.html, funnel.html, retention.html, reports.html
 #}
 {% set off = 'true' if report.error or not report.id else 'false' %}
     <div id="report-strip" class="report-strip" data-kind="{{ report.kind }}" data-id="{{ report.id }}" data-name="{{ report.name }}" data-state="{{ report.state }}">

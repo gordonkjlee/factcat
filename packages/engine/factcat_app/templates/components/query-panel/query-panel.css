@@ -45,6 +45,13 @@
       justify-content: flex-start;
     }
     form.workspace-form.config-collapsed .col-divider::before { display: none; }
+    /* Folded, the strip is only the tab: the results under it take their own clicks. */
+    form.workspace-form.config-collapsed .col-divider { pointer-events: none; }
+    form.workspace-form.config-collapsed .col-toggle { pointer-events: auto; }
+    /* A hit area from the tab to its flyout, so the pointer never crosses the click-through strip on the way. */
+    form.workspace-form.config-collapsed .col-toggle::after {
+      content: ""; position: absolute; left: 100%; top: 0; bottom: 0; width: 0.6rem;
+    }
     form.workspace-form.config-collapsed .col-toggle {
       width: 1.35rem;
       height: 3.5rem;
