@@ -1,3 +1,8 @@
+{#- The chart's empty state: one cat whose pose follows the query state (wait, running, empty, fail).
+    Requires: setChartEmpty, #chart-empty, #waiting-cat, #empty-copy
+    Provides: CAT, catKind, catGen, prefetchCat, stopCatMotion, setCatSrc, startIdleCat, startRunCat, buildRunDots, .empty-state, .run-dots
+    Used by: index.html, funnel.html, retention.html
+-#}
 const CAT = {
   wait: "/static/waiting.jpg",
   blink: "/static/waiting-blink.jpg",

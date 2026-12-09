@@ -1,3 +1,9 @@
+{#- Event volume: rows per charted event per period, in a pane under the chart and run as its own job.
+    Requires: payload, estimateKey, syncCostGate, resultKey, resultGrain, bucketLabel, chartFurniture, cssToken, applySeps, shortError, setExportEnabled, exportSlug, downloadBlob, flashCopied, formatBytes, bytesLabel, GRAIN_HEADERS, SERIES_COLORS
+    Context: config
+    Provides: CHART_Y_AXIS_PX, volumePaneOpen, runVolume, drawVolume, volumeReset, volumeChartFailed, volumeChartLines, volumeChartBand, volumeEstimateNote, volumeTint, syncVolumeHead, syncVolumeStale, #copy-volume, #volume-summary
+    Used by: index.html
+-#}
 // Event volume pane: rows per charted event per period, its own job beside the
 // chart. `var`, not `let`: the page's stale-note and cost-gate syncs can run
 // before this block during boot.

@@ -5,7 +5,7 @@
   <script src="/static/reports.js"></script>
 {% endblock %}
 {% block extra_css %}
-{% include "_report_strip.css" %}
+{% include "components/report-strip/report-strip.css" %}
     /* The page scrolls, not a box round the table: a row's menu must not be clipped by one. */
     main.reports-page { flex: 1; min-height: 0; overflow: auto; padding: 1.25rem 1.5rem 6rem; }
     .reports-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 0 0.75rem; }

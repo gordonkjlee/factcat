@@ -742,6 +742,10 @@ Three rules the code is held to, so a contribution knows what a review will ask:
 - **A new guard must be shown to fail.** Break the code the way the test's docstring
   names, watch the suite go red, restore. A test that cannot fail is documentation.
 
+Building a screen in the local app starts at the
+[components index](packages/engine/factcat_app/templates/components/README.md): a screen includes
+the shared parts listed there and never rewrites one.
+
 ## Contributing
 
 Bugs and requests go to [Issues](https://github.com/gordonkjlee/factcat/issues); the plan lives in

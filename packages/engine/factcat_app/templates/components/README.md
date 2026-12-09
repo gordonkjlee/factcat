@@ -1,0 +1,37 @@
+# Components
+
+A new screen includes these and never rewrites one: a second copy of a control drifts from
+the first, and every later fix lands on only one of them. A control Events has but no
+component offers is extracted from Events into a new component here, and both pages include it.
+
+Each component is a folder of `{% include %}`-able files named after it. The main file (`.js`,
+else `.html`) opens with a contract: `Requires:` is what the including page must define (a
+function or constant, an element `#id`, or a `{% set %}` variable), `Context:` is what the route
+passes to the template, `Provides:` is what the component defines for the page, and `Used by:`
+is every page that includes it. `tests/test_components.py` holds this index, those contracts and
+the includes to each other.
+
+| Component | For | Page supplies | Used by |
+|---|---|---|---|
+| [mascot](mascot/) | The chart's empty state: one cat whose pose follows the query state | `setChartEmpty(kind)`, `#chart-empty`, `#waiting-cat`, `#empty-copy` | index.html (Events), funnel.html, retention.html |
+| [estimate-chip](estimate-chip/) | Bytes a run would scan, with a gauge against the job cap | `#run-estimate-wrap`, `#run-estimate`, `#run-estimate-bar`, `#run-estimate-fill`, `#bytes_cap_gb` | index.html (Events), funnel.html, retention.html |
+| [mapping-fields](mapping-fields/) | Hidden inputs carrying the Setup mapping and Preferences into a report's form | route context `config`, `prefs` | index.html (Events), funnel.html, retention.html |
+| [mapping-checks](mapping-checks/) | Write-destination and location readiness per warehouse kind | the mapping-fields inputs | index.html (Events), funnel.html, retention.html |
+| [filter-chips](filter-chips/) | Column, operator and value filters on a report card | `chipColumns()`, `formChanged()`, `FILTER_UI` | funnel.html, retention.html |
+| [report-range](report-range/) | A report screen's date range, saved as that screen's own object | `{% set range_label %}` | funnel.html, retention.html |
+| [report-strip](report-strip/) | The saved-report strip: name, state, Save and the actions menu | `fcReportStrip` (static/reports.js), `{% set report_title %}`, route context `report` | index.html (Events), reports.html |
+| [volume-pane](volume-pane/) | Event volume: rows per charted event per period, under the chart | the Events run machinery (`payload`, `estimateKey`, `syncCostGate`, …; full list in the contract) | index.html (Events) |
+
+The filter chips predate that rule: they are a second widget beside Events' filter row, and
+Events' row is the control to extract in their place.
+
+## Shared scripts
+
+Served from `factcat_app/static/` because their URLs are public; a page loads them with
+`<script src>`, not an include.
+
+| Script | For | Used by |
+|---|---|---|
+| `static/save.js` | `post()`, the save toast, and the autosave debounce | index.html (Events), funnel.html, retention.html, reports.html, setup.html, preferences.html |
+| `static/catalog.js` | Cached warehouse lists (event names, columns) with one shared refresh | index.html (Events), funnel.html, retention.html |
+| `static/reports.js` | Saved-report chrome: the actions menu, ask-before-replace, the report strip's behaviour | index.html (Events), reports.html |

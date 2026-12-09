@@ -1,3 +1,8 @@
+{#- The run toolbar's estimate: bytes the query would scan, with a gauge against the job cap.
+    Requires: #run-estimate-wrap, #run-estimate, #run-estimate-bar, #run-estimate-fill, #bytes_cap_gb
+    Provides: formatBytes, bytesLabel, setupCapBytes, estimateGauge, paintEstimate
+    Used by: index.html, funnel.html, retention.html
+-#}
 function formatBytes(n) {
   if (n == null || n === "") return "";
   const units = ["B", "KB", "MB", "GB", "TB"];
