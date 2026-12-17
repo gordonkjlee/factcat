@@ -12,6 +12,8 @@
     form.workspace-form.config-collapsed { grid-template-columns: 0 0 minmax(0, 1fr); }
     form.workspace-form.config-collapsed .filters { display: none; }
     .filters { background: var(--fc-snow); padding: 1.25rem; border-right: 1px solid var(--fc-line); overflow-y: auto; min-height: 0; grid-column: 1; grid-row: 1; }
+    /* A select is as wide as its longest option: a long column name must not leave the panel. */
+    .filters select, .filters input { max-width: 100%; }
     .col-divider { grid-column: 2; grid-row: 1; }
     .results { grid-column: 3; grid-row: 1; }
     .col-divider {

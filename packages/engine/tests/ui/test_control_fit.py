@@ -1,0 +1,117 @@
+"""Controls keep to their panel and to one line; the chart's axis counts in whole numbers.
+
+Names here are longer than the query panel: a select is as wide as its longest
+option unless something caps it.
+
+Mutations that must fail:
+- no width cap on the query panel's controls -> test_a_long_name_stays_inside_the_query_panel
+- no shared control height in the toolbar -> test_the_toolbar_controls_share_a_centre_line
+- an even split of the axis for counts -> test_small_counts_get_whole_axis_ticks
+- no live region round the date hint -> test_notes_that_appear_are_announced
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from .test_explain_controls import BASE, DAYS
+from .test_report_layout import COLUMNS, MAPPING
+
+pytestmark = pytest.mark.ui
+pytest.importorskip("playwright.sync_api")
+
+LONG = "subscription_billing_account_identifier_from_source_system_v2"
+EVENT = "checkout_subscription_payment_method_update_completed_successfully_v2"
+FILTERS = [
+    {"column": LONG, "type": "STRING", "op": "is_any_of", "value": ["GB", EVENT], "value_to": ""},
+    {"column": LONG + "_at", "type": "TIMESTAMP", "op": "on_or_after", "value": "2026-01-01", "value_to": ""},
+]
+CARD = {"mode": "event", "event": EVENT, "filters": FILTERS, "sql": "", "label": ""}
+WIDE = {
+    **MAPPING,
+    "columns": [*COLUMNS, {"name": LONG, "type": "STRING"}, {"name": LONG + "_at", "type": "TIMESTAMP"}],
+    "event_names": [EVENT, "invoice_paid"],
+    "series": [{"event": EVENT, "measure": "total", "filters": FILTERS}],
+    "breakdown_column": LONG, "breakdowns": [{"breakdown_column": LONG}],
+    "funnel_steps": [CARD, CARD], "retention_start": {**CARD, "entry_time": ""}, "retention_return": CARD,
+}
+PANEL = """() => {
+  const panel = document.querySelector('.filters');
+  const edge = panel.getBoundingClientRect().left + panel.clientWidth - parseFloat(getComputedStyle(panel).paddingRight);
+  const seen = [...panel.querySelectorAll('select, input')].filter((el) => el.getBoundingClientRect().width);
+  return {count: seen.length, long: seen.filter((el) => el.value.startsWith('subscription_')).length,
+    past: seen.filter((el) => el.getBoundingClientRect().right > edge + 0.5)
+      .map((el) => (el.id || el.className) + ' ' + Math.round(el.getBoundingClientRect().right - edge))};
+}"""
+CENTRES = """() => {
+  const centre = (el) => { const b = el.getBoundingClientRect(); return [el.id || el.className, Math.round(10 * (b.top + b.height / 2)) / 10]; };
+  return [...document.querySelectorAll('.results-toolbar select, .results-toolbar input, .results-toolbar .seg, .results-toolbar #compare_choice')]
+    .filter((el) => el.getBoundingClientRect().width && !el.closest('#run-row')).map(centre);
+}"""
+
+
+def _open(new_page, base_url, screen, mapping, width=1440):
+    Path(os.environ["FACTCAT_CONFIG"]).write_text(json.dumps(mapping), encoding="utf-8")
+    Path(os.environ["FACTCAT_PREFS"]).write_text(json.dumps({"vocab": "plain"}), encoding="utf-8")
+    page = new_page(viewport={"width": width, "height": 1000})
+    page.route("**/api/event_values", lambda r: r.fulfill(
+        status=200, content_type="application/json",
+        body=json.dumps({"ok": True, "values": mapping["event_names"]})))
+    page.goto(f"{base_url}/{screen}")
+    page.wait_for_load_state("load")
+    page.wait_for_timeout(400)
+    return page
+
+
+@pytest.mark.parametrize("panel_px", [None, 256])
+@pytest.mark.parametrize("screen", ["events", "funnel", "retention"])
+def test_a_long_name_stays_inside_the_query_panel(new_page, base_url, screen, panel_px):
+    page = _open(new_page, base_url, screen, WIDE)
+    if panel_px:
+        page.evaluate("(px) => document.getElementById('f').style.setProperty('--fc-config-col', px + 'px')", panel_px)
+    found = page.evaluate(PANEL)
+    assert found["count"] >= 6 and found["long"] >= 1
+    assert found["past"] == []
+    if screen == "retention":
+        assert page.is_visible("#entry-time")
+
+
+@pytest.mark.parametrize("screen", ["events", "funnel", "retention"])
+def test_the_toolbar_controls_share_a_centre_line(new_page, base_url, screen):
+    # Wide enough for one row, so every control has the same line to sit on.
+    page = _open(new_page, base_url, screen, {**MAPPING, "grain": "day"}, width=1900)
+    centres = page.evaluate(CENTRES)
+    assert len(centres) >= 3
+    ys = [y for _, y in centres]
+    assert max(ys) - min(ys) <= 1, centres
+
+
+def _draw(page, values):
+    rows = [{"bucket": d, "series": "", "value": v, "incomplete": False} for d, v in zip(DAYS, values)]
+    return page.evaluate("""async (rows) => {
+      tableRows = rows; drawChart();
+      await new Promise((r) => setTimeout(r, 100));
+      return chart.scales.y.ticks.map((t) => t.value);
+    }""", rows)
+
+
+def test_small_counts_get_whole_axis_ticks(new_page, base_url):
+    page = _open(new_page, base_url, "events", BASE)
+    for values in ([0] * 7, [0, 1, 2, 3, 1, 0, 2], [7, 6, 5, 4, 3, 2, 1]):
+        ticks = _draw(page, values)
+        assert len(ticks) >= 2 and all(float(t).is_integer() for t in ticks), (values, ticks)
+    ticks = _draw(page, [0.2, 0.4, 0.6, 0.8, 0.5, 0.3, 0.1])
+    assert any(not float(t).is_integer() for t in ticks), "an average keeps its fractions"
+
+
+@pytest.mark.parametrize("screen", ["events", "funnel", "retention"])
+def test_notes_that_appear_are_announced(new_page, base_url, screen):
+    page = _open(new_page, base_url, screen, MAPPING)
+    assert page.get_attribute("#error", "role") == "alert"
+    # The region is there before the words are, or nothing is read out.
+    assert page.evaluate("""() => { const hint = document.getElementById('custom-snap-hint');
+      return hint.hidden && !!hint.parentElement.closest('[role=status]'); }""")
