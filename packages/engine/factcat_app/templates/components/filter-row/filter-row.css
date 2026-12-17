@@ -22,7 +22,7 @@
     .filter-part { flex: 0 1 8.5rem; min-width: 7rem; }
     .filter-pills {
       display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center;
-      flex: 1 1 12rem; min-width: 8rem;
+      box-sizing: border-box; flex: 1 1 12rem; min-width: 8rem;
       border: 1px solid var(--fc-line); background: var(--fc-snow);
       padding: 0.15rem 0.3rem; min-height: 1.75rem;
     }

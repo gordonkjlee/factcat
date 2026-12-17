@@ -81,10 +81,22 @@ def test_a_long_name_stays_inside_the_query_panel(new_page, base_url, screen, pa
         assert page.is_visible("#entry-time")
 
 
+@pytest.mark.parametrize("dates", ["preset", "custom"])
 @pytest.mark.parametrize("screen", ["events", "funnel", "retention"])
-def test_the_toolbar_controls_share_a_centre_line(new_page, base_url, screen):
+def test_the_toolbar_controls_share_a_centre_line(new_page, base_url, screen, dates):
     # Wide enough for one row, so every control has the same line to sit on.
-    page = _open(new_page, base_url, screen, {**MAPPING, "grain": "day"}, width=1900)
+    page = _open(new_page, base_url, screen, {**MAPPING, "grain": "week"}, width=2400)
+    if dates == "custom":
+        page.select_option("#range_choice", "custom")
+        page.select_option("#custom_kind", "absolute")
+        page.fill("#start_date", "2026-11-11")
+        page.fill("#end_date", "2026-11-29")
+        page.focus("#start_date")
+        page.keyboard.press("Escape")
+        page.focus("#end_date")
+        assert page.is_visible("#start_date")
+        if screen == "events":
+            assert page.inner_text("#custom-snap-hint").startswith("Snapped to weeks")
     centres = page.evaluate(CENTRES)
     assert len(centres) >= 3
     ys = [y for _, y in centres]
