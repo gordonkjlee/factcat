@@ -32,6 +32,19 @@ def base_url(tmp_path_factory):
     mp.setattr("factcat_app.main.bootstrap_project", lambda: "synthetic-project")
     mp.setattr("factcat_app.catalog.list_datasets", lambda **_: ["analytics"])
     mp.setattr("factcat_app.catalog.list_tables", lambda **_: ["events"])
+    # A developer's own login must not answer for the made-up project: a real
+    # "denied" is remembered, and every later save then asks Google again.
+    mp.setattr("factcat_app.main._JOB_VERDICTS", {})
+    try:
+        import google.auth
+        from google.auth.exceptions import DefaultCredentialsError
+    except ImportError:
+        pass
+    else:
+        def no_login(*args, **kwargs):
+            raise DefaultCredentialsError("no login in the browser tests")
+
+        mp.setattr(google.auth, "default", no_login)
     from factcat_app.main import app
 
     with socket.socket() as s:
