@@ -28,11 +28,12 @@
     }
     .filter-pill {
       display: inline-flex; align-items: center; gap: 0.15rem;
-      max-width: 12rem; padding: 0.05rem 0.15rem 0.05rem 0.4rem;
+      box-sizing: border-box; max-width: min(12rem, 100%); padding: 0.05rem 0.15rem 0.05rem 0.4rem;
       background: var(--fc-paper); border: 1px solid var(--fc-line);
       font-size: 0.7rem; line-height: 1.2;
     }
     .filter-pill > span {
+      min-width: 0;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .filter-pill button {

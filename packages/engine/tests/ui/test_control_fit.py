@@ -5,6 +5,7 @@ option unless something caps it.
 
 Mutations that must fail:
 - no width cap on the query panel's controls -> test_a_long_name_stays_inside_the_query_panel
+- a value pill wider than its box -> same test, at the narrowest panel
 - no shared control height in the toolbar -> test_the_toolbar_controls_share_a_centre_line
 - an even split of the axis for counts -> test_small_counts_get_whole_axis_ticks
 - no live region round the date hint -> test_notes_that_appear_are_announced
@@ -42,8 +43,8 @@ WIDE = {
 PANEL = """() => {
   const panel = document.querySelector('.filters');
   const edge = panel.getBoundingClientRect().left + panel.clientWidth - parseFloat(getComputedStyle(panel).paddingRight);
-  const seen = [...panel.querySelectorAll('select, input')].filter((el) => el.getBoundingClientRect().width);
-  return {count: seen.length, long: seen.filter((el) => el.value.startsWith('subscription_')).length,
+  const seen = [...panel.querySelectorAll('select, input, .filter-pills, .filter-pill')].filter((el) => el.getBoundingClientRect().width);
+  return {count: seen.length, long: seen.filter((el) => (el.value || '').startsWith('subscription_')).length,
     past: seen.filter((el) => el.getBoundingClientRect().right > edge + 0.5)
       .map((el) => (el.id || el.className) + ' ' + Math.round(el.getBoundingClientRect().right - edge))};
 }"""
