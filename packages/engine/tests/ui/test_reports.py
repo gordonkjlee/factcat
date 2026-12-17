@@ -1191,3 +1191,20 @@ def test_the_new_text_can_be_read(new_page, base_url, theme):
          for x in [float(n) for n in c[c.index("(") + 1:c.index(")")].split(",")[:3]]])
     a, b = sorted([lum(placeholder[0]), lum(placeholder[1])], reverse=True)
     assert (a + 0.05) / (b + 0.05) >= 4.5
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_each_report_is_tagged_with_its_type(new_page, base_url, theme):
+    """A word and a colour of its own per screen, readable in both themes."""
+    prefs_mod.save({"theme": theme})
+    _seed()
+    reports.save_current("retention", {"retention_n_periods": 4}, "Weekly retention")
+    page = _list(new_page, base_url)
+    tags = page.evaluate("""() => [...document.querySelectorAll(".report-kind")].map(
+      (t) => [t.closest("tr").dataset.kindKey, t.textContent, getComputedStyle(t).backgroundColor])""")
+    assert {(key, word) for key, word, _ in tags} == {
+        ("events", "Events"), ("funnel", "Funnel"), ("retention", "Retention")}
+    colours = {key: colour for key, _, colour in tags}
+    assert len(tags) == 4 and len(set(colours.values())) == 3 and "rgba(0, 0, 0, 0)" not in colours.values()
+    for key in colours:
+        assert page.evaluate(CONTRAST, f'.report-kind[data-kind="{key}"]') >= 4.5
