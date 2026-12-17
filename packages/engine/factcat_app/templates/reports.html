@@ -42,12 +42,12 @@
       display: inline-block; padding: 0.1rem 0.45rem; border-radius: 0.2rem; white-space: nowrap;
       font-size: 0.72rem; font-weight: 600; color: var(--fc-kind-ink); background: var(--fc-kind-wash);
     }
-    .report-kind[data-kind="events"] { --fc-kind-ink: #2B5673; --fc-kind-wash: #DDE9F1; }
-    .report-kind[data-kind="funnel"] { --fc-kind-ink: #74426B; --fc-kind-wash: #F1E1EE; }
-    .report-kind[data-kind="retention"] { --fc-kind-ink: #1F6157; --fc-kind-wash: #D9ECE7; }
-    html[data-theme="dark"] .report-kind[data-kind="events"] { --fc-kind-ink: #A9CFE8; --fc-kind-wash: #243B4A; }
-    html[data-theme="dark"] .report-kind[data-kind="funnel"] { --fc-kind-ink: #E5B8DC; --fc-kind-wash: #472F43; }
-    html[data-theme="dark"] .report-kind[data-kind="retention"] { --fc-kind-ink: #9BD6C9; --fc-kind-wash: #1F423C; }
+    .report-kind[data-kind-key="events"] { --fc-kind-ink: #2B5673; --fc-kind-wash: #DDE9F1; }
+    .report-kind[data-kind-key="funnel"] { --fc-kind-ink: #74426B; --fc-kind-wash: #F1E1EE; }
+    .report-kind[data-kind-key="retention"] { --fc-kind-ink: #1F6157; --fc-kind-wash: #D9ECE7; }
+    html[data-theme="dark"] .report-kind[data-kind-key="events"] { --fc-kind-ink: #A9CFE8; --fc-kind-wash: #243B4A; }
+    html[data-theme="dark"] .report-kind[data-kind-key="funnel"] { --fc-kind-ink: #E5B8DC; --fc-kind-wash: #472F43; }
+    html[data-theme="dark"] .report-kind[data-kind-key="retention"] { --fc-kind-ink: #9BD6C9; --fc-kind-wash: #1F423C; }
     .reports-fixed { color: var(--fc-slate); }
     .callout .reports-path { margin-top: 0.35rem; overflow-wrap: anywhere; }
     .reports-empty p { margin: 0 0 0.6rem; font-size: 0.84rem; }
@@ -117,7 +117,7 @@
           {% if row.open == "changed" %}<span class="report-chip changed">open · unsaved changes</span>
           {% elif row.open %}<span class="report-chip">open</span>{% endif %}
         </td>
-        <td><span class="report-kind" data-kind="{{ row.kind }}">{{ row.kind_label }}</span></td>
+        <td><span class="report-kind" data-kind-key="{{ row.kind }}">{{ row.kind_label }}</span></td>
         <td>{{ row.dates }}{% if row.fixed %} <span class="reports-fixed">· fixed dates</span>{% endif %}</td>
         <td>{{ row.saved_label }}</td>
         <td class="menu-cell">

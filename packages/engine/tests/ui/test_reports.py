@@ -1207,4 +1207,4 @@ def test_each_report_is_tagged_with_its_type(new_page, base_url, theme):
     colours = {key: colour for key, _, colour in tags}
     assert len(tags) == 4 and len(set(colours.values())) == 3 and "rgba(0, 0, 0, 0)" not in colours.values()
     for key in colours:
-        assert page.evaluate(CONTRAST, f'.report-kind[data-kind="{key}"]') >= 4.5
+        assert page.evaluate(CONTRAST, f'.report-kind[data-kind-key="{key}"]') >= 4.5
