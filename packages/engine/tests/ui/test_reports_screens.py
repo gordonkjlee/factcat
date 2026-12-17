@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import json
 import os
-import time
 from pathlib import Path
 
 import pytest
@@ -161,7 +160,7 @@ def test_the_menu_by_mouse_and_keyboard(new_page, base_url, screen):
     page.keyboard.press("ArrowDown")
     page.keyboard.press("Enter")
     for _ in range(30):
-        if len(_stored()) == 3:
+        if len(_stored()) == 3 and _strip(page)["id"] == _stored()[2]["id"]:
             break
         page.wait_for_timeout(100)
     assert len(_stored()) == 3 and _strip(page)["id"] == _stored()[2]["id"]
@@ -436,12 +435,13 @@ def _folded(new_page, base_url, screen):
     return s, prefix
 
 
-def _saved_layout(prefix, check):
+def _saved_layout(page, prefix, check):
+    # Waits in the page: a sleep here would also stop the route that lets the save through.
     for _ in range(30):
         cfg = load()
         if check(cfg, prefix):
             return cfg
-        time.sleep(0.1)
+        page.wait_for_timeout(100)
     return load()
 
 
@@ -460,7 +460,7 @@ def test_the_folded_tab_drags_the_panel_open_and_the_width_is_saved(new_page, ba
     assert page.locator(".filters").is_visible()
     width = page.locator(".filters").bounding_box()["width"]
     assert width >= 256
-    cfg = _saved_layout(prefix, lambda c, p: c.get(p + "layout_config_px", 0) >= 256)
+    cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_px", 0) >= 256)
     assert cfg[prefix + "layout_config_px"] >= 256 and cfg[prefix + "layout_config_collapsed"] is False
     assert s.errors == []
 
@@ -479,7 +479,7 @@ def test_the_pointer_reaches_the_flyout_from_the_folded_tab(new_page, base_url, 
     page.mouse.up()
     assert page.locator(".filters").is_visible()
     assert page.locator(".filters").bounding_box()["width"] > 400
-    cfg = _saved_layout(prefix, lambda c, p: c.get(p + "layout_config_px", 0) > 400)
+    cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_px", 0) > 400)
     assert cfg[prefix + "layout_config_collapsed"] is False and s.errors == []
 
 
@@ -493,5 +493,5 @@ def test_a_double_click_on_the_folded_tab_opens_the_panel(new_page, base_url, sc
     page.dblclick("#config-toggle")
     page.wait_for_timeout(200)
     assert page.locator(".filters").is_visible()
-    cfg = _saved_layout(prefix, lambda c, p: c.get(p + "layout_config_collapsed") is False)
+    cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_collapsed") is False)
     assert cfg[prefix + "layout_config_collapsed"] is False and s.errors == []
