@@ -42,7 +42,7 @@
     #src-tz-wrap label { margin: 0; font-size: 0.75rem; }
     #src-tz-wrap select { width: auto; margin: 0; }
     #source-box .hint { margin: 0.45rem 0 0; }
-    #entry-time { width: auto; min-width: 0; margin: 0 0.15rem; padding: 0.1rem 0.3rem; font-size: 0.72rem; }
+    #entry-time { width: auto; min-width: 0; margin: 0; padding: 0.1rem 0.3rem; font-size: 0.72rem; }
     .results-toolbar .toolbar-field .toolbar-cluster input[type="number"] { width: 4rem; margin: 0; }
     .seg { display: inline-flex; border: 1px solid var(--fc-line); border-radius: 0.4rem; overflow: hidden; }
     .seg button {
@@ -177,7 +177,7 @@
         </div>
         <div class="card-filters event-card-filters"></div>
       </section>
-      <p class="hint" id="start-hint"><span id="entry-time-wrap">Entry time:<select id="entry-time" aria-label="Entry time"></select>· </span><span id="start-hint-text"></span></p>
+      <p class="hint" id="start-hint"><span id="entry-time-wrap">Entry time: <select id="entry-time" aria-label="Entry time"></select>· </span><span id="start-hint-text"></span></p>
       </div>
     </section>
 
@@ -197,7 +197,7 @@
       <p class="hint" id="return-hint"></p>
       </div>
     </section>
-    <p id="error"></p>
+    <p id="error" role="alert"></p>
   </div>
 {% include "components/query-panel/query-panel.html" %}
   <div class="results"{% if config.retention_layout_chart_px %} style="--fc-chart-px: {{ config.retention_layout_chart_px }}px"{% endif %}>

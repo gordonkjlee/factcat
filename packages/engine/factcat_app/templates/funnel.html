@@ -75,7 +75,7 @@
 {% set add_id = "add-step" %}{% set add_label = "Add step" %}{% include "components/event-card/add-card.html" %}
       </div>
     </section>
-    <p id="error"></p>
+    <p id="error" role="alert"></p>
   </div>
 {% include "components/query-panel/query-panel.html" %}
   <div class="results"{% if config.funnel_layout_chart_px %} style="--fc-chart-px: {{ config.funnel_layout_chart_px }}px"{% endif %}>
@@ -692,7 +692,7 @@ function drawChart(rows) {
       interaction: {mode: "index", intersect: false},
       scales: {
         x: {stacked: true, ticks: {color: ink, maxRotation: 60, autoSkip: false}, border: {color: line}, grid: {display: false}},
-        y: {stacked: true, beginAtZero: true, ticks: {color: ink, callback: (v) => fmtInt(v)}, border: {color: line}, grid: {color: line}},
+        y: {stacked: true, beginAtZero: true, ticks: {color: ink, precision: 0, callback: (v) => fmtInt(v)}, border: {color: line}, grid: {color: line}},
       },
       plugins: {
         legend: {display: false},

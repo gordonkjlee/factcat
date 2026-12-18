@@ -13,7 +13,7 @@
     .compare-field { position: relative; }
     .results-toolbar #compare_choice {
       display: flex; align-items: center; justify-content: space-between; gap: 0.35rem;
-      box-sizing: border-box; width: 9.5rem; margin: 0; padding: 0.4rem 0.5rem;
+      box-sizing: border-box; width: 9.5rem; height: var(--fc-control-h); margin: 0; padding: 0.4rem 0.5rem;
       border: 1px solid var(--fc-line); border-radius: 0;
       background: var(--fc-snow); color: var(--fc-ink);
       font-size: 0.8rem; line-height: normal; text-align: left; cursor: default;
@@ -205,7 +205,6 @@
     #result-table tr.incomplete td { color: var(--fc-slate); font-style: italic; }
     #result-table td.no-change { color: var(--fc-slate); }
     #compare-note .linkish { margin: 0; }
-    #custom-snap-hint { margin: 0.35rem 0 0; }
 {% endblock %}
 {% block body %}
 <main class="workspace">
@@ -355,7 +354,7 @@
     </div>
     </div>
     </section>
-    <p id="error"></p>
+    <p id="error" role="alert"></p>
   </div>
 {% include "components/query-panel/query-panel.html" %}
   <div class="results"{% if config.layout_chart_px %} style="--fc-chart-px: {{ config.layout_chart_px }}px"{% endif %}>
@@ -3327,6 +3326,8 @@ function drawChart() {
     });
   }
   const compared = datasets.length > current;
+  // Counts get whole ticks; an even split of the axis would mark 0.6 of an event.
+  const wholeValues = datasets.every((ds) => ds.data.every((v) => v == null || Number.isInteger(Number(v))));
   const comparedLine = (ctx) => {
     const ds = ctx.dataset;
     const row = ds.fcRows[ctx.dataIndex];
@@ -3356,7 +3357,7 @@ function drawChart() {
           ticks: {
             color: furn.ink,
             callback: (v) => formatValue(v),
-            count: gridMode === "minor" ? 9 : 6,
+            ...(wholeValues ? { precision: 0, maxTicksLimit: gridMode === "minor" ? 9 : 6 } : { count: gridMode === "minor" ? 9 : 6 }),
           },
           border: { color: furn.line },
           grid: {

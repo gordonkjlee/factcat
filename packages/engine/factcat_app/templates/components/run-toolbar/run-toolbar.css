@@ -1,3 +1,8 @@
+    /* One height for every control, and for a checkbox's line, so they share a centre line. */
+    .results-toolbar { --fc-control-h: 2.0625rem; }
+    .results-toolbar select, .results-toolbar input[type="number"], .results-toolbar input[type="date"],
+    .results-toolbar .seg { box-sizing: border-box; height: var(--fc-control-h); }
+    .results-toolbar .toolbar-cluster { min-height: var(--fc-control-h); }
     .results-toolbar {
       display: flex;
       flex-wrap: wrap;
