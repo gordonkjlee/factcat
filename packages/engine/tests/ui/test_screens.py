@@ -43,29 +43,42 @@ def test_screen(new_page, base_url, name, width, scheme):
     assert not overflow, "horizontal overflow"
 
 
-_CONTRAST = """() => {
-  const rgb = (c) => c.match(/[\\d.]+/g).slice(0, 3).map(Number);
+_CONTRAST = """(sel) => {
+  // rgb()/rgba() give 0-255 channels; color-mix() computes to color(srgb ...) with 0-1 channels.
+  const rgba = (c) => {
+    const v = c.replace(/^color\\(srgb/, "").match(/[\\d.]+/g).map(Number);
+    const k = c.startsWith("color(") ? 255 : 1;
+    return [v[0] * k, v[1] * k, v[2] * k, v.length > 3 ? v[3] : 1];
+  };
   const lum = ([r, g, b]) => [r, g, b].map((v) => {
     v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
-  const label = document.querySelector(".rail-setup");
-  const fg = lum(rgb(getComputedStyle(label).color));
-  const bg = lum(rgb(getComputedStyle(document.querySelector(".rail")).backgroundColor));
-  return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+  // The label sits on its own background (the hover wash) laid over the rail.
+  const rail = rgba(getComputedStyle(document.querySelector(".rail")).backgroundColor);
+  const item = document.querySelector(sel);
+  const own = rgba(getComputedStyle(item).backgroundColor);
+  const bg = rail.slice(0, 3).map((c, i) => own[i] * own[3] + c * (1 - own[3]));
+  const fg = lum(rgba(getComputedStyle(item).color));
+  const back = lum(bg);
+  return (Math.max(fg, back) + 0.05) / (Math.min(fg, back) + 0.05);
 }"""
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_the_setup_entry_reads_on_the_rail_before_a_mapping(new_page, base_url, scheme):
     """The rail is dark in both themes. Mutation: colour the entry with the
-    theme's snow again and the dark case drops to about 1:1."""
+    theme's snow again and the dark case drops to about 1:1; a light hover wash fails it too."""
     Path(os.environ["FACTCAT_PREFS"]).write_text(json.dumps({"theme": scheme}), encoding="utf-8")
     page = new_page(viewport={"width": 1440, "height": 900})
     page.goto(base_url + "/events")
     assert page.locator(".rail-setup.needs-mapping").count() == 1
-    assert page.evaluate(_CONTRAST) >= 4.5
+    assert page.evaluate(_CONTRAST, ".rail-setup") >= 4.5
+    assert page.evaluate(_CONTRAST, ".rail") >= 4.5  # what a bare node on the rail inherits
     page.hover(".rail-item[href='/funnel']")
-    assert page.evaluate(_CONTRAST.replace(".rail-setup", ".rail-item[href='/funnel']")) >= 4.5
+    page.wait_for_timeout(200)
+    hovered = page.evaluate(_CONTRAST, ".rail-item[href='/funnel']")
+    print(f"{scheme}: setup {page.evaluate(_CONTRAST, '.rail-setup'):.2f}, hovered {hovered:.2f}")
+    assert hovered >= 4.5
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
