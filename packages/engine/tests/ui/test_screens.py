@@ -66,3 +66,13 @@ def test_the_setup_entry_reads_on_the_rail_before_a_mapping(new_page, base_url, 
     assert page.evaluate(_CONTRAST) >= 4.5
     page.hover(".rail-item[href='/funnel']")
     assert page.evaluate(_CONTRAST.replace(".rail-setup", ".rail-item[href='/funnel']")) >= 4.5
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_setup_entry_keeps_ink_on_ochre_while_open(new_page, base_url, scheme):
+    """Mutation: drop :not(.active) and the open Setup entry turns pale on ochre."""
+    Path(os.environ["FACTCAT_PREFS"]).write_text(json.dumps({"theme": scheme}), encoding="utf-8")
+    page = new_page(viewport={"width": 1440, "height": 900})
+    page.goto(base_url + "/setup")
+    assert page.locator(".rail-setup.active.needs-mapping").count() == 1
+    assert page.evaluate("getComputedStyle(document.querySelector('.rail-setup')).color") == "rgb(28, 25, 23)"
