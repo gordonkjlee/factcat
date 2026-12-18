@@ -276,7 +276,11 @@ def test_a_tab_left_behind_is_told_and_does_not_write_over_the_open_report(new_p
     _settle(page)
     assert _strip(page)["id"] == other["id"] and page.input_value("#grain") == "month"
     page.select_option("#grain", "week")
-    _settle(page)
+    # The autosave is debounced; on a busy machine it can land after any fixed wait.
+    for _ in range(50):
+        if load()["grain"] == "week":
+            break
+        page.wait_for_timeout(100)
     assert load()["grain"] == "week" and load()["open_report_events"] == other["id"]
     assert not page.evaluate("() => document.getElementById('status').classList.contains('fail')")
     assert ev.errors == []
