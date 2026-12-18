@@ -80,7 +80,7 @@
       border-radius: 0.3rem;
     }
     .rail-item:hover {
-      color: var(--fc-snow);
+      color: #FFFCF7;
       background: color-mix(in srgb, var(--fc-ochre) 28%, transparent);
     }
     .rail-item.active {
@@ -95,7 +95,8 @@
       display: block;
       margin: 0 auto 0.15rem;
     }
-    .rail-item.needs-mapping { color: var(--fc-snow); }
+    /* The rail is dark in both themes, so its bright text is fixed, not the theme's snow. */
+    .rail-item.needs-mapping { color: #FFFCF7; }
     .rail-badge {
       display: block;
       width: 0.45rem;

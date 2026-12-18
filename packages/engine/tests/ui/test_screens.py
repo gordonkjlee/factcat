@@ -41,3 +41,28 @@ def test_screen(new_page, base_url, name, width, scheme):
     page.screenshot(path=str(OUT / f"{name}-{width}-{scheme}.png"), full_page=True)
     assert errors == [], errors
     assert not overflow, "horizontal overflow"
+
+
+_CONTRAST = """() => {
+  const rgb = (c) => c.match(/[\\d.]+/g).slice(0, 3).map(Number);
+  const lum = ([r, g, b]) => [r, g, b].map((v) => {
+    v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const label = document.querySelector(".rail-setup");
+  const fg = lum(rgb(getComputedStyle(label).color));
+  const bg = lum(rgb(getComputedStyle(document.querySelector(".rail")).backgroundColor));
+  return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_setup_entry_reads_on_the_rail_before_a_mapping(new_page, base_url, scheme):
+    """The rail is dark in both themes. Mutation: colour the entry with the
+    theme's snow again and the dark case drops to about 1:1."""
+    Path(os.environ["FACTCAT_PREFS"]).write_text(json.dumps({"theme": scheme}), encoding="utf-8")
+    page = new_page(viewport={"width": 1440, "height": 900})
+    page.goto(base_url + "/events")
+    assert page.locator(".rail-setup.needs-mapping").count() == 1
+    assert page.evaluate(_CONTRAST) >= 4.5
+    page.hover(".rail-item[href='/funnel']")
+    assert page.evaluate(_CONTRAST.replace(".rail-setup", ".rail-item[href='/funnel']")) >= 4.5
