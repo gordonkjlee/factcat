@@ -51,6 +51,7 @@ from .layout import (
 from .extras import extra_commands, install_command, run_install
 from .config import (
     FUNNEL_KEYS,
+    EVENTS_LAYOUT_KEYS,
     FUNNEL_LAYOUT_KEYS,
     LAYOUT_PREFIX,
     LAYOUT_SAVE_URL,
@@ -642,15 +643,16 @@ def preferences(request: Request) -> HTMLResponse:
     )
 
 
-_CACHE_ONLY = frozenset({"catalog_lists"})
+# Posts that are not the mapping: the picker-list cache and Events' pane layout.
+_NOT_MAPPING = frozenset({"catalog_lists", *EVENTS_LAYOUT_KEYS})
 
 
 @app.post("/api/save")
 async def api_save(request: Request) -> JSONResponse:
     form = await request.json()
-    # The picker-list cache is not the mapping: a denied login must not keep a
-    # refetched list out of the file, and no await here keeps list posts in order.
-    if not (isinstance(form, dict) and set(form) <= _CACHE_ONLY):
+    # A denied login must not keep a refetched list or a folded pane out of the
+    # file, and no await here keeps those posts in order.
+    if not (isinstance(form, dict) and set(form) <= _NOT_MAPPING):
         refusal = await run_in_threadpool(_job_refusal, form)
         if refusal:
             return JSONResponse({"ok": False, "error": refusal})

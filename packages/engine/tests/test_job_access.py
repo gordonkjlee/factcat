@@ -415,6 +415,26 @@ def test_a_refetched_picker_list_is_written_while_the_mapping_is_denied(monkeypa
     assert json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8")).get("database") != "DB"
 
 
+def test_a_folded_pane_is_kept_without_asking_the_warehouse(monkeypatch, tmp_path):
+    """Events' layout is not the mapping. Mutation: put a layout-only post through
+    the job gate again and the fold is refused after a fresh probe."""
+    client = _client(monkeypatch, tmp_path)
+    body = {"kind": "bigquery", "project": "p", "dataset": "d"}
+    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "ok"})
+    assert client.post("/api/save", json=body).json()["ok"] is True
+    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "denied", "project": "p"})
+    client.post("/api/job_access", json=body)
+    probes = []
+    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: probes.append(1) or {"status": "denied", "project": "p"})
+    for patch in ({"pane_sql_open": False}, {"layout_config_collapsed": True}, {"layout_chart_px": 300}):
+        assert client.post("/api/save", json=patch).json()["ok"] is True
+    assert probes == []
+    stored = json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8"))
+    assert stored["pane_sql_open"] is False and stored["layout_config_collapsed"] is True
+    # A layout key beside a mapping key is still a mapping save, and still refused.
+    assert client.post("/api/save", json={"pane_sql_open": True, "dataset": "x"}).json()["ok"] is False
+
+
 def test_snowflake_denial_blocks_save_with_role_and_warehouse_named(monkeypatch, tmp_path):
     client = _client(monkeypatch, tmp_path)
     body = {"kind": "snowflake", "account": "xy", "user": "U", "role": "R", "warehouse": "WH"}
