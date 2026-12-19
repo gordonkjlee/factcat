@@ -331,6 +331,18 @@ def test_an_expression_filter_is_shown_as_its_sql():
     assert chart_subtitle(form)[0]["parts"] == [{"sql": "amount > 10"}]
 
 
+
+def test_one_filter_typed_two_ways_is_still_shared():
+    """Mutation: key filters by their raw clause text again and the filter is
+    named on both series instead of once in the subtitle."""
+    form = {**FORM, "series": _cards([{"expr": "amount>10"}, IOS], [{"expr": "amount  >  10"}, ANDROID])}
+    assert series_labels(form) == ["page_view · platform is iOS", "page_view · platform is Android"]
+    assert chart_subtitle(form)[0]["parts"] == [{"sql": "amount>10"}]
+    form = {**FORM, "series": _cards([{"expr": "a > 1 and b < 2"}], [{"expr": "a > 1 AND b < 2"}])}
+    assert series_labels(form) == ["page_view", "page_view (2)"]
+    form = {**FORM, "series": _cards([{"expr": "amount > 10"}], [{"expr": "amount > 11"}])}
+    assert series_labels(form) == ["page_view · amount > 10", "page_view · amount > 11"]
+
 # --- Footnotes --------------------------------------------------------------------
 
 

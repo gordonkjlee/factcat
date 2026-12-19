@@ -255,6 +255,7 @@ RETENTION_KEYS = (
 # these as well, and a saved report never holds them.
 LAYOUT_PREFIX = {"events": "", "funnel": "funnel_", "retention": "retention_"}
 LAYOUT_SAVE_URL = {"events": "/api/save", "funnel": "/api/funnel/save", "retention": "/api/retention/save"}
+EVENTS_LAYOUT_KEYS = tuple(k for k in DEFAULTS if k.startswith(("pane_", "layout_config_", "layout_chart_")))
 FUNNEL_LAYOUT_KEYS = tuple(k for k in DEFAULTS if k.startswith(("funnel_pane_", "funnel_layout_")))
 RETENTION_LAYOUT_KEYS = tuple(k for k in DEFAULTS if k.startswith(("retention_pane_", "retention_layout_")))
 # Catalog calls the Retention screen makes about its own table carry this

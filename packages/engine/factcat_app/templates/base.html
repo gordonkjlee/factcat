@@ -12,6 +12,8 @@
       --fc-ink-soft: #44403C;
       --fc-paper: #F4EFE6;
       --fc-snow: #FFFCF7;
+      /* Text on the rail, which is dark in both themes: never overridden below. */
+      --fc-on-rail: #FFFCF7;
       --fc-slate: #5C6B73;
       --fc-slate-deep: #3D4A52;
       --fc-ochre: #C4841D;
@@ -55,7 +57,7 @@
       width: 4.5rem;
       flex-shrink: 0;
       background: var(--fc-slate-deep);
-      color: var(--fc-snow);
+      color: var(--fc-on-rail);
       display: flex;
       flex-direction: column;
       align-items: stretch;
@@ -80,7 +82,7 @@
       border-radius: 0.3rem;
     }
     .rail-item:hover {
-      color: var(--fc-snow);
+      color: var(--fc-on-rail);
       background: color-mix(in srgb, var(--fc-ochre) 28%, transparent);
     }
     .rail-item.active {
@@ -95,7 +97,7 @@
       display: block;
       margin: 0 auto 0.15rem;
     }
-    .rail-item.needs-mapping { color: var(--fc-snow); }
+    .rail-item.needs-mapping:not(.active) { color: var(--fc-on-rail); }
     .rail-badge {
       display: block;
       width: 0.45rem;

@@ -41,6 +41,7 @@ from factcat.dialects import (
     splice_placeholders,
 )
 from factcat_app.config import DEFAULTS, WAREHOUSE_KINDS
+import sqlglot
 from sqlglot import exp
 from .filters import (
     EXACT_STRING_OPS,
@@ -2928,21 +2929,30 @@ def _filter_value_words(row: dict[str, Any], op: str) -> str:
 
 
 def filter_words(row: dict[str, Any], form: dict[str, Any]) -> tuple[str, list[Segment], str] | None:
-    """One filter as ``(sql, plain, sql shown)``; None for a row with nothing set.
+    """One filter as ``(identity, plain, sql shown)``; None for a row with nothing set.
 
-    The generated SQL text is also the filter's identity: two series share a
-    filter when they compile it to the same clause.
+    The identity is the generated clause as sqlglot prints it: two series share
+    a filter when theirs match, whatever spacing or keyword case was typed.
     """
     sql = _filter_clause(row, form)
     if not sql:
         return None
-    shown = apply_sql_keyword_case(sql, form_kind(form), form_wording(form)[1])
+    kind = form_kind(form)
+    key = _clause_identity(sql, kind)
+    shown = apply_sql_keyword_case(sql, kind, form_wording(form)[1])
     if str(row.get("expr") or "").strip():
-        return sql, [{"sql": sql}], shown
+        return key, [{"sql": sql}], shown
     op = str(row.get("op") or "is").strip().lower()
     label = str(FILTER_OP_META[op]["label"]).replace(" (inclusive)", "")
     words = " ".join(w for w in (_filter_subject(row), label, _filter_value_words(row, op)) if w)
-    return sql, [{"text": words}], shown
+    return key, [{"text": words}], shown
+
+
+def _clause_identity(sql: str, kind: str) -> str:
+    try:
+        return sqlglot.parse_one(sql, read=kind).sql(dialect=kind)
+    except Exception:  # noqa: BLE001 - a clause sqlglot cannot read still has its own text
+        return " ".join(sql.split())
 
 
 def _unit_filter_words(unit: dict[str, Any], form: dict[str, Any]) -> list[tuple[str, list[Segment], str]]:
