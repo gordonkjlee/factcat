@@ -380,10 +380,17 @@ function formIncomplete(body) {
   if (!noLimit() && windowDays() == null) return "Complete within must be 1 to 365 days";
   return rangeIncomplete(body.funnel_range);
 }
-// The strip keeps the working copy, never a saved report; a half-typed window waits.
+// The working copy holds a half-typed window at its last whole value, so other edits still keep.
+let wholeWindow = String(windowDays() || 7);
+function keepable() {
+  const d = payload();
+  if (noLimit()) return d;
+  if (windowDays() != null) wholeWindow = String(d.funnel_window_days);
+  else d.funnel_window_days = wholeWindow;
+  return d;
+}
 const reportStrip = fcReportStrip({
-  kind: "funnel", form: payload, title: chartTitle, saveUrl: "/api/funnel/save",
-  ready: () => windowDays() != null || noLimit(),
+  kind: "funnel", form: payload, title: chartTitle, saveUrl: "/api/funnel/save", keepable: keepable,
 });
 
 // --- Estimate and cost gate -------------------------------------------
