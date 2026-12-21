@@ -875,7 +875,7 @@ function formIncomplete(body) {
 }
 // The working copy holds a half-typed period at its last whole value, so other edits still keep.
 const whole = {period: Number(saved.periodDays) || 1, periods: Number(saved.nPeriods) || 7};
-function keepable() {
+function keepWholePeriods() {
   const d = payload();
   if (periodDays() != null) whole.period = d.retention_period_days;
   else d.retention_period_days = whole.period;
@@ -884,7 +884,7 @@ function keepable() {
   return d;
 }
 const reportStrip = fcReportStrip({
-  kind: "retention", form: payload, title: chartTitle, saveUrl: "/api/retention/save", keepable: keepable,
+  kind: "retention", form: payload, title: chartTitle, saveUrl: "/api/retention/save", keepable: keepWholePeriods,
 });
 
 // --- Estimate and cost gate -------------------------------------------
