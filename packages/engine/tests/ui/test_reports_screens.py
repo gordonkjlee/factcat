@@ -375,14 +375,17 @@ def test_a_stored_range_reads_back_as_the_server_reads_it(new_page, base_url):
     s = _open(new_page, base_url, "funnel")
     wrong = []
     for unit in ("day", "hour", "week", "month"):
-        for include in (None, True, False, "false"):
+        for include, exclude in ((None, None), (True, None), (False, None), ("false", None),
+                                 (None, True), (None, False), (None, "true")):
             obj = {"range_mode": "last", "range_n": 4, "range_unit": unit}
             if include is not None:
                 obj["include_current"] = include
+            if exclude is not None:
+                obj["exclude_current"] = exclude
             read = s.page.evaluate("(r) => savedRangeKeys(r)", obj)
             if read["include_current"] is not reports._range_object(obj)["include"] or (
                     read["exclude_current"] is read["include_current"]):
-                wrong.append((unit, include, read["include_current"]))
+                wrong.append((unit, include, exclude, read["include_current"]))
     assert wrong == []
 
 

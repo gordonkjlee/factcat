@@ -1276,14 +1276,17 @@ def test_what_the_funnel_and_retention_pages_derive_is_not_a_change(client, kind
 
 
 @pytest.mark.parametrize("unit", ["day", "hour", "week", "month", "quarter", "year"])
-@pytest.mark.parametrize("include", [None, True, False, "false"])
-def test_a_stored_range_reads_back_the_way_the_run_reads_it(unit, include):
+@pytest.mark.parametrize(("include", "exclude"), [
+    (None, None), (True, None), (False, None), ("false", None), (None, True), (None, False)])
+def test_a_stored_range_reads_back_the_way_the_run_reads_it(unit, include, exclude):
     """Mutation: a missing include taken as true whatever the unit (the old default) -> red on week."""
     from factcat_app.query import _include_current, _report_range_form
 
     obj = {"range_mode": "last", "range_n": 4, "range_unit": unit}
     if include is not None:
         obj["include_current"] = include
+    if exclude is not None:
+        obj["exclude_current"] = exclude
     ran = _include_current(_report_range_form({"funnel_range": obj}, "funnel_range"), "day", unit)
     assert reports._range_object(obj)["include"] is ran
 

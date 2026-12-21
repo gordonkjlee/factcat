@@ -3,10 +3,11 @@
 function savedRangeKeys(r) {
   const out = Object.assign({range_mode: "last", range_n: 30, range_unit: "day"}, r || {});
   // A missing include follows the unit as the run does; the control seeds a day range from exclude_current.
+  const on = (v) => [true, "true", "on", "1", 1].includes(v);
   const inc = out.include_current;
-  out.include_current = inc == null || inc === ""
-    ? ["day", "hour"].includes(String(out.range_unit).toLowerCase())
-    : [true, "true", "on", "1", 1].includes(inc);
+  if (inc != null && inc !== "") out.include_current = on(inc);
+  else if (out.exclude_current != null) out.include_current = !on(out.exclude_current);
+  else out.include_current = ["day", "hour"].includes(String(out.range_unit).toLowerCase());
   out.exclude_current = !out.include_current;
   return out;
 }
