@@ -12,9 +12,15 @@ Mutations that must fail:
   them): ``test_every_control_marks_the_report_changed``. Each screen reaches
   the check twice, through its own ``formChanged`` and through the listeners
   under every control, so either one dropped alone leaves the walk green;
-- the strip writes a half-typed form into the working copy (``ready`` ignored
-  in ``fcReportStrip``):
-  ``test_a_half_typed_window_is_not_kept_until_it_is_whole``;
+- the strip keeps a half-typed field as typed (``keepable`` ignored in
+  ``fcReportStrip``), or holds the whole form back again:
+  ``test_a_half_typed_field_keeps_its_last_whole_value_and_other_edits_keep[funnel]``
+  and ``[retention]``;
+- the strip judges a half-typed form as typed while keeping it whole (the ``state``
+  post sends ``form``): ``test_a_saved_report_reads_the_same_with_a_field_half_typed_however_it_got_there``;
+- a stored range with no include reads back as including the current week
+  (``savedRangeKeys`` ignores the unit):
+  ``test_a_stored_range_reads_back_as_the_server_reads_it``;
 - the title stays the automatic one once typed (the ``input`` listener in
   chart-title.js): ``test_the_title_round_trip[retention]``;
 - the menu runs wider than the results column again (the ``100cqw`` cap off
@@ -33,7 +39,7 @@ from pathlib import Path
 import pytest
 
 from factcat_app import reports
-from factcat_app.config import load
+from factcat_app.config import TITLE_KEYS, load
 
 from .test_report_layout import MAPPING as SCREEN_MAPPING
 from .test_report_layout import OTHER_SOURCE, Screen, _Fake
@@ -331,7 +337,69 @@ def test_every_control_marks_the_report_changed(new_page, base_url, screen):
     assert s.runs == [] and s.errors == []
 
 
-def test_a_half_typed_window_is_not_kept_until_it_is_whole(new_page, base_url):
+# Screen, the field typed in, the key it is kept under, and what puts the field on screen first.
+HALF_TYPED = {
+    "funnel": ("funnel", "#window_days", "funnel_window_days", None),
+    "retention": ("retention", "#n_periods", "retention_n_periods", None),
+    "retention-period": ("retention", "#period_days", "retention_period_days",
+                         lambda p: (p.select_option("#period_choice", "custom"), p.fill("#period_days", "35"),
+                                    p.press("#period_days", "Tab"))),
+}
+
+
+@pytest.mark.parametrize("case", list(HALF_TYPED))
+def test_a_half_typed_field_keeps_its_last_whole_value_and_other_edits_keep(new_page, base_url, case):
+    screen, field, key, setup = HALF_TYPED[case]
+    s = _open(new_page, base_url, screen)
+    page = s.page
+    if setup:
+        setup(page)
+        _settle(page)
+    whole = page.input_value(field)
+    page.fill(field, "")
+    page.fill("#chart-title", "Typed while the field was empty")
+    _settle(page)
+    stored = load()
+    assert str(stored[key]) == str(whole)
+    assert stored[TITLE_KEYS[screen]] == "Typed while the field was empty"
+    # Leaving straight after another edit, with the field still empty, keeps that edit too.
+    page.fill("#chart-title", "Typed just before leaving")
+    page.goto(base_url + "/reports")
+    page.wait_for_load_state("load")
+    stored = load()
+    assert str(stored[key]) == str(whole)
+    assert stored[TITLE_KEYS[screen]] == "Typed just before leaving"
+    assert s.errors == []
+
+
+@pytest.mark.parametrize("screen", SCREENS)
+def test_a_saved_report_reads_the_same_with_a_field_half_typed_however_it_got_there(new_page, base_url, screen):
+    """Mutation: the strip judges the typed form when there is nothing new to keep -> red."""
+    field = HALF_TYPED[screen][1]
+    s = _open(new_page, base_url, screen)
+    page = s.page
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    choice = page.input_value("#range_choice")
+    other = page.evaluate("[...document.querySelectorAll('#range_choice option')].map((o) => o.value)"
+                          ".find((v) => v && v !== document.getElementById('range_choice').value && v !== 'custom')")
+    page.fill(field, "")
+    _settle(page)
+    first = _strip(page)["state"]
+    # Away and back: the second post has something new to keep, the first did not.
+    page.select_option("#range_choice", other)
+    _settle(page)
+    page.select_option("#range_choice", choice)
+    _settle(page)
+    assert _strip(page)["state"] == first and first.startswith("Saved ")
+    page.reload()
+    page.wait_for_load_state("load")
+    _settle(page)
+    assert _strip(page)["state"].startswith("Saved ")
+    assert s.errors == []
+
+
+def test_a_whole_value_typed_after_a_half_typed_one_is_kept(new_page, base_url):
     s = _open(new_page, base_url, "funnel")
     page = s.page
     page.fill("#window_days", "")
@@ -340,6 +408,24 @@ def test_a_half_typed_window_is_not_kept_until_it_is_whole(new_page, base_url):
     page.fill("#window_days", "21")
     _settle(page)
     assert str(load()["funnel_window_days"]) == "21" and s.errors == []
+
+
+def test_a_stored_range_reads_back_as_the_server_reads_it(new_page, base_url):
+    s = _open(new_page, base_url, "funnel")
+    wrong = []
+    for unit in ("day", "hour", "week", "month", "", "fortnight"):
+        for include, exclude in ((None, None), (True, None), (False, None), ("false", None),
+                                 (None, True), (None, False), (None, "true"), (None, "null")):
+            obj = {"range_mode": "last", "range_n": 4, "range_unit": unit}
+            if include is not None:
+                obj["include_current"] = include
+            if exclude is not None:
+                obj["exclude_current"] = None if exclude == "null" else exclude
+            read = s.page.evaluate("(r) => savedRangeKeys(r)", obj)
+            if read["include_current"] is not reports._range_object(obj)["include"] or (
+                    read["exclude_current"] is read["include_current"]):
+                wrong.append((unit, include, exclude, read["include_current"]))
+    assert wrong == []
 
 
 # --- opening from the Reports page ---------------------------------------------

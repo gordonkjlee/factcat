@@ -35,6 +35,7 @@ from .filters import FILTER_OP_META
 from .query import (
     _caption_day,
     _case_sensitive,
+    _include_current,
     _now_in_zone,
     _report_range_form,
     _tokens_from_row,
@@ -370,10 +371,12 @@ def _when(form: dict[str, Any], grain: str) -> dict[str, Any]:
 
 def _range_object(raw: Any) -> dict[str, Any]:
     """Funnel's or Retention's range as its control reads it back, at day
-    grain: a missing field takes the control's own default."""
+    grain: a missing field takes the control's own default, and a missing
+    include follows the unit as the run does."""
     got = raw if isinstance(raw, dict) else {}
     flat = {"range_mode": "last", "range_n": 30, "range_unit": "day", **got}
-    flat.setdefault("exclude_current", got.get("include_current") in (False, "false"))
+    include = _include_current(flat, "day")
+    flat.update(include_current=include, exclude_current=not include)
     return _when(flat, "day")
 
 

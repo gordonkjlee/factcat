@@ -162,7 +162,7 @@ function fcReportFail(data) {
 // the page's current form and `opts.title()` the name an unnamed report takes.
 // With `opts.saveUrl` the strip keeps the page's working copy itself: each
 // changed form is posted there, so what it judges is what leaving would keep.
-// `opts.ready()`, when given, holds a half-typed form back from the working copy.
+// `opts.keepable()`, when given, is the form to keep, judge and save: a half-typed field at its last whole value.
 function fcReportStrip(opts) {
   const strip = document.getElementById("report-strip");
   const nameEl = document.getElementById("report-name");
@@ -182,7 +182,7 @@ function fcReportStrip(opts) {
   // The form the state on show was judged from, as text.
   let judged = null;
   function loaded() {
-    if (kept === null) kept = JSON.stringify(opts.form());
+    if (kept === null) kept = JSON.stringify(keepable());
   }
 
   // The field is as wide as its text up to a point, then cuts it; the title has it all.
@@ -216,7 +216,7 @@ function fcReportStrip(opts) {
     sizeName();
   }
   function body(extra) {
-    return { kind: kind, form: opts.form(), ...(extra || {}) };
+    return { kind: kind, form: keepable(), ...(extra || {}) };
   }
   // The working copy belongs to the report this tab shows; the server refuses
   // it once another tab has put a different one there.
@@ -229,25 +229,26 @@ function fcReportStrip(opts) {
     const mine = ++gen;
     loaded();
     const form = opts.form();
-    const text = JSON.stringify(form);
-    judged = text;
+    judged = JSON.stringify(form);
+    const whole = keepable();
+    const text = JSON.stringify(whole);
     let data;
-    if (opts.saveUrl && text !== kept && ready()) {
+    if (opts.saveUrl && text !== kept) {
       // keepalive: a reload or a link straight after the edit must not abort it.
-      data = await keep(form, { keepalive: true });
+      data = await keep(whole, { keepalive: true });
       if (data.ok) kept = text;
       else if (mine === gen) fcReportFail(data);
     } else {
-      data = await post("/api/reports/state", { kind: kind, form: form });
+      data = await post("/api/reports/state", { kind: kind, form: whole });
     }
     if (mine === gen && data.ok) paint(data.report);
   }
-  function ready() {
-    return !opts.ready || opts.ready();
+  function keepable() {
+    return opts.keepable ? opts.keepable() : opts.form();
   }
   function unkept() {
-    if (!opts.saveUrl || kept === null || !ready()) return null;
-    const form = opts.form();
+    if (!opts.saveUrl || kept === null) return null;
+    const form = keepable();
     return JSON.stringify(form) === kept ? null : form;
   }
   // Under every control on the page, whatever its own handler does or skips:

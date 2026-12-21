@@ -2,8 +2,13 @@
 // range keys, holding only the keys its mode reads.
 function savedRangeKeys(r) {
   const out = Object.assign({range_mode: "last", range_n: 30, range_unit: "day"}, r || {});
-  // The control seeds a day range from exclude_current, which the object never stores.
-  if (out.exclude_current == null) out.exclude_current = out.include_current === false;
+  // A missing include follows the unit as the run does; the control seeds a day range from exclude_current.
+  const on = (v) => [true, "true", "on", "1", 1].includes(v);
+  const inc = out.include_current;
+  if (inc != null && inc !== "") out.include_current = on(inc);
+  else if ("exclude_current" in out) out.include_current = !on(out.exclude_current);
+  else out.include_current = !["week", "month", "quarter", "year"].includes(String(out.range_unit).toLowerCase());
+  out.exclude_current = !out.include_current;
   return out;
 }
 // The control's inputs carry Events' field names; a report screen posts its range as the object only.

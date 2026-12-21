@@ -873,10 +873,18 @@ function formIncomplete(body) {
   if (nPeriods() == null) return "Show periods must be 1 to 60.";
   return rangeIncomplete(body.retention_range);
 }
-// The strip keeps the working copy, never a saved report; a half-typed period waits.
+// The working copy holds a half-typed period at its last whole value, so other edits still keep.
+const whole = {period: Number(saved.periodDays) || 1, periods: Number(saved.nPeriods) || 7};
+function keepWholePeriods() {
+  const d = payload();
+  if (periodDays() != null) whole.period = d.retention_period_days;
+  else d.retention_period_days = whole.period;
+  if (nPeriods() != null) whole.periods = d.retention_n_periods;
+  else d.retention_n_periods = whole.periods;
+  return d;
+}
 const reportStrip = fcReportStrip({
-  kind: "retention", form: payload, title: chartTitle, saveUrl: "/api/retention/save",
-  ready: () => periodDays() != null && nPeriods() != null,
+  kind: "retention", form: payload, title: chartTitle, saveUrl: "/api/retention/save", keepable: keepWholePeriods,
 });
 
 // --- Estimate and cost gate -------------------------------------------
