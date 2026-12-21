@@ -6,8 +6,8 @@ function savedRangeKeys(r) {
   const on = (v) => [true, "true", "on", "1", 1].includes(v);
   const inc = out.include_current;
   if (inc != null && inc !== "") out.include_current = on(inc);
-  else if (out.exclude_current != null) out.include_current = !on(out.exclude_current);
-  else out.include_current = ["day", "hour"].includes(String(out.range_unit).toLowerCase());
+  else if ("exclude_current" in out) out.include_current = !on(out.exclude_current);
+  else out.include_current = !["week", "month", "quarter", "year"].includes(String(out.range_unit).toLowerCase());
   out.exclude_current = !out.include_current;
   return out;
 }

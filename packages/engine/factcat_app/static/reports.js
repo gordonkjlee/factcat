@@ -162,7 +162,7 @@ function fcReportFail(data) {
 // the page's current form and `opts.title()` the name an unnamed report takes.
 // With `opts.saveUrl` the strip keeps the page's working copy itself: each
 // changed form is posted there, so what it judges is what leaving would keep.
-// `opts.keepable()`, when given, is the form to keep: a half-typed field at its last whole value.
+// `opts.keepable()`, when given, is the form to keep, judge and save: a half-typed field at its last whole value.
 function fcReportStrip(opts) {
   const strip = document.getElementById("report-strip");
   const nameEl = document.getElementById("report-name");
@@ -216,7 +216,7 @@ function fcReportStrip(opts) {
     sizeName();
   }
   function body(extra) {
-    return { kind: kind, form: opts.form(), ...(extra || {}) };
+    return { kind: kind, form: keepable(), ...(extra || {}) };
   }
   // The working copy belongs to the report this tab shows; the server refuses
   // it once another tab has put a different one there.
@@ -239,7 +239,7 @@ function fcReportStrip(opts) {
       if (data.ok) kept = text;
       else if (mine === gen) fcReportFail(data);
     } else {
-      data = await post("/api/reports/state", { kind: kind, form: form });
+      data = await post("/api/reports/state", { kind: kind, form: whole });
     }
     if (mine === gen && data.ok) paint(data.report);
   }

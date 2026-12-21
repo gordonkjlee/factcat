@@ -381,7 +381,7 @@ function formIncomplete(body) {
   return rangeIncomplete(body.funnel_range);
 }
 // The working copy holds a half-typed window at its last whole value, so other edits still keep.
-let wholeWindow = String(windowDays() || 7);
+let wholeWindow = windowEl.value || "7";
 function keepWholeWindow() {
   const d = payload();
   if (noLimit()) return d;
