@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.1](https://github.com/gordonkjlee/factcat/compare/v0.13.0...v0.13.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **app:** keep other edits while a Funnel or Retention number field is half-typed ([#178](https://github.com/gordonkjlee/factcat/issues/178)) ([62f8450](https://github.com/gordonkjlee/factcat/commit/62f8450085b9b0dffcba56eea5719f7b14e1a089))
+
 ## [0.13.0](https://github.com/gordonkjlee/factcat/compare/v0.12.0...v0.13.0) (2026-12-19)
 
 
