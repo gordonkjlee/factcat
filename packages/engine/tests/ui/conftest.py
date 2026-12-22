@@ -8,6 +8,7 @@ scripts from `vendor/` and fails the test on any request that leaves
 from __future__ import annotations
 
 import json
+import os
 import socket
 import threading
 import time
@@ -101,7 +102,12 @@ def new_page(browser, request):
         context = browser.new_context(**options)
         context.route("**/*", route)
         contexts.append(context)
-        return context.new_page()
+        page = context.new_page()
+        # FC_CPU_THROTTLE=20 slows the page's CPU, to reproduce a timing failure seen only on a slow CI runner.
+        rate = float(os.environ.get("FC_CPU_THROTTLE") or 0)
+        if rate > 1:
+            context.new_cdp_session(page).send("Emulation.setCPUThrottlingRate", {"rate": rate})
+        return page
 
     yield make
     for context in contexts:
