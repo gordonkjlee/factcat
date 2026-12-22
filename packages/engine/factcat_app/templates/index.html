@@ -3494,10 +3494,13 @@ function drawChart() {
           border: { color: furn.line },
           grid: {
             display: gridMode !== "off",
-            // On a log scale the named lines (0 and the powers of ten) are the major grid; the rest are minor.
+            // Every labelled line is drawn: on log10 the powers of ten are labelled and the rest are minor guides;
+            // asinh labels every line it draws.
             color: (c) => (scaleKind === "linear"
               ? (gridMode === "minor" && c.index % 2 ? furn.paper : furn.line)
-              : (isDecade(c.tick && c.tick.value) ? furn.line : (gridMode === "minor" ? furn.paper : "transparent"))),
+              : scaleKind === "asinh" || isDecade(c.tick && c.tick.value)
+                ? furn.line
+                : (gridMode === "minor" ? furn.paper : "transparent")),
           },
         },
       },

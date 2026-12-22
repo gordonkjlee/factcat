@@ -16,6 +16,8 @@
     .format-body select { width: auto; font-size: 0.7rem; padding: 0.15rem 0.3rem; }
     /* Outranks .hint.control-desc, so a line that follows its choice is sized like the static ones. */
     .format-body .hint.format-note { margin: -0.2rem 0 0.4rem; font-size: 0.65rem; line-height: 1.35; }
+    /* An empty line still lends its margins to the rows around it. */
+    .format-body .hint.format-note:empty { display: none; }
     .icon-btn {
       display: inline-flex; align-items: center; justify-content: center;
       width: 1.75rem; height: 1.75rem; padding: 0; margin: 0;

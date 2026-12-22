@@ -7,6 +7,8 @@ Mutations that must fail:
 - label every log tick, not only the powers of ten -> test_log10_names_the_powers_of_ten
 - place asinh values linearly -> test_asinh_draws_zero_and_spaces_like_a_log
 - alternate grid lines by index on a log scale -> test_the_named_lines_are_the_major_grid_on_both_log_scales
+- hide asinh's labelled 3s lines -> test_every_labelled_asinh_line_is_drawn
+- let the empty Linear description keep its margins -> test_the_scale_row_keeps_the_menu_spacing_on_every_choice
 - leave scale-note out of the PNG footnotes -> test_log10_leaves_out_a_zero_and_says_so
 """
 
@@ -97,7 +99,17 @@ GRID = """() => { const ch = Chart.getChart('chart'); const y = ch.scales.y; con
   return y.ticks.map((t, i) => [t.value, c({tick: t, index: i})]); }"""
 
 
-@pytest.mark.parametrize("scale", ["log10", "asinh"])
+def test_every_labelled_asinh_line_is_drawn(new_page, base_url):
+    """Mutation: draw only the powers of ten on asinh -> red (30 and 300 would float with no line)."""
+    for grid in ("major", "minor"):
+        ev = _open(new_page, base_url, mapping={**MAPPING, "chart_y_scale": "asinh", "chart_grid": grid}, run=_answer())
+        ev.run_query()
+        colours = {c for _, c in ev.page.evaluate(GRID)}
+        assert len(colours) == 1 and "transparent" not in colours, (grid, colours)
+        ev.page.close()
+
+
+@pytest.mark.parametrize("scale", ["log10"])
 def test_the_named_lines_are_the_major_grid_on_both_log_scales(new_page, base_url, scale):
     for grid in ("major", "minor"):
         ev = _open(new_page, base_url, mapping={**MAPPING, "chart_y_scale": scale, "chart_grid": grid}, run=_answer())
@@ -157,3 +169,23 @@ def test_asinh_on_counts_draws_no_line_below_one(new_page, base_url):
     ev.run_query()
     lines = ev.page.evaluate("() => Chart.getChart('chart').scales.y.ticks.map((t) => t.value)")
     assert not [v for v in lines if 0 < abs(v) < 1], lines
+
+
+MENU_GAP = """() => { const r = (el) => el.getBoundingClientRect();
+  const s = document.getElementById('chart_y_scale').closest('label'); const n = document.getElementById('chart_labels').closest('label');
+  const v = document.getElementById('chart_value_format').closest('label'); const a = document.getElementById('chart_axis_format').closest('label');
+  return {scale_to_labels: r(n).top - r(s).bottom, axis_to_values: r(v).top - r(a).bottom}; }"""
+
+
+def test_the_scale_row_keeps_the_menu_spacing_on_every_choice(new_page, base_url):
+    ev = _open(new_page, base_url, run=_answer())
+    page = ev.page
+    page.click("#format-pop > summary")
+    gaps = {}
+    for scale in ("linear", "log10", "asinh"):
+        page.select_option("#chart_y_scale", scale)
+        gaps[scale] = page.evaluate(MENU_GAP)
+    # Linear has no description: Scale sits the same row gap above Data labels as Axis above Values.
+    assert abs(gaps["linear"]["scale_to_labels"] - gaps["linear"]["axis_to_values"]) < 0.5, gaps
+    assert gaps["log10"]["scale_to_labels"] > gaps["linear"]["scale_to_labels"], gaps
+    assert ev.errors == []
