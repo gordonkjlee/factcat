@@ -6,6 +6,8 @@ Mutations that must fail:
 - draw a 0 on the log scale instead of leaving it out -> test_log10_leaves_out_a_zero_and_says_so
 - label every log tick, not only the powers of ten -> test_log10_names_the_powers_of_ten
 - place asinh values linearly -> test_asinh_draws_zero_and_spaces_like_a_log
+- alternate grid lines by index on a log scale -> test_the_named_lines_are_the_major_grid_on_both_log_scales
+- leave scale-note out of the PNG footnotes -> test_log10_leaves_out_a_zero_and_says_so
 """
 
 from __future__ import annotations
@@ -44,7 +46,11 @@ def test_log10_leaves_out_a_zero_and_says_so(new_page, base_url):
     ev = _drawn(new_page, base_url, "log10")
     drawn = ev.page.evaluate("() => Chart.getChart('chart').data.datasets[0].data")
     assert drawn[1] is None and drawn[0] == 3
-    assert ev.page.inner_text("#scale-note") == "1 point at 0 or below is not drawn on a log scale; Log, keeps zero draws them."
+    assert ev.page.inner_text("#scale-note") == (
+        "1 day at 0 or below is left out, because a log scale has no place for it. "
+        "To show it, choose Scale \u201cLog, keeps zero\u201d under Format.")
+    # The PNG export draws the same line.
+    assert any(n.startswith("1 day at 0 or below") for n in ev.page.evaluate("() => exportFootnotes()"))
     # The table keeps the real number.
     assert "0" in ev.page.inner_text("#result-table")
     assert ev.errors == []
@@ -72,3 +78,67 @@ def test_a_chart_without_a_scale_is_linear(new_page, base_url):
     assert ev.page.input_value("#chart_y_scale") == "linear"
     assert ev.page.evaluate("() => Chart.getChart('chart').scales.y.type") == "linear"
     assert ev.errors == []
+
+
+TOOLTIP = """() => { const c = Chart.getChart('chart'); return c.data.datasets[0].data.map((v, i) =>
+  v == null ? null : c.options.plugins.tooltip.callbacks.label({dataset: c.data.datasets[0], parsed: {y: v}, raw: v,
+    dataIndex: i, datasetIndex: 0, chart: c})); }"""
+
+
+@pytest.mark.parametrize("scale", ["log10", "asinh"])
+def test_the_tooltip_shows_the_real_value(new_page, base_url, scale):
+    ev = _drawn(new_page, base_url, scale)
+    tips = [t for t in ev.page.evaluate(TOOLTIP) if t is not None]
+    assert any("1,200" in t or "1200" in t for t in tips), tips
+    assert ev.errors == []
+
+
+GRID = """() => { const ch = Chart.getChart('chart'); const y = ch.scales.y; const c = ch.config.options.scales.y.grid.color;
+  return y.ticks.map((t, i) => [t.value, c({tick: t, index: i})]); }"""
+
+
+@pytest.mark.parametrize("scale", ["log10", "asinh"])
+def test_the_named_lines_are_the_major_grid_on_both_log_scales(new_page, base_url, scale):
+    for grid in ("major", "minor"):
+        ev = _open(new_page, base_url, mapping={**MAPPING, "chart_y_scale": scale, "chart_grid": grid}, run=_answer())
+        ev.run_query()
+        lines = ev.page.evaluate(GRID)
+        named = {round(v, 6) for v, _ in lines if v == 0 or abs(__import__("math").log10(abs(v)) % 1) < 1e-9}
+        line_colour = {c for v, c in lines if round(v, 6) in named}
+        other_colour = {c for v, c in lines if round(v, 6) not in named}
+        assert len(line_colour) == 1, (scale, grid, lines)
+        if grid == "major":
+            assert other_colour <= {"transparent"}, (scale, grid, lines)
+        else:
+            assert other_colour and "transparent" not in other_colour and not (other_colour & line_colour), (scale, grid, lines)
+        ev.page.close()
+
+
+def test_asinh_gives_values_below_one_their_own_lines(new_page, base_url):
+    small = {**_answer(), "rows": [{"bucket": d, "value": v, "incomplete": False}
+                                   for d, v in zip(DAYS, [0.02, 0.05, 0.08, 0.04, 0.06, 0.03, 0.07, 0.05])]}
+    ev = _open(new_page, base_url, mapping={**MAPPING, "chart_y_scale": "asinh"}, run=small)
+    ev.run_query()
+    top = ev.page.evaluate("() => Chart.getChart('chart').scales.y.max")
+    assert top <= 0.1, top
+    assert ev.errors == []
+
+
+def test_the_scale_line_in_the_menu_follows_the_choice(new_page, base_url):
+    ev = _open(new_page, base_url, run=_answer())
+    page = ev.page
+    page.click("#format-pop > summary")
+    assert page.inner_text("#desc-scale").strip() == ""
+    page.select_option("#chart_y_scale", "asinh")
+    assert "0 and negative values still have a place" in page.inner_text("#desc-scale")
+    page.select_option("#chart_y_scale", "log10")
+    assert page.inner_text("#desc-scale").startswith("Each named line is ten times")
+    assert ev.errors == []
+
+
+def test_an_empty_run_takes_the_log_note_down(new_page, base_url):
+    ev = _drawn(new_page, base_url, "log10")
+    assert ev.page.is_visible("#scale-note")
+    ev.run = {**_answer(), "rows": []}
+    ev.run_query()
+    assert ev.page.is_hidden("#scale-note")
