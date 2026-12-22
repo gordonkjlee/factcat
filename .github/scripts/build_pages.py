@@ -70,6 +70,9 @@ ASSETS = (
     ("packages/engine/factcat_app/static/waiting.jpg", "assets/waiting.jpg"),
     ("packages/engine/factcat_app/static/logo.png", "assets/logo.png"),
     ("packages/engine/factcat_app/static/social-preview.png", "assets/social-preview.png"),
+    ("brand/screenshots/events.png", "assets/screenshots/events.png"),
+    ("brand/screenshots/funnel.png", "assets/screenshots/funnel.png"),
+    ("brand/screenshots/retention.png", "assets/screenshots/retention.png"),
 )
 
 _ATTR = re.compile(

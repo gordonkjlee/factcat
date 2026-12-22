@@ -174,3 +174,20 @@ def test_the_hero_command_is_the_one_the_readme_prints():
         title="t", description="d", canonical="/", body="", install=command
     )
     assert f"<code>{html_escape(command)}</code>" in html
+
+
+def test_every_image_the_readme_shows_exists_and_is_served():
+    """A repo-relative image missing from ASSETS is rewritten to a GitHub blob URL,
+    which the site cannot show as an image.
+
+    Mutation: drop a screenshot from ASSETS.
+    """
+    src = ROOT / "README.md"
+    images = re.findall(r'<img[^>]*\bsrc="([^"]+)"', src.read_text(encoding="utf-8"))
+    local = [i for i in images if not i.startswith(("http://", "https://", "data:"))]
+    assert any(i.startswith("brand/screenshots/") for i in local)
+    served = {s for s, _ in build_pages.ASSETS}
+    for image in local:
+        assert (ROOT / image).is_file(), image
+        assert image in served, image
+        assert build_pages.rewrite_url(image, src).startswith("assets/"), image
