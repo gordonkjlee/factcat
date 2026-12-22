@@ -925,6 +925,7 @@ CONTROLS = [
     ("exact", lambda p: p.check("#exact")),
     ("chart type", lambda p: p.select_option("#chart_type", "area")),
     ("value format", lambda p: (p.click("#format-pop > summary"), p.select_option("#chart_value_format", "compact"))),
+    ("axis format", lambda p: (p.click("#format-pop > summary"), p.select_option("#chart_axis_format", "sci"))),
     ("data labels", lambda p: (p.click("#format-pop > summary"), p.check("#chart_labels"))),
     ("grid", lambda p: (p.click("#format-pop > summary"), p.select_option("#chart_grid", "minor"))),
     ("chart title", lambda p: (p.fill("#chart-title", "Typed"), p.press("#chart-title", "Tab"))),

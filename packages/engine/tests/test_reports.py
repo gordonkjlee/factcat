@@ -1430,3 +1430,16 @@ def test_a_failed_write_is_logged_and_a_refusal_is_one_line(monkeypatch, tmp_pat
             assert "report write failed" in text and "PermissionError" in text and "Traceback" in text
     finally:
         strip()
+
+
+def test_a_chart_saved_before_the_axis_format_matches_one_whose_axis_follows_values():
+    """The axis format is new: an older report has none and draws its axis like its values.
+
+    Mutation: compare chart_axis_format without falling back to chart_value_format -> red.
+    """
+    old = {**LEGACY, "chart_value_format": "dp2"}
+    assert "chart_axis_format" not in old
+    assert reports.same_form("events", old, {**old, "chart_axis_format": "dp2"})
+    assert not reports.same_form("events", old, {**old, "chart_axis_format": "int"})
+    assert not reports.same_form("events", {**old, "chart_axis_format": "int"},
+                                 {**old, "chart_axis_format": "compact"})
