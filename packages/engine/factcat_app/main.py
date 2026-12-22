@@ -1007,6 +1007,8 @@ async def api_run(request: Request) -> JSONResponse:
         # The config file owns the registry mirror, the sweep clock and the
         # Setup knobs; the request carries the chart, not the bookkeeping.
         form = _with_managed(form, cfg)
+        # A chart the compiler refuses must be refused before the sweep or a build writes.
+        events_sql_from_form(form)
         keep_registry = managed_mod.RegistryFile(managed_mod.registry_from_form(form))
         warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
         extra_save: dict[str, Any] = {}
