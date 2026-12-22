@@ -1027,7 +1027,7 @@ function relationHint(rel) {
   if (part && part.ingestion) bits.push("Partitioned by ingestion time.");
   else if (part && part.field) bits.push("Partitioned by " + part.field + ".");
   const lead = (rel.clustering && rel.clustering[0]) || "";
-  if (lead && lead.indexOf("(") < 0) bits.push("Clustered on " + lead + ".");
+  if (lead) bits.push("Clustered on " + String(lead).replace(/^["`]|["`]$/g, "") + ".");
   return bits.join(" ");
 }
 function paintTableHint() {
@@ -1116,7 +1116,25 @@ function paintEventTimeLayout() {
     const t = document.createElement("p");
     const part = payload.relation && payload.relation.partition;
     const mapped = eventTimeEl.value;
-    if (verdict === "mismatch" && part && part.field) {
+    const dc = payload.date_cluster;
+    if (dc && verdict !== "no_prune") {
+      if (verdict === "mismatch" && part && part.field) {
+        t.appendChild(document.createTextNode("Partitioned by "));
+        t.appendChild(fcSql(part.field));
+        t.appendChild(document.createTextNode(", not "));
+        t.appendChild(fcSql(mapped));
+        t.appendChild(document.createTextNode(". "));
+      } else if (verdict === "ingestion") {
+        t.appendChild(document.createTextNode("Partitioned by ingestion time, not "));
+        t.appendChild(fcSql(mapped));
+        t.appendChild(document.createTextNode(". "));
+      } else {
+        t.appendChild(document.createTextNode("Not partitioned. "));
+      }
+      t.appendChild(document.createTextNode("Date filters skip blocks through clustering instead (clustered on "));
+      t.appendChild(fcSql(dc.key));
+      t.appendChild(document.createTextNode("); the estimate won't show it."));
+    } else if (verdict === "mismatch" && part && part.field) {
       t.appendChild(document.createTextNode("Partitioned by "));
       t.appendChild(fcSql(part.field));
       t.appendChild(document.createTextNode(", not "));
@@ -1133,7 +1151,20 @@ function paintEventTimeLayout() {
     }
     call.appendChild(t);
     box.appendChild(call);
+    if (verdict === "no_prune" && dc) box.appendChild(dateClusterHint(dc));
+  } else if (payload.date_cluster) {
+    box.appendChild(dateClusterHint(payload.date_cluster));
   }
+}
+// A date key in the clustering skips blocks when the query runs; a dry-run estimate cannot see it.
+function dateClusterHint(dc) {
+  const p = document.createElement("span");
+  p.className = "hint";
+  const nth = dc.pos === 1 ? "" : dc.pos === 2 ? ", second key" : ", key " + dc.pos;
+  p.appendChild(document.createTextNode("Date filters skip blocks when the query runs (clustered on "));
+  p.appendChild(fcSql(dc.key));
+  p.appendChild(document.createTextNode(nth + "). The estimate won't show it."));
+  return p;
 }
 function clusterBoxes() {
   return {
@@ -1159,6 +1190,8 @@ function paintEntityCluster(cluster, box) {
   if (!box || currentKind() !== "bigquery") return;
   const entityCol = entityEl.value;
   if (!entityCol || !cluster) return;
+  // The partition tick is painted by paintClusterNote; the cluster position adds nothing then.
+  if (layoutPayload && layoutPayload.entity_partition) return;
   const pos = cluster.entity_pos;
   if (pos === 0) {
     appendAdvice(box, (t) => {
@@ -1207,7 +1240,7 @@ function appendPruneTick(box, text, title) {
 }
 function clusterOkText(cluster) {
   const lead = cluster.leading || (cluster.fields && cluster.fields[0]) || "";
-  const rest = (cluster.fields || []).slice(1).filter((c) => String(c).indexOf("(") < 0);
+  const rest = (cluster.fields || []).slice(1);
   let mech = "clustered on " + lead;
   if (rest[0]) mech += ", then " + rest[0];
   if (cluster.on && (layoutPayload.relation && layoutPayload.relation.kind !== "table")) {
@@ -1218,6 +1251,11 @@ function clusterOkText(cluster) {
 function paintClusterNote(cluster) {
   const boxes = clusterBoxes();
   clearClusterBoxes();
+  const byPartition = layoutPayload && layoutPayload.entity_partition;
+  if (byPartition && boxes.entity && entityEl.value) {
+    appendPruneTick(boxes.entity, "Pruning is effective on entity filters (partitioned by " + byPartition + ").",
+      "Filters on the entity read only the partitions they name.");
+  }
   if (!cluster) return;
   const eventCol = eventColumnEl.value;
   const eventBox = boxes.event;
@@ -1251,6 +1289,12 @@ function paintClusterNote(cluster) {
         clusterOkText(cluster),
         "Event-name filters skip clustered blocks inside each scanned partition when this column is the leading key. A view may also drop unused event tables."
       );
+      if (cluster.auto_off) {
+        const p = document.createElement("span");
+        p.className = "hint";
+        p.textContent = "Automatic clustering is off, so new rows are not re-sorted and this pruning weakens as data arrives.";
+        eventBox.appendChild(p);
+      }
     }
     paintEntityCluster(cluster, entityBox);
     return;
@@ -1260,7 +1304,15 @@ function paintClusterNote(cluster) {
       const call = document.createElement("div");
       call.className = "callout";
       const t = document.createElement("p");
-      if (cluster.status === "not_leading" && cluster.leading) {
+      const second = (cluster.fields || [])[1];
+      if (cluster.status === "not_leading" && cluster.leading && eventCol && second
+          && String(second).replace(/["`]/g, "").toLowerCase() === eventCol.toLowerCase()) {
+        t.appendChild(document.createTextNode("Clustered on "));
+        t.appendChild(fcSql(cluster.leading));
+        t.appendChild(document.createTextNode(" first, then "));
+        t.appendChild(fcSql(eventCol));
+        t.appendChild(document.createTextNode(". Queries still run; event-name filters won't prune."));
+      } else if (cluster.status === "not_leading" && cluster.leading) {
         t.appendChild(document.createTextNode("Not clustered on "));
         t.appendChild(fcSql(eventCol || "event_name"));
         t.appendChild(document.createTextNode(" (leading key is "));
@@ -1308,9 +1360,7 @@ function paintClusterNote(cluster) {
   if (cluster.status === "no_key" && eventBox) {
     const p = document.createElement("span");
     p.className = "hint";
-    p.textContent = cluster.automatic_clustering
-      ? "Clustering key is set; automatic maintenance is off."
-      : "No clustering key. Date filters often still prune if rows are loaded in time order. Event-name filters usually will not.";
+    p.textContent = "No clustering key. Date filters often still prune if rows are loaded in time order. Event-name filters usually will not.";
     eventBox.appendChild(p);
     if (tableBox && mappedIsView()) {
       const copy = document.createElement("span");
@@ -1329,6 +1379,7 @@ function paintClusterNote(cluster) {
 }
 function relationFingerprint() {
   return {
+    shape: {{ relation_shape|tojson }},
     kind: currentKind(),
     table: combinedTable(),
     location: locationEl.value.trim(),

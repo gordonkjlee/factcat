@@ -7,6 +7,9 @@ from __future__ import annotations
 
 from typing import Any
 
+import sqlglot
+from sqlglot import exp
+
 from factcat._emit import transpile
 from factcat.dialects import splice_placeholders
 from factcat.warehouses import AdapterError, CAP_DRY_RUN, capabilities
@@ -64,8 +67,14 @@ def _combined_table(form: dict[str, Any]) -> str:
     return ""
 
 
+# Bumped when a cached relation's meaning changes, so a slot from an older release is read again.
+# Shape 2: Snowflake's automatic clustering is None when unread (it was False).
+RELATION_SHAPE = "2"
+
+
 def relation_fingerprint(form: dict[str, Any]) -> dict[str, str]:
     return {
+        "shape": RELATION_SHAPE,
         "kind": form_kind(form),
         "table": _combined_table(form),
         "location": str(form.get("location") or "").strip(),
@@ -124,6 +133,12 @@ def _leading_cluster(relation: dict[str, Any] | None) -> str:
     return first.strip('"').strip("`")
 
 
+def _leading_key(relation: dict[str, Any] | None) -> str:
+    """The first cluster key as written, expression or not."""
+    fields = list((relation or {}).get("clustering") or [])
+    return str(fields[0]).strip().strip('"').strip("`") if fields else ""
+
+
 def _event_name_leading(relation: dict[str, Any] | None, event_column: str) -> bool:
     if not event_column:
         return False
@@ -150,6 +165,50 @@ def _ident_in_cluster(relation: dict[str, Any] | None, column: str) -> int:
         if name.lower() == want:
             return i
     return 0
+
+
+_DATE_OF = (exp.TsOrDsToDate, exp.Date, exp.DateTrunc, exp.TimestampTrunc)
+
+
+def _key_dates(key: str, event_time: str, kind: str) -> bool:
+    """A cluster key that is the mapped timestamp, or a date of it (TO_DATE, DATE,
+    DATE_TRUNC, TRUNC, a cast to DATE): date filters can skip blocks on it."""
+    text = str(key or "").strip()
+    if not text or not event_time:
+        return False
+    try:
+        node = sqlglot.parse_one(text, read=kind or None)
+    except Exception:  # noqa: BLE001 - an expression sqlglot cannot read is not claimed
+        return False
+    columns = [c.name for c in node.find_all(exp.Column)]
+    if len(columns) != 1 or columns[0].lower() != event_time.lower():
+        return False
+    if isinstance(node, exp.Column):
+        return True
+    if isinstance(node, exp.Cast):
+        return node.to.is_type("date") and isinstance(node.this, exp.Column)
+    return isinstance(node, _DATE_OF)
+
+
+def date_cluster(relation: dict[str, Any], event_time: str, kind: str) -> dict[str, Any] | None:
+    """The first cluster key date filters can skip blocks on, with its position."""
+    for item in [relation, *(relation.get("bases") or [])]:
+        for pos, key in enumerate(item.get("clustering") or [], start=1):
+            raw = str(key).strip()
+            if _key_dates(raw.strip("`"), event_time, kind):
+                return {"key": raw.strip('"').strip("`"), "pos": pos}
+    return None
+
+
+def entity_partition(relation: dict[str, Any], entity: str) -> str:
+    """The entity column, when a partition is on it: entity filters prune."""
+    if not entity:
+        return ""
+    for item in [relation, *(relation.get("bases") or [])]:
+        field = str((item.get("partition") or {}).get("field") or "")
+        if field and field.lower() == entity.lower():
+            return field
+    return ""
 
 
 def _emit(form: dict[str, Any], sql: str) -> str:
@@ -645,7 +704,10 @@ def assemble_layout(
     cluster_note, probe_slot = _apply_cluster_probe(
         form, relation, cluster_note, date_pack, stored, force=force
     )
+    event_time = str(form.get("event_time") or "").strip()
     payload = {
+        "date_cluster": date_cluster(relation, event_time, form_kind(form)),
+        "entity_partition": entity_partition(relation, str(form.get("entity") or "").strip()),
         "relation": relation,
         "probe": date_pack.get("probe") or {"status": "skipped", "verdict": None},
         "metadata_verdict": date_pack.get("metadata_verdict"),
@@ -708,7 +770,8 @@ def _cluster_note(
         for item in targets:
             if _event_name_leading(item, event_column):
                 return _cluster_ok(item, event_column, entity, kind)
-        lead = _leading_cluster(targets[0] if targets else relation)
+        first = targets[0] if targets else relation
+        lead = _leading_cluster(first) or _leading_key(first)
         if lead:
             return {
                 "status": "not_leading",
@@ -724,14 +787,10 @@ def _cluster_note(
         if mapped_kind in {"view", "materialized_view"} and not bases:
             return {"status": "unknown"}
         if kind == "snowflake" and not (relation.get("clustering") or []):
-            auto = bool(relation.get("automatic_clustering"))
-            return {"status": "no_key", "automatic_clustering": auto}
+            return {"status": "no_key"}
         return {"status": "missing", "entity": entity, "entity_pos": 0}
     if kind == "snowflake" and not (relation.get("clustering") or []):
-        return {
-            "status": "no_key",
-            "automatic_clustering": bool(relation.get("automatic_clustering")),
-        }
+        return {"status": "no_key"}
     fields = list(relation.get("clustering") or [])
     if fields:
         return _cluster_ok(relation, event_column, entity, kind)
@@ -752,6 +811,9 @@ def _cluster_ok(
     }
     if kind == "bigquery" and entity:
         note["entity_pos"] = _ident_in_cluster(item, entity)
+    # Only a value read as off: a relation whose setting was never read says nothing.
+    if kind == "snowflake" and fields and item.get("automatic_clustering") is False:
+        note["auto_off"] = True
     return note
 
 

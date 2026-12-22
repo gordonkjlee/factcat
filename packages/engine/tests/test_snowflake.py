@@ -418,3 +418,21 @@ def test_can_run_statement_keeps_a_quoted_name_case_sensitive(snowflake_stack):
         private_key_path=snowflake_stack.key,
     )
     assert got["warehouse"] == "my_wh"
+
+
+def test_automatic_clustering_is_unknown_unless_snowflake_says_on_or_off():
+    """SHOW OBJECTS has no automatic_clustering column, and SHOW TABLES shows it only
+    when the account has the feature; an unread value must not read as off.
+
+    Mutation: map anything but ON to False (the old rule) -> red.
+    """
+    from factcat.warehouses.snowflake import _sf_relation
+
+    def auto(value):
+        return _sf_relation(name="EVENTS", kind="table", cluster_by="LINEAR(event_name)",
+                            automatic_clustering=value)["automatic_clustering"]
+
+    assert auto("ON") is True
+    assert auto("OFF") is False
+    assert auto(None) is None
+    assert auto("") is None
