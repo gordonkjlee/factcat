@@ -70,7 +70,7 @@ official driver, `factcat[all]` adds every shipped one. BigQuery ships today;
 **Snowflake is experimental** — its SQL is generated and compiled in CI against
 Snowflake's grammar, but no live Snowflake account has ever executed it, so treat a
 first run as a test. SQL generation alone also targets DuckDB, Postgres, Databricks,
-Spark, Trino, Presto, ClickHouse and Redshift. Time-zone bucketing is generated for BigQuery and Snowflake only: DuckDB ignores the report's zone, and the other dialects refuse a zoned period start.
+Spark, Trino, Presto, ClickHouse and Redshift. Report time zones are honoured on BigQuery and Snowflake. DuckDB ignores the report's time zone. On the other dialects, daily and longer periods raise an error when the report is not in UTC or the event time needs converting, and hour-of-day and day-of-week charts use the warehouse session's time zone.
 
 **Managed tables.** Factcat may create `fc_` tables in a write dataset you choose,
 to make repeated breakdowns cheap; they hold entity ids and column values copied
