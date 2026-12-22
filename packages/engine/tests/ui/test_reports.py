@@ -677,11 +677,12 @@ def test_rename_and_duplicate_from_the_row_menu(new_page, base_url):
     assert page.fc_errors == [] and page.fc_dialogs == []
 
 
-def test_nothing_saved_yet_is_two_lines_and_no_picture(new_page, base_url):
+def test_nothing_saved_yet_is_two_lines_under_one_cat(new_page, base_url):
     save(MAPPING)
     page = _list(new_page, base_url)
     assert page.inner_text("#reports-empty").split("\n")[0] == "No saved reports yet."
-    assert page.locator("main img").count() == 0 and page.locator("#reports-list").count() == 0
+    assert page.locator("main img").count() == 1 and page.locator("#reports-empty img.cat-disc").count() == 1
+    assert page.locator("#reports-list").count() == 0
     assert page.locator("#reports-search").count() == 0
     assert page.get_attribute(".rail-reports a:first-child", "href") == "/reports"
     assert "active" in page.get_attribute(".rail-reports a:first-child", "class")

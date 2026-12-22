@@ -1125,10 +1125,12 @@ def test_the_list_is_newest_first_and_marks_what_each_screen_shows(client):
     assert "· fixed dates" in page and "22 Jan, 9:40" in page
 
 
-def test_the_empty_reports_page_is_two_lines_and_no_mascot(client):
+def test_the_empty_reports_page_is_two_lines_under_the_nothing_here_cat(client):
     page = client.get("/reports").text
     assert "No saved reports yet." in page and "press Save" in page
-    assert not re.search(r"<img[^>]+(waiting|sniff|cat-|settled|unimpressed|running)", page)
+    cats = re.findall(r"<img[^>]+(waiting|sniff|cat-|settled|unimpressed|running)", page)
+    assert cats == ["sniff"]
+    assert re.search(r'<img class="cat-disc[^"]*" src="/static/empty-sniff.jpg"', page)
     assert 'id="reports-list"' not in page and 'id="reports-unreadable"' not in page
 
 
