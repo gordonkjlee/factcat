@@ -147,7 +147,13 @@ def test_an_empty_run_takes_the_log_note_down(new_page, base_url):
 
 
 def test_asinh_on_counts_draws_no_line_below_one(new_page, base_url):
-    """Mutation: let whole-number data take the fractional lines -> red."""
-    ev = _drawn(new_page, base_url, "asinh")
+    """Mutation: let whole-number data take the fractional lines -> red.
+
+    Counts that peak near 100 are where a 0.3 line would otherwise stand clear of 0.
+    """
+    counts = {**_answer(), "rows": [{"bucket": d, "value": v, "incomplete": False}
+                                    for d, v in zip(DAYS, [3, 0, 40, 90, 7, 9, 60, 15])]}
+    ev = _open(new_page, base_url, mapping={**MAPPING, "chart_y_scale": "asinh"}, run=counts)
+    ev.run_query()
     lines = ev.page.evaluate("() => Chart.getChart('chart').scales.y.ticks.map((t) => t.value)")
     assert not [v for v in lines if 0 < abs(v) < 1], lines
