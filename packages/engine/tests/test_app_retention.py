@@ -223,12 +223,12 @@ def test_sql_mode_ignores_a_stale_event_and_event_mode_ignores_stale_sql():
     "card", [{}, {"mode": "event", "event": ""}, {"mode": "sql", "sql": "  "}]
 )
 def test_nothing_is_assumed_for_retained(card):
-    with pytest.raises(ValueError, match=r"^Say what counts as retained\.$"):
+    with pytest.raises(ValueError, match=r"^Pick what brings it back\.$"):
         retention_spec_from_form(_form(retention_return=card))
 
 
 def test_an_empty_start_card_says_so():
-    with pytest.raises(ValueError, match=r"^Say who enters a cohort\.$"):
+    with pytest.raises(ValueError, match=r"^Pick what starts it\.$"):
         retention_spec_from_form(_form(retention_start={"mode": "event", "event": ""}))
 
 
@@ -237,7 +237,7 @@ def test_an_empty_start_card_says_so():
 )
 @pytest.mark.parametrize(
     ("key", "label"),
-    [("retention_start", "Entered when"), ("retention_return", "Counts as retained when")],
+    [("retention_start", "Starts when"), ("retention_return", "Comes back when")],
 )
 def test_card_sql_is_guarded_like_funnel_steps(sql, key, label):
     """Mutation: interpolate the card without ``_single_expr`` -> red."""
@@ -544,8 +544,8 @@ def test_caption_names_entry_grouping_rule_and_marks():
     got = retention_caption(form, days, cells, date(2026, 11, 30))
     assert _plain(got["caption"]) == (
         "Accounts that first did signup_completed between 1 Nov and 30 Nov, grouped by week "
-        "starting Monday. Retained in a period: did session_started during that 7-day period "
-        "after their own entry (24-hour days). Hatched cells* are still in progress and left "
+        "starting Monday. Comes back in a period if it did session_started during that 7-day period "
+        "after it started (24-hour days). Hatched cells* are still in progress and left "
         "out of the Average; blank cells have not started."
     )
     assert _plain(got["empty"]) == "No accounts first did signup_completed between 1 Nov and 30 Nov."
@@ -558,8 +558,8 @@ def test_caption_on_another_table_carries_the_sql_as_its_own_segment():
     got = retention_caption(form, days, [], date(2026, 11, 30))
     assert {"sql": RETAINED} in got["caption"]
     assert _plain(got["caption"]) == (
-        "Subscriptions that started between 1 Jun and 30 Nov, grouped by month. Retained in a "
-        f"period: a row where `{RETAINED}` falls in that 35-day period after their own entry "
+        "Subscriptions that started between 1 Jun and 30 Nov, grouped by month. Comes back in a "
+        f"period if it has a row where `{RETAINED}` in that 35-day period after it started "
         "(24-hour days)."
     )
 
@@ -585,7 +585,7 @@ def test_on_or_after_says_a_finished_period_can_still_rise():
     days = {"range_first": "2026-11-01", "range_last": "2026-11-30"}
     off = _plain(retention_caption(_form(), days, [], date(2026, 11, 30))["caption"])
     on = _plain(retention_caption(_form(retention_on_or_after=True), days, [], date(2026, 11, 30))["caption"])
-    sentence = "With On or after, a finished period can still rise as later returns arrive."
+    sentence = "With Or later, a finished period can still rise as later returns arrive."
     assert sentence not in off
     assert on.endswith(sentence)
     assert "during that 7-day period or a later one" in on
@@ -732,15 +732,15 @@ def test_retention_page_renders_after_funnel_in_the_rail(tmp_path):
     client = TestClient(app)
     html = client.get("/retention").text
     assert '<a href="/retention" class="rail-item active">Retention</a>' in html
-    for copy in ("Entered when", "Counts as retained when", "Cohorts entered", "Show periods",
-                 "On or after", "Group cohorts by", "Another table…", ">Accounts</th>"):
+    for copy in ("Starts when", "Comes back when it", "Started in", "Show periods",
+                 "Or later", "Group cohorts by", "Another table…", ">Accounts</th>"):
         assert copy in html, copy
     for days in ("1 day", "7 days", "14 days", "30 days", "35 days", "Custom…"):
         assert f">{days}</option>" in html
     assert "/api/retention/run" in html and "/api/retention/estimate" in html
     assert "/api/retention/save" in html
     assert "setChartEmpty" in html and "/static/waiting.jpg" in html
-    assert "Say what counts as retained." in html
+    assert "Pick what brings it back." in html
     events = client.get("/events").text
     assert '<a href="/retention" class="rail-item">Retention</a>' in events
     assert events.index('href="/funnel"') < events.index('href="/retention"')
@@ -751,7 +751,7 @@ def test_another_table_renders_its_source_box(tmp_path):
     html = TestClient(app).get("/retention").text
     assert '<section class="cfg-section" id="source-box">' in html
     assert 'id="source-setup-line" hidden>' in html
-    assert "both cards below are SQL conditions here" in html
+    assert "Describe each step as a SQL condition" in html
 
 
 def test_unmapped_page_points_at_setup(tmp_path):
@@ -842,7 +842,7 @@ def test_sql_endpoint_compiles_without_a_warehouse(monkeypatch):
 def test_sql_endpoint_returns_the_copy_with_no_retained_card():
     res = TestClient(app).post("/api/retention/sql", json=_form(retention_return={}))
     assert res.status_code == 400
-    assert res.json()["error"] == "Say what counts as retained."
+    assert res.json()["error"] == "Pick what brings it back."
 
 
 def _day(d: date, today: date) -> str:
@@ -1019,7 +1019,7 @@ def test_run_without_a_retained_card_is_a_400_with_the_copy(monkeypatch):
     monkeypatch.setattr("factcat_app.main.connect", lambda *a, **kw: MagicMock())
     res = TestClient(app).post("/api/retention/run", json=_form(retention_return={"mode": "event"}))
     assert res.status_code == 400
-    assert res.json()["error"] == "Say what counts as retained."
+    assert res.json()["error"] == "Pick what brings it back."
 
 
 def test_run_cap_rejection_is_flagged(monkeypatch):

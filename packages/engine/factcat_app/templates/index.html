@@ -241,8 +241,8 @@
       </div>
       <div class="cfg-section-body">
       <p id="event-names-status" class="catalog-status" hidden></p>
-      <p id="event-names-snapshot" class="hint" hidden>This list is a snapshot. Refresh rebuilds it.</p>
-      <p id="event-names-fallback" class="hint" hidden>Could not use the event-name snapshot in the write destination — ran a lookback scan instead. Check permissions on fc_event_names.</p>
+      <p id="event-names-snapshot" class="hint" hidden>Event names as of the last refresh.</p>
+      <p id="event-names-fallback" class="hint" hidden>Listed event names from recent data instead: Factcat could not read its saved list (fc_event_names). Check that table's permissions on Setup.</p>
       <div id="find-event-panel" hidden>
         <div id="find-event-options"></div>
       </div>
@@ -287,9 +287,9 @@
       <div id="of-expr-wrap" hidden>
         <label for="of_expr">{{ filter_ui.chrome.sql_expr | sql_chrome }}</label>
         <input id="of_expr" name="of_expr" autocomplete="off" value="{{ config.of_expr }}" placeholder="revenue">
-        <span class="hint">Fills of=. Sum / Average / Median need a number. Distinct also allows STRING.</span>
+        <span class="hint">Sum, Average and Median need a number. Distinct works on any column.</span>
       </div>
-      <span class="hint" id="of-hint">Unused event types leave this column null. Pick the event that carries it (for example purchase for revenue).</span>
+      <span class="hint" id="of-hint">Only events that carry this column count. Pick the event that has it, for example purchase for revenue.</span>
     </div>
     </div>
     <div id="exact-wrap">
@@ -297,7 +297,7 @@
         <input name="exact" type="checkbox" id="exact" {% if config.exact %}checked{% endif %} style="width:auto">
         <label for="exact" id="exact-label" style="margin:0">Exact unique counts</label>
       </div>
-      <span class="hint" id="exact-hint">Same bytes scanned; more CPU. Off is HyperLogLog (faster).</span>
+      <span class="hint" id="exact-hint"></span>
     </div>
 
     <section class="cfg-section" id="breakdown-band">
@@ -328,7 +328,7 @@
     <div id="breakdown-expr-wrap" hidden>
       <label for="breakdown_expr">{{ filter_ui.chrome.sql_expr | sql_chrome }}</label>
       <input id="breakdown_expr" name="breakdown_expr" autocomplete="off" value="{{ config.breakdown_expr }}" placeholder="country">
-      <span class="hint">Fills the spec expression. Does not replace it with a property store.</span>
+      <span class="hint">Any SQL expression on the row, for example country or LOWER(plan).</span>
     </div>
     </div>
     <div id="breakdown-more"></div>
@@ -2103,32 +2103,23 @@ function syncExact() {
   document.getElementById("exact-wrap").hidden = !(ndv || median || hasBreakdown);
   const label = document.getElementById("exact-label");
   const hint = document.getElementById("exact-hint");
-  const cpu = CAPABILITIES.has("bytes_processed")
-    ? "Same bytes scanned; more CPU. "
-    : "More CPU. ";
-  if (median && hasBreakdown) {
-    label.textContent = "Exact median and series labels";
-    hint.textContent = cpu + "Off is approx quantiles and approx top-K.";
-  } else if (median) {
-    label.textContent = "Exact median";
-    hint.textContent = cpu + "Off is approx quantiles.";
-  } else if (v === "distinct" && hasBreakdown) {
-    label.textContent = "Exact distinct counts and series labels";
-    hint.textContent = cpu + "Off is HyperLogLog and approx top-K.";
+  // What On costs, then what Off gives up: two plain sentences for every case.
+  const cost = CAPABILITIES.has("bytes_processed") ? "at the same cost but a little slower" : "a little slower";
+  const ones = entityWord() + "s";
+  const top = hasBreakdown ? ", and picks the top series by estimate" : "";
+  if (median) {
+    label.textContent = hasBreakdown ? "Exact median and series labels" : "Exact median";
+    hint.textContent = "Works out the median exactly, " + cost + ". Off estimates it" + top + ".";
   } else if (v === "distinct") {
-    label.textContent = "Exact distinct counts";
-    hint.textContent = cpu + "Off is HyperLogLog (faster).";
-  } else if (ndv && hasBreakdown) {
-    label.textContent = "Exact unique counts and series labels";
-    const denom = v === "average" ? "Denominator is unique entities. " : "";
-    hint.textContent = denom + cpu + "Off is HyperLogLog and approx top-K.";
+    label.textContent = hasBreakdown ? "Exact distinct counts and series labels" : "Exact distinct counts";
+    hint.textContent = "Counts distinct values exactly, " + cost + ". Off estimates them, usually within 1 to 2%" + top + ".";
   } else if (ndv) {
-    label.textContent = "Exact unique counts";
-    hint.textContent = (v === "average" ? "Denominator is unique entities. " : cpu)
-      + "Off is HyperLogLog (faster).";
+    label.textContent = hasBreakdown ? "Exact unique counts and series labels" : "Exact unique counts";
+    const per = v === "average" ? "The average divides by unique " + ones + ". " : "";
+    hint.textContent = per + "Counts unique " + ones + " exactly, " + cost + ". Off estimates them, usually within 1 to 2%" + top + ".";
   } else {
     label.textContent = "Exact series labels";
-    hint.textContent = cpu + "Off picks series with approx top-K; measures on those series stay exact.";
+    hint.textContent = "Picks the top series exactly, " + cost + ". Off picks them by estimate; the numbers on them stay exact.";
   }
 }
 relabelMeasures();

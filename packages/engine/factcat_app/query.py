@@ -3865,8 +3865,8 @@ RETENTION_N_PERIODS_MAX = 60
 RETENTION_GROUPINGS = ("day", "week", "month")
 # Grouping only labels the rows; it never decides which period a return is in.
 _RETENTION_AUTO_GROUPING = {1: "day", 7: "week", 30: "month"}
-RETENTION_ENTERED = "Entered when"
-RETENTION_RETAINED = "Counts as retained when"
+RETENTION_ENTERED = "Starts when"
+RETENTION_RETAINED = "Comes back when"
 
 
 def retention_source(form: dict[str, Any]) -> dict[str, Any]:
@@ -4097,13 +4097,13 @@ def retention_spec_from_form(form: dict[str, Any]) -> RetentionSpec:
     entry_where = _retention_card(
         _retention_card_dict(form, "retention_start"),
         RETENTION_ENTERED,
-        "Say who enters a cohort.",
+        "Pick what starts it.",
         sf,
     )
     retained = _retention_card(
         _retention_card_dict(form, "retention_return"),
         RETENTION_RETAINED,
-        "Say what counts as retained.",
+        "Pick what brings it back.",
         sf,
     )
     rf = _report_range_form(sf, "retention_range")
@@ -4314,7 +4314,7 @@ def retention_caption(
     rmode = _retention_card_mode(ret)
     rule: list[str | tuple[str, str]]
     if rmode == "sql":
-        rule = ["a row where ", ("sql", str(ret.get("sql") or "").strip()), f" falls in {span}"]
+        rule = ["has a row where ", ("sql", str(ret.get("sql") or "").strip()), f" in {span}"]
     elif rmode == "any":
         anything = "did any event" if str(sf.get("event_column") or "").strip() else "had any row"
         rule = [f"{anything}{filtered(ret)} during {span}"]
@@ -4329,11 +4329,11 @@ def retention_caption(
         tail.append(" Blank cells have not started.")
     if on_or_after:
         # A return in a later period lifts every earlier one, finished or not.
-        tail.append(" With On or after, a finished period can still rise as later returns arrive.")
+        tail.append(" With Or later, a finished period can still rise as later returns arrive.")
     return {
         "caption": _segments(
-            f"{who} that ", *verb, f" {when}, grouped by {grouped}. Retained in a period: ",
-            *rule, " after their own entry (24-hour days).", *tail,
+            f"{who} that ", *verb, f" {when}, grouped by {grouped}. Comes back in a period if it ",
+            *rule, " after it started (24-hour days).", *tail,
         ),
         "empty": _segments(f"No {who.lower()} ", *verb, f" {when}."),
     }
