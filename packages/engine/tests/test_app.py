@@ -3267,14 +3267,13 @@ def test_a_run_note_outranks_a_late_estimate_for_the_same_query(monkeypatch, tmp
     query may replace it. Executes the page's own setRunNote under node.
     Mutation: drop the estimate-key check in setRunNote, or stop the run
     response passing its key."""
-    import shutil
     import subprocess
 
     import pytest
 
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node is not installed")
+    from tests._node import require_node
+
+    node = require_node()
     monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
     events = TestClient(app).get("/events").text
     start = events.index("function appendMarked(")

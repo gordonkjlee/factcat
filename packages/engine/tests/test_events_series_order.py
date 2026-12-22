@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -21,10 +20,9 @@ from fastapi.testclient import TestClient
 
 from factcat.warehouses import QueryResult
 from factcat_app.main import APP_DIR, app
+from tests._node import require_node
 
 TEMPLATE = Path(APP_DIR) / "templates" / "index.html"
-NODE = shutil.which("node")
-needs_node = pytest.mark.skipif(NODE is None, reason="node runs the page's own functions")
 
 MAPPING = {
     "project": "p",
@@ -83,7 +81,7 @@ def _js_function(source: str, name: str) -> str:
 
 def _node(script: str):
     out = subprocess.run(
-        [NODE, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True
+        [require_node(), "-e", script], capture_output=True, text=True, encoding="utf-8", check=True
     )
     return json.loads(out.stdout)
 
@@ -125,7 +123,6 @@ def test_page_orders_rows_by_the_runs_series_order():
     assert "const names = seriesNames();" in _js_function(source, "drawChart")
 
 
-@needs_node
 @pytest.mark.parametrize("grain", ["day", "day_of_week"])
 def test_legend_and_table_follow_card_order(grain):
     """Cards Daily, Weekly, Monthly whose rows arrive Monthly, Daily, Weekly
@@ -166,7 +163,6 @@ def test_legend_and_table_follow_card_order(grain):
     assert got["table"] == want
 
 
-@needs_node
 @pytest.mark.parametrize(
     ("order", "arrived"),
     [
@@ -196,7 +192,6 @@ def test_a_cyclic_axis_keeps_the_runs_period_order(order, arrived):
     assert "const labels = chartLabels(shown);" in _js_function(source, "drawChart")
 
 
-@needs_node
 @pytest.mark.parametrize(
     ("grain", "order", "arrived"),
     [
@@ -232,7 +227,6 @@ def test_an_uncut_chart_keeps_the_axis_it_had(grain, order, arrived):
     assert got["labels"] == ["d" + b for b in dict.fromkeys(b for _s, b in arrived)]
 
 
-@needs_node
 @pytest.mark.parametrize(
     ("grain", "want"),
     [("day", " (most recent)"), ("hour", " (most recent)"), ("day_of_week", ""), ("hour_of_day", "")],
@@ -251,7 +245,6 @@ def test_the_limit_note_claims_most_recent_only_where_the_cut_is(grain, want):
     assert "limitNoteScope()" in _js_function(source, "showLimitNote")
 
 
-@needs_node
 def test_card_one_leads_the_legend_when_its_first_row_comes_late():
     source = _page_source()
     script = "\n".join(
@@ -271,7 +264,6 @@ def test_card_one_leads_the_legend_when_its_first_row_comes_late():
     assert _node(script) == ["Daily", "Weekly"]
 
 
-@needs_node
 def test_saved_cards_reload_as_saved(monkeypatch, tmp_path):
     """Three separate cards on one event come back as three cards, and an
     any-of group comes back as one group: save, render the page, seed it."""
@@ -308,7 +300,6 @@ def test_saved_cards_reload_as_saved(monkeypatch, tmp_path):
     ]
 
 
-@needs_node
 @pytest.mark.parametrize(
     ("order", "rows", "want"),
     [
@@ -337,7 +328,6 @@ def test_a_card_keeps_its_colour_when_another_comes_back_empty(order, rows, want
     assert _node(script) == want
 
 
-@needs_node
 def test_a_row_belongs_to_the_card_with_the_longest_matching_label():
     """An Active card's label starts with a plain card's label on the same event."""
     source = _page_source()
@@ -366,7 +356,6 @@ def test_a_card_head_wraps_before_it_squeezes_the_event_name():
     assert floor and float(floor.group(1)) >= 6
 
 
-@needs_node
 def test_an_overlay_title_names_each_event_once():
     """Three Active cards on page_view title as one page_view, not three."""
     source = _page_source()

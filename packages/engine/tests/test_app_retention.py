@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -33,6 +32,7 @@ from factcat_app.query import (
     retention_spec_from_form,
     retention_sql_from_form,
 )
+from tests._node import require_node
 from tests.conftest import RETAINED
 
 TEMPLATES = Path(APP_DIR) / "templates"
@@ -957,12 +957,11 @@ def _cohort_label_under_node(iso: str, grouping: str, asked_on: str, browser_tod
         f"process.stdout.write(cohortLabel({json.dumps(iso)}, {json.dumps(grouping)}, {json.dumps(asked_on)}));"
     )
     return subprocess.run(
-        [shutil.which("node"), "-e", script],
+        [require_node(), "-e", script],
         capture_output=True, text=True, encoding="utf-8",
     )
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node runs the page's own functions")
 @pytest.mark.parametrize(
     ("asked_on", "browser_today", "grouping", "want"),
     [
