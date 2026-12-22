@@ -689,6 +689,8 @@ def test_the_panel_edge_resizes_and_folds_from_the_keyboard(new_page, base_url, 
     assert page.locator(".filters").is_hidden()
     # Folded, the hairline is gone, so the tab must show where the focus is.
     assert page.evaluate("getComputedStyle(document.getElementById('config-toggle')).outlineStyle") == "solid"
+    assert page.get_attribute("#col-divider", "aria-valuenow") is None
+    assert page.get_attribute("#col-divider", "aria-valuetext") == "Folded"
     cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_collapsed") is True)
     assert cfg[prefix + "layout_config_collapsed"] is True
     page.keyboard.press("Home")
@@ -708,3 +710,33 @@ def test_an_arrow_on_a_folded_panel_opens_it_from_its_saved_width(new_page, base
     cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_px") == 496)
     assert cfg[prefix + "layout_config_px"] == 496 and cfg[prefix + "layout_config_collapsed"] is False
     assert s.errors == []
+
+
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_a_fold_straight_after_an_arrow_key_is_what_is_kept(new_page, base_url, screen):
+    """Mutation: let the arrow's delayed save survive a later fold -> red."""
+    prefix = "" if screen == "events" else screen + "_"
+    s = _open(new_page, base_url, screen, **{prefix + "layout_config_px": 320})
+    page = s.page
+    page.focus("#col-divider")
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(800)
+    cfg = load()
+    assert cfg[prefix + "layout_config_collapsed"] is True and s.errors == []
+
+
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_the_width_buttons_show_when_reached_by_the_tab_key(new_page, base_url, screen):
+    """Mutation: drop the focus-visible rule that shows the flyout -> red."""
+    s = _open(new_page, base_url, screen)
+    page = s.page
+    page.focus("#col-divider")
+    for _ in range(6):
+        if page.evaluate("document.activeElement.id") == "config-side":
+            break
+        page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.id") == "config-side"
+    page.wait_for_function("getComputedStyle(document.querySelector('.col-flyout')).opacity === '1'", timeout=2000)
+    page.keyboard.press("Enter")
+    assert "dock-right" in page.get_attribute("#f", "class") and s.errors == []

@@ -127,6 +127,10 @@
     .col-divider:focus-visible::before { opacity: 1; }
     /* Folded, the hairline is gone: the tab carries the focus instead. */
     form.workspace-form.config-collapsed .col-divider:focus-visible .col-toggle { outline: 2px solid var(--fc-ochre); outline-offset: 2px; }
+    /* Against the window's right edge an outset ring is cut off: draw it inside. */
+    form.workspace-form.dock-right.config-collapsed .col-divider:focus-visible .col-toggle { outline-offset: -3px; }
+    /* Reached by Tab, the width buttons show as they do on hover; a mouse click's focus does not hold them open. */
+    .col-divider:focus-visible .col-flyout, .col-flyout:has(:focus-visible) { opacity: 1; pointer-events: auto; }
     /* Docked right: the same three columns mirrored, so the divider still sits on the panel's edge. */
     form.workspace-form.dock-right { grid-template-columns: minmax(0, 1fr) 0 var(--fc-config-col, 22rem); }
     form.workspace-form.dock-right.config-collapsed { grid-template-columns: minmax(0, 1fr) 0 0; }

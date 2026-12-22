@@ -11,7 +11,10 @@ const CONFIG_COL_MIN = 256;
 function configColMax() {
   return Math.max(CONFIG_COL_MIN, Math.min(640, Math.round(window.innerWidth * 0.5)));
 }
+// An arrow key's save waits for the keys to stop; any other layout save cancels it, so a fold right after an arrow is the last word.
+let keySaveTimer = 0;
 function saveLayout(patch) {
+  clearTimeout(keySaveTimer);
   post("{{ layout_save_url }}", patch);
 }
 function setConfigCollapsed(collapsed, persist) {
@@ -124,9 +127,15 @@ function syncDividerValue() {
   const colDivider = document.getElementById("col-divider");
   colDivider.setAttribute("aria-valuemin", String(CONFIG_COL_MIN));
   colDivider.setAttribute("aria-valuemax", String(configColMax()));
-  colDivider.setAttribute("aria-valuenow", String(shownConfigPx()));
+  const shown = shownConfigPx();
+  if (shown) {
+    colDivider.setAttribute("aria-valuenow", String(shown));
+    colDivider.removeAttribute("aria-valuetext");
+  } else {
+    colDivider.removeAttribute("aria-valuenow");
+    colDivider.setAttribute("aria-valuetext", "Folded");
+  }
 }
-let keySaveTimer = 0;
 colDivider.addEventListener("keydown", (e) => {
   if (e.target !== colDivider) return;
   if (e.key === "Enter" || e.key === " ") {
@@ -151,7 +160,7 @@ colDivider.addEventListener("keydown", (e) => {
   setConfigWidth(px, false);
   clearTimeout(keySaveTimer);
   keySaveTimer = setTimeout(() => {
-    saveLayout({ {{ layout_prefix }}layout_config_px: configColPx, {{ layout_prefix }}layout_config_collapsed: false });
+    post("{{ layout_save_url }}", { {{ layout_prefix }}layout_config_px: configColPx, {{ layout_prefix }}layout_config_collapsed: false });
   }, 300);
 });
 syncDividerValue();
