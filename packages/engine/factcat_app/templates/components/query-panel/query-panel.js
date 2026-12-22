@@ -120,6 +120,8 @@ function shownConfigPx() {
   return panel ? Math.round(panel.getBoundingClientRect().width) : 0;
 }
 function syncDividerValue() {
+  // Looked up here, not through colDivider: the setters above may run before that line does.
+  const colDivider = document.getElementById("col-divider");
   colDivider.setAttribute("aria-valuemin", String(CONFIG_COL_MIN));
   colDivider.setAttribute("aria-valuemax", String(configColMax()));
   colDivider.setAttribute("aria-valuenow", String(shownConfigPx()));
