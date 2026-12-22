@@ -31,7 +31,9 @@ def base_url(tmp_path_factory):
     mp.setenv("FACTCAT_REPORTS", str(cfg.with_name("reports.json")))
     mp.setattr("factcat_app.main.bootstrap_project", lambda: "synthetic-project")
     mp.setattr("factcat_app.catalog.list_datasets", lambda **_: ["analytics"])
-    mp.setattr("factcat_app.catalog.list_tables", lambda **_: ["events"])
+    # The real call's shape: /api/tables spreads it into its answer.
+    mp.setattr("factcat_app.catalog.list_tables",
+               lambda **_: {"location": "EU", "tables": [{"id": "events", "kind": "table"}]})
     # A developer's own login must not answer for the made-up project: a real
     # "denied" is remembered, and every later save then asks Google again.
     mp.setattr("factcat_app.main._JOB_VERDICTS", {})

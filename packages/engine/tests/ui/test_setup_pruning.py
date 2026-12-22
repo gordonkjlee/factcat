@@ -49,12 +49,12 @@ def _said(new_page, base_url, mapping, payload) -> dict:
     page = new_page(viewport={"width": 1440, "height": 900})
     errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(str(e)))
+    # A catalogue load the stand-ins answer wrongly is a 500 in the background, not a page error.
+    page.on("response", lambda r: errors.append(f"{r.status} {r.url}") if r.status >= 500 else None)
     page.route("**/api/layout*", lambda r: r.fulfill(status=200, content_type="application/json",
                                                      body=json.dumps({"ok": True, **payload})))
     page.goto(base_url + "/setup")
     page.wait_for_load_state("networkidle")
-    # Only what this test paints is judged: the page's own catalogue loads run against stand-ins.
-    errors.clear()
     said = page.evaluate(PAINT, payload)
     assert errors == []
     assert said.pop("kind") == mapping["kind"]
