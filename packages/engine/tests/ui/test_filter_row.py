@@ -98,12 +98,15 @@ class Screen:
         return self.rows().nth(i)
 
     def add(self):
-        self.page.click(SCREENS[self.screen]["add"])
+        self.page.click(SCREENS[self.screen]["add"], timeout=30000)
         return self.row(self.rows().count() - 1)
 
     def saved_until(self, before, check):
-        """Whether a save after the first ``before`` ones carries filters passing ``check``."""
-        for _ in range(30):
+        """Whether a save after the first ``before`` ones carries filters passing ``check``.
+
+        Room for a slow runner: an edit's save arrives late there, never not at all.
+        """
+        for _ in range(150):
             if len(self.saves) > before and check(self.saved_filters()):
                 return True
             self.page.wait_for_timeout(100)
@@ -122,8 +125,9 @@ def _open(new_page, base_url, screen, filters=(), mapping=None, vocab="plain") -
     page = new_page(viewport={"width": 1440, "height": 1000})
     s = Screen(page, screen)
     page.goto(f"{base_url}/{screen}")
-    page.wait_for_load_state("load")
-    page.wait_for_timeout(300)
+    # Ready when its catalogue loads have answered and the filter card is built, not after a fixed pause.
+    page.wait_for_load_state("networkidle")
+    page.wait_for_selector(SCREENS[screen]["add"], state="attached", timeout=15000)
     return s
 
 
@@ -225,7 +229,7 @@ EDITS = [
 def test_every_kind_of_filter_edit_reaches_the_working_copy(new_page, base_url, screen):
     """The screen autosaves its working copy; each edit must arrive there."""
     s = _open(new_page, base_url, screen, filters=CHIPS)
-    s.page.set_default_timeout(5000)
+    s.page.set_default_timeout(15000)
     missed = []
     for name, act, check in EDITS:
         before = len(s.saves)

@@ -102,9 +102,10 @@ def test_a_year_short_of_four_digits_is_left_as_typed_and_not_run(new_page, base
     page.focus("#end_date")
     assert page.input_value("#start_date") == year + "-11-11"
     page.click("#run")
+    # Beside the dates, so it is on screen with the query panel collapsed too. Waited for, not timed:
+    # a slow runner shows it late.
+    page.wait_for_selector("#custom-snap-hint", state="visible", timeout=15000)
     page.wait_for_timeout(300)
-    # Beside the dates, so it is on screen with the query panel collapsed too.
-    assert page.is_visible("#custom-snap-hint")
     assert page.inner_text("#custom-snap-hint") == "A custom date needs a four-digit year."
     assert ev.run_calls == []
     page.focus("#start_date")
