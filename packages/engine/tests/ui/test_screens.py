@@ -89,3 +89,28 @@ def test_the_setup_entry_keeps_ink_on_ochre_while_open(new_page, base_url, schem
     page.goto(base_url + "/setup")
     assert page.locator(".rail-setup.active.needs-mapping").count() == 1
     assert page.evaluate("getComputedStyle(document.querySelector('.rail-setup')).color") == "rgb(28, 25, 23)"
+
+
+_CAT_DISC = """(sel) => { const s = getComputedStyle(document.querySelector(sel));
+  return {radius: s.borderTopLeftRadius, bg: s.backgroundColor, pad: parseFloat(s.paddingTop)}; }"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("name,sel", [("events", "#waiting-cat"), ("funnel", "#waiting-cat"),
+                                      ("retention", "#waiting-cat"), ("reports", "#reports-empty img")])
+def test_the_cat_sits_in_a_cream_disc_on_either_theme(new_page, base_url, name, sel, scheme):
+    """The art is drawn on cream, so it is shown as a round badge, never a square.
+
+    Mutation: drop the disc rule from mascot.css -> red.
+    """
+    Path(os.environ["FACTCAT_PREFS"]).write_text(json.dumps({"theme": scheme}), encoding="utf-8")
+    if name == "reports":
+        Path(os.environ["FACTCAT_REPORTS"]).unlink(missing_ok=True)
+    page = new_page(viewport={"width": 1440, "height": 900})
+    page.goto(base_url + SCREENS[name])
+    page.wait_for_load_state("load")
+    assert page.is_visible(sel)
+    seen = page.evaluate(_CAT_DISC, sel)
+    assert seen["radius"] == "50%", seen
+    assert seen["bg"] == "rgb(238, 232, 205)", seen
+    assert seen["pad"] > 0, seen

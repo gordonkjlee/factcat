@@ -6,6 +6,7 @@
 {% endblock %}
 {% block extra_css %}
 {% include "components/report-strip/report-strip.css" %}
+{% include "components/mascot/mascot.css" %}
     /* The page scrolls, not a box round the table: a row's menu must not be clipped by one. */
     main.reports-page { flex: 1; min-height: 0; overflow: auto; padding: 1.25rem 1.5rem 6rem; }
     .reports-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0 0 0.75rem; }
@@ -54,6 +55,7 @@
     .reports-empty p + p, #reports-none { font-size: 0.78rem; color: var(--fc-slate); }
     .reports-empty .linkish { margin: 0; font-size: inherit; }
     .reports-empty[hidden], #reports-none[hidden] { display: none; }
+    .reports-cat { display: block; width: 7rem; height: 7rem; margin: 0 0 0.75rem; }
     /* No room for columns: each report is a block, its facts under its name. */
     @media (max-width: 40rem) {
       main.reports-page { padding: 1rem 0.75rem 6rem; }
@@ -94,6 +96,7 @@
   </div>
   {% else %}
   <div id="reports-empty" class="reports-empty"{% if rows %} hidden{% endif %}>
+    <img class="cat-disc reports-cat" src="/static/empty-sniff.jpg" width="112" height="112" alt="">
     <p>No saved reports yet.</p>
     <p>Build a chart on <a class="linkish" href="/events">Events</a> and press Save. It will be listed here.</p>
   </div>

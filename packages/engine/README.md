@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/gordonkjlee/factcat/actions/workflows/ci.yml/badge.svg)](https://github.com/gordonkjlee/factcat/actions/workflows/ci.yml) [![PyPI](https://img.shields.io/pypi/v/factcat)](https://pypi.org/project/factcat/) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](https://github.com/gordonkjlee/factcat/blob/main/LICENSE)
 
+<img src="https://raw.githubusercontent.com/gordonkjlee/factcat/main/packages/engine/factcat_app/static/waiting.jpg" width="200" alt="Factcat">
+
 An open-source alternative to Amplitude and Mixpanel that runs in your own data
 warehouse. Factcat generates SQL and runs it in your BigQuery (or Snowflake,
 experimental) — no SDK, no ingestion, nothing hosted.
