@@ -17,6 +17,8 @@ from pathlib import Path
 import pytest
 
 from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection
+from factcat._emit import elapsed_days, transpile
+from factcat.dialects import splice_elapsed_operands
 from factcat_app.query import connection_from_form, events_sql_from_form
 
 CONFIG_ENV = "FACTCAT_SF_LIVE_CONFIG"
@@ -143,3 +145,33 @@ def test_cross_adapter_shapes_run_on_an_empty_table(adapter, live_config, index)
     form = _shapes(live_config)[index]
     result = adapter.run(events_sql_from_form(form))
     assert result.rows == []
+
+
+@pytest.mark.parametrize("session_zone", ["America/Los_Angeles", "Asia/Tokyo"])
+def test_a_date_entry_is_midnight_utc_whatever_the_session_zone(adapter, session_zone):
+    """Retention's elapsed clock from a DATE entry to a zoned event reads the
+    DATE as midnight UTC, as BigQuery does. Literal rows only: nothing is read
+    from a table or written."""
+    days = splice_elapsed_operands(
+        transpile(f"SELECT {elapsed_days('d', 'e', 'snowflake')} AS n FROM t", "snowflake"),
+        "snowflake",
+    )
+    sql = (
+        "WITH t AS (SELECT CAST('2026-05-18' AS DATE) AS d, column1::TIMESTAMP_TZ AS e, "
+        "column2 AS k FROM VALUES ('2026-05-18 20:00:00 +0000', 1), "
+        "('2026-05-19 03:00:00 +0000', 2), ('2026-05-19 01:00:00 +0200', 3)) "
+        f"SELECT n FROM ({days.replace('FROM t', ', k FROM t')}) ORDER BY k"
+    )
+    ctx = _open_connection(**adapter._connect_kwargs())
+    try:
+        cur = ctx.cursor()
+        try:
+            cur.execute(f"ALTER SESSION SET TIMEZONE = '{session_zone}'")
+            cur.execute(sql)
+            got = [r[0] for r in cur.fetchall()]
+        finally:
+            cur.close()
+    finally:
+        ctx.close()
+    # 20 hours, 27 hours, and 23 hours (01:00 at +02:00 is 23:00 UTC).
+    assert got == [0, 1, 0], sql

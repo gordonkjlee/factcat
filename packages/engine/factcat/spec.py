@@ -213,8 +213,7 @@ class RetentionSpec:
     can tell which periods every member has finished).
 
     A DATE ``entity_time`` against a zoned ``event_time`` is midnight UTC on
-    BigQuery and in generated Postgres SQL, and the session zone's midnight on
-    Snowflake.
+    BigQuery, on Snowflake and in generated Postgres SQL.
     """
 
     table: str
