@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.14.0](https://github.com/gordonkjlee/factcat/compare/v0.13.1...v0.14.0) (2026-12-22)
+
+
+### Features
+
+* **app:** let the query panel sit on the right, and resize it from the keyboard ([#183](https://github.com/gordonkjlee/factcat/issues/183)) ([4539da3](https://github.com/gordonkjlee/factcat/commit/4539da385c14ae25522f6a4f5c047c46ebb2d0e9))
+* **app:** show the cat in a cream disc on either theme, on an empty Reports list, and on the PyPI page ([#185](https://github.com/gordonkjlee/factcat/issues/185)) ([b9e530c](https://github.com/gordonkjlee/factcat/commit/b9e530c3dc85171909dafd64e5261bc994d2f39d))
+
+
+### Bug Fixes
+
+* **app:** say which filters prune for date-expression cluster keys, a partition on the entity, and paused Snowflake clustering ([#182](https://github.com/gordonkjlee/factcat/issues/182)) ([a151931](https://github.com/gordonkjlee/factcat/commit/a15193193eaa6f195d3b4477452e2817459cfc32))
+
+
+### Documentation
+
+* show Events, Funnel and Retention in the README and on the site, with a command that retakes them ([#180](https://github.com/gordonkjlee/factcat/issues/180)) ([21682c1](https://github.com/gordonkjlee/factcat/commit/21682c16181d63b57ed6046daecbd2005adc6b6f))
+
 ## [0.13.1](https://github.com/gordonkjlee/factcat/compare/v0.13.0...v0.13.1) (2026-12-21)
 
 
