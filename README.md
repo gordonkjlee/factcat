@@ -666,7 +666,9 @@ singular and plural are set on Setup. Day/week/month buckets are dates, not
 timestamps. Chart type is Auto (bar when there are one or two points, else
 line), Line, Area, or Bar. **Format** on the chart sets the **Axis** number
 format (the y-axis only), the **Values** format (data labels, tooltips and the
-table), data labels, and grid (major / major+minor). Copy and PNG sit
+table), the y **Scale** (Linear, Log₁₀, or Log, keeps zero (asinh);
+only where values sit changes, the numbers shown stay real), data labels, and
+grid (major / major+minor). Copy and PNG sit
 beside it. The title updates only after a successful Run (unless you have
 edited it). Next to **Run**, a dry-run **bytes scanned** estimate (free; not billed)
 updates when the scan would change. The 10 GB cap is Factcat's
