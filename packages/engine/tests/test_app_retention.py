@@ -223,12 +223,12 @@ def test_sql_mode_ignores_a_stale_event_and_event_mode_ignores_stale_sql():
     "card", [{}, {"mode": "event", "event": ""}, {"mode": "sql", "sql": "  "}]
 )
 def test_nothing_is_assumed_for_retained(card):
-    with pytest.raises(ValueError, match=r"^Pick what brings it back\.$"):
+    with pytest.raises(ValueError, match=r"^Pick what brings an account back\.$"):
         retention_spec_from_form(_form(retention_return=card))
 
 
 def test_an_empty_start_card_says_so():
-    with pytest.raises(ValueError, match=r"^Pick what starts it\.$"):
+    with pytest.raises(ValueError, match=r"^Pick what starts an account\.$"):
         retention_spec_from_form(_form(retention_start={"mode": "event", "event": ""}))
 
 
@@ -559,7 +559,7 @@ def test_caption_on_another_table_carries_the_sql_as_its_own_segment():
     assert {"sql": RETAINED} in got["caption"]
     assert _plain(got["caption"]) == (
         "Subscriptions that started between 1 Jun and 30 Nov, grouped by month. A subscription comes back in a "
-        f"period if it has a row where `{RETAINED}` in that 35-day period after it started "
+        f"period if `{RETAINED}` holds for it in that 35-day period after it started "
         "(24-hour days)."
     )
 
@@ -585,7 +585,7 @@ def test_on_or_after_says_a_finished_period_can_still_rise():
     days = {"range_first": "2026-11-01", "range_last": "2026-11-30"}
     off = _plain(retention_caption(_form(), days, [], date(2026, 11, 30))["caption"])
     on = _plain(retention_caption(_form(retention_on_or_after=True), days, [], date(2026, 11, 30))["caption"])
-    sentence = "With Or later, a finished period can still rise as later returns arrive."
+    sentence = "Because later returns count too, a finished period can still rise."
     assert sentence not in off
     assert on.endswith(sentence)
     assert "during that 7-day period or a later one" in on
@@ -740,7 +740,7 @@ def test_retention_page_renders_after_funnel_in_the_rail(tmp_path):
     assert "/api/retention/run" in html and "/api/retention/estimate" in html
     assert "/api/retention/save" in html
     assert "setChartEmpty" in html and "/static/waiting.jpg" in html
-    assert "Pick what brings it back." in html
+    assert '"Pick what brings " + one + " back."' in html
     events = client.get("/events").text
     assert '<a href="/retention" class="rail-item">Retention</a>' in events
     assert events.index('href="/funnel"') < events.index('href="/retention"')
@@ -842,7 +842,7 @@ def test_sql_endpoint_compiles_without_a_warehouse(monkeypatch):
 def test_sql_endpoint_returns_the_copy_with_no_retained_card():
     res = TestClient(app).post("/api/retention/sql", json=_form(retention_return={}))
     assert res.status_code == 400
-    assert res.json()["error"] == "Pick what brings it back."
+    assert res.json()["error"] == "Pick what brings an account back."
 
 
 def _day(d: date, today: date) -> str:
@@ -1019,7 +1019,7 @@ def test_run_without_a_retained_card_is_a_400_with_the_copy(monkeypatch):
     monkeypatch.setattr("factcat_app.main.connect", lambda *a, **kw: MagicMock())
     res = TestClient(app).post("/api/retention/run", json=_form(retention_return={"mode": "event"}))
     assert res.status_code == 400
-    assert res.json()["error"] == "Pick what brings it back."
+    assert res.json()["error"] == "Pick what brings an account back."
 
 
 def test_run_cap_rejection_is_flagged(monkeypatch):
@@ -1088,3 +1088,12 @@ def test_estimate_over_cap_still_returns_bytes(monkeypatch):
     body = TestClient(app).post("/api/retention/estimate", json=_form()).json()
     assert body["ok"] is True and body["over_cap"] is True
     assert body["bytes"] == 20 * 1024**3
+
+
+@pytest.mark.parametrize("plural,one", [("Companies", "a company"), ("Businesses", "a business"),
+                                        ("Subscriptions", "a subscription"), ("Entities", "an entity")])
+def test_another_tables_label_reads_as_one_of_them(plural, one):
+    """Mutation: drop the -ies and -es rules from _singular -> red."""
+    from factcat_app.query import retention_entity_one
+    form = _other(retention_source={**_other()["retention_source"], "entity_label_plural": plural})
+    assert retention_entity_one(form) == one

@@ -287,7 +287,7 @@
       <div id="of-expr-wrap" hidden>
         <label for="of_expr">{{ filter_ui.chrome.sql_expr | sql_chrome }}</label>
         <input id="of_expr" name="of_expr" autocomplete="off" value="{{ config.of_expr }}" placeholder="revenue">
-        <span class="hint">Sum, Average and Median need a number. Distinct works on any column.</span>
+        <span class="hint">Sum, Average and Median need a number. Distinct also works on text.</span>
       </div>
       <span class="hint" id="of-hint">Only events that carry this column count. Pick the event that has it, for example purchase for revenue.</span>
     </div>
@@ -2103,23 +2103,24 @@ function syncExact() {
   document.getElementById("exact-wrap").hidden = !(ndv || median || hasBreakdown);
   const label = document.getElementById("exact-label");
   const hint = document.getElementById("exact-hint");
-  // What On costs, then what Off gives up: two plain sentences for every case.
-  const cost = CAPABILITIES.has("bytes_processed") ? "at the same cost but a little slower" : "a little slower";
-  const ones = entityWord() + "s";
-  const top = hasBreakdown ? ", and picks the top series by estimate" : "";
+  // What On does, what Off gives up, then what it costs: short whole sentences for every case.
+  // The warehouse's estimates differ, so no error figure is promised.
+  const ones = pluralWord();
+  const cost = CAPABILITIES.has("bytes_processed") ? " Costs the same either way." : " On takes a little longer.";
+  const top = hasBreakdown ? " Off also picks the top series by estimate." : "";
   if (median) {
     label.textContent = hasBreakdown ? "Exact median and series labels" : "Exact median";
-    hint.textContent = "Works out the median exactly, " + cost + ". Off estimates it" + top + ".";
+    hint.textContent = "Works out the median exactly. Off is faster and can be slightly out." + top + cost;
   } else if (v === "distinct") {
     label.textContent = hasBreakdown ? "Exact distinct counts and series labels" : "Exact distinct counts";
-    hint.textContent = "Counts distinct values exactly, " + cost + ". Off estimates them, usually within 1 to 2%" + top + ".";
+    hint.textContent = "Counts every distinct value exactly. Off is faster and can be slightly out." + top + cost;
   } else if (ndv) {
     label.textContent = hasBreakdown ? "Exact unique counts and series labels" : "Exact unique counts";
     const per = v === "average" ? "The average divides by unique " + ones + ". " : "";
-    hint.textContent = per + "Counts unique " + ones + " exactly, " + cost + ". Off estimates them, usually within 1 to 2%" + top + ".";
+    hint.textContent = per + "Counts every one of the " + ones + " exactly. Off is faster and can be slightly out." + top + cost;
   } else {
     label.textContent = "Exact series labels";
-    hint.textContent = "Picks the top series exactly, " + cost + ". Off picks them by estimate; the numbers on them stay exact.";
+    hint.textContent = "Picks the top series exactly. Off picks them by estimate; the numbers on them stay exact." + cost;
   }
 }
 relabelMeasures();

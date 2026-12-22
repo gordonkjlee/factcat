@@ -414,6 +414,13 @@ function entitiesWord() {
   return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 let entryOpened = false;
+// The server's _singular does the same; change them together.
+function singularToOne(word) {
+  if (/ies$/.test(word) && word.length > 3) return word.slice(0, -3) + "y";
+  if (/(sses|shes|ches|xes|zes)$/.test(word)) return word.slice(0, -2);
+  if (/s$/.test(word) && !/ss$/.test(word)) return word.slice(0, -1);
+  return word;
+}
 function anEntityOne(word) {
   return (/^(?:[aeio]|u(?![sn]i|s|r))/i.test(word) ? "an " : "a ") + word;
 }
@@ -421,7 +428,7 @@ function entityOne() {
   const raw = otherTable() ? entitiesWord() : (SETUP_ENTITY || "");
   if (!raw || raw === "Entities") return "entity";
   const word = raw.toLowerCase();
-  return otherTable() && word.endsWith("s") ? word.slice(0, -1) : word;
+  return otherTable() ? singularToOne(word) : word;
 }
 // Filters read the table the cards read: another table's own columns, never Setup's.
 function filterColumns() {
@@ -761,8 +768,9 @@ function cardIncomplete(c) {
 }
 // The server says the same; this keeps Run and the estimate quiet until it would.
 function cardsIncomplete() {
-  if (cardIncomplete(readCard(returnEl))) return "Pick what brings it back.";
-  if (cardIncomplete(readCard(startEl))) return "Pick what starts it.";
+  const one = anEntityOne(entityOne());
+  if (cardIncomplete(readCard(returnEl))) return "Pick what brings " + one + " back.";
+  if (cardIncomplete(readCard(startEl))) return "Pick what starts " + one + ".";
   return "";
 }
 function fillEntryTime() {
@@ -771,7 +779,7 @@ function fillEntryTime() {
   entryEl.innerHTML = "";
   const own = document.createElement("option");
   own.value = "";
-  own.textContent = start.mode === "event" ? "when the event happened" : "the timestamp";
+  own.textContent = start.mode === "event" ? "when the event happened" : (SETUP_EVENT_TIME || "the timestamp");
   entryEl.appendChild(own);
   const names = columnsOf(cachedColumns, ["event_time"], ["DATE"])
     .map((c) => c.name).filter((n) => n !== SETUP_EVENT_TIME);
