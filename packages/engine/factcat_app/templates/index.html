@@ -2543,6 +2543,7 @@ document.addEventListener("pointerdown", (e) => {
 function scheduleEstimate() {
   clearTimeout(estimateTimer);
   estimateTimer = setTimeout(() => {
+    estimateTimer = 0;
     // A year earlier posts the offset the server names for this range, so
     // the form is priced only once the menu has answered.
     compareReady.then(() => {
@@ -3202,6 +3203,7 @@ function setRunningCopy(copy) {
 {% include "components/run-toolbar/run-toolbar.js" %}
 function cancelEstimate() {
   clearTimeout(estimateTimer);
+  estimateTimer = 0;
   estimateGen += 1;
   setEstimatePending(false);
   const el = document.getElementById("run-estimate");
@@ -3862,8 +3864,13 @@ form.addEventListener("submit", async (e) => {
     runInFlight = false;
     syncCostGate();
     runBtn.textContent = "Run";
-    // Run dropped any pending estimate, so the chip may still price an earlier form.
-    if (lastEstimateKey !== estimateKey(payload())) runEstimate();
+    // Run dropped any pending estimate, so the chip may still price an earlier form;
+    // a cap refusal for this form keeps the run's figures and its block.
+    compareReady.then(() => {
+      const key = estimateKey(payload());
+      if (lastEstimateKey !== key && !(capBlock && capBlock.key === key)
+          && !estimateTimer && !estimatePending) runEstimate();
+    });
     if (!tableRows.length && catKind === "running") {
       setChartEmpty("empty");
     }

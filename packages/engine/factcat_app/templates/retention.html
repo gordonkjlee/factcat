@@ -975,6 +975,7 @@ async function runEstimate() {
 }
 function cancelEstimate() {
   clearTimeout(estimateTimer);
+  estimateTimer = 0;
   estimateGen += 1;
   setEstimatePending(false);
   if (document.getElementById("run-estimate").textContent === "Estimating…") hideEstimate();
@@ -1019,6 +1020,7 @@ async function compileSql() {
 function scheduleEstimate() {
   clearTimeout(estimateTimer);
   estimateTimer = setTimeout(() => {
+    estimateTimer = 0;
     syncCostGate();
     compileSql();
     runEstimate();
@@ -1642,8 +1644,11 @@ form.addEventListener("submit", async (e) => {
     runInFlight = false;
     syncCostGate();
     document.getElementById("run").textContent = "Run";
-    // Run dropped any pending estimate, so the chip may still price an earlier form.
-    if (lastEstimateKey !== estimateKey(payload())) runEstimate();
+    // Run dropped any pending estimate, so the chip may still price an earlier form;
+    // a cap refusal for this form keeps the run's figures and its block.
+    const key = estimateKey(payload());
+    if (lastEstimateKey !== key && !(capBlock && capBlock.key === key)
+        && !estimateTimer && !estimatePending) runEstimate();
   }
 });
 
