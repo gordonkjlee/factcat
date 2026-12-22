@@ -74,11 +74,13 @@ def test_a_long_name_stays_inside_the_query_panel(new_page, base_url, screen, pa
     page = _open(new_page, base_url, screen, WIDE)
     if panel_px:
         page.evaluate("(px) => document.getElementById('f').style.setProperty('--fc-config-col', px + 'px')", panel_px)
+    if screen == "retention":
+        # The date picker is offered behind a link; opened, it must fit too.
+        page.click("#entry-time-open")
+        assert page.is_visible("#entry-time")
     found = page.evaluate(PANEL)
     assert found["count"] >= 6 and found["long"] >= 1
     assert found["past"] == []
-    if screen == "retention":
-        assert page.is_visible("#entry-time")
 
 
 @pytest.mark.parametrize("dates", ["preset", "custom"])
