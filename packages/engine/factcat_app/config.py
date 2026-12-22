@@ -79,6 +79,8 @@ DEFAULTS: dict[str, Any] = {
     "chart_value_format": "auto",
     # The y axis's own format; empty follows chart_value_format, so a chart saved before it existed looks the same.
     "chart_axis_format": "",
+    # linear | log10 | asinh: where values sit on the y axis; the numbers shown stay the real ones.
+    "chart_y_scale": "linear",
     "chart_grid": "major",
     "chart_title": "",
     "chart_title_locked": False,
@@ -225,6 +227,7 @@ EVENTS_KEYS = (
     "chart_labels",
     "chart_value_format",
     "chart_axis_format",
+    "chart_y_scale",
     "chart_grid",
     "chart_title",
     "chart_title_locked",

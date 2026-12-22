@@ -433,6 +433,14 @@
                 </select>
               </label>
               <p class="hint format-note">Values: data labels, tooltips and the table</p>
+              <label>Scale
+                <select id="chart_y_scale" name="chart_y_scale">
+                  <option value="linear" {% if config.chart_y_scale not in ("log10", "asinh") %}selected{% endif %}>Linear</option>
+                  <option value="log10" {% if config.chart_y_scale == "log10" %}selected{% endif %}>Log₁₀</option>
+                  <option value="asinh" {% if config.chart_y_scale == "asinh" %}selected{% endif %}>Log, keeps zero</option>
+                </select>
+              </label>
+              <p class="hint format-note">Log, keeps zero (asinh): like a log, but 0 and negative values are drawn</p>
               <label>Data labels <input id="chart_labels" name="chart_labels" type="checkbox" {% if config.chart_labels %}checked{% endif %} style="width:auto"></label>
               <label>Grid
                 <select id="chart_grid" name="chart_grid">
@@ -457,6 +465,7 @@
         <p id="active-note" class="active-note" hidden></p>
         <p id="compare-note" class="active-note" hidden></p>
         <p id="incomplete-note" class="incomplete-note" hidden></p>
+        <p id="scale-note" class="active-note" hidden></p>
         <p id="chart-footnote" class="active-note" hidden></p>
       </div>
     </section>
@@ -3242,6 +3251,50 @@ function setChartEmpty(kind) {
     startIdleCat();
   }
 }
+// asinh(v) = ln(v + sqrt(v^2 + 1)): a log for large values, straight through 0, defined for negatives.
+// The data stays in real units; only where a value sits is transformed, so tooltips and labels need nothing.
+const ASINH_STEPS = [1, 3];
+function asinhTicks(lo, hi) {
+  const out = [0];
+  for (let p = 1; p <= 1e15; p *= 10) {
+    for (const s of ASINH_STEPS) {
+      const v = s * p;
+      if (v <= hi) out.push(v);
+      if (-v >= lo) out.unshift(-v);
+    }
+    if (p > Math.max(Math.abs(lo), Math.abs(hi))) break;
+  }
+  return out;
+}
+function asinhCeil(v) {
+  if (!(v > 0) || !Number.isFinite(v)) return v > 0 ? 1e15 : 0;
+  for (let p = 1; ; p *= 10) for (const s of ASINH_STEPS) if (s * p >= v) return s * p;
+}
+if (window.Chart && !Chart.registry.scales.get("asinh")) {
+  class AsinhScale extends Chart.LinearScale {
+    determineDataLimits() {
+      super.determineDataLimits();
+      this.min = this.min < 0 ? -asinhCeil(-this.min) : 0;
+      this.max = Math.max(1, asinhCeil(this.max));
+    }
+    buildTicks() {
+      return asinhTicks(this.min, this.max).map((value) => ({ value }));
+    }
+    getPixelForValue(v) {
+      const a = Math.asinh(this.min);
+      const b = Math.asinh(this.max);
+      return this.getPixelForDecimal((Math.asinh(v) - a) / (b - a));
+    }
+    getValueForPixel(px) {
+      const a = Math.asinh(this.min);
+      const b = Math.asinh(this.max);
+      return Math.sinh(a + this.getDecimalForPixel(px) * (b - a));
+    }
+  }
+  AsinhScale.id = "asinh";
+  AsinhScale.defaults = Chart.LinearScale.defaults;
+  Chart.register(AsinhScale);
+}
 function drawChart() {
   const ctx = document.getElementById("chart");
   const copyBtn = document.getElementById("copy-chart");
@@ -3345,6 +3398,50 @@ function drawChart() {
   const dataMax = Math.max(0, ...datasets.flatMap((ds) => ds.data.map((v) => Math.abs(Number(v)) || 0)));
   // Whole-number steps only where there is a whole number to step to: below 1 they would flatten the line.
   const wholeAxis = wholeValues || ((axisKind === "int" || axisKind === "compact") && dataMax >= 1);
+  const scaleKind = document.getElementById("chart_y_scale").value || "linear";
+  // A log has no place for 0 or below: those points are left out, counted, and said under the chart.
+  let notDrawn = 0;
+  if (scaleKind === "log10") {
+    datasets.forEach((ds) => {
+      ds.data = ds.data.map((v) => {
+        if (v == null || Number(v) > 0) return v;
+        notDrawn += 1;
+        return null;
+      });
+      ds.spanGaps = false;
+      if (ds.fill === "origin") ds.fill = "start";
+    });
+  }
+  const scaleNote = document.getElementById("scale-note");
+  scaleNote.hidden = !notDrawn;
+  scaleNote.textContent = notDrawn
+    ? `${notDrawn} ${notDrawn === 1 ? "point" : "points"} at 0 or below ${notDrawn === 1 ? "is" : "are"} not drawn on a log scale; Log, keeps zero draws them.`
+    : "";
+  const yScale = scaleKind === "log10"
+    ? {
+      type: "logarithmic",
+      // From the power of ten at or below the smallest drawn value, so the lowest point sits above a named line.
+      min: (() => {
+        const lows = datasets.flatMap((ds) => ds.data.filter((v) => v != null && Number(v) > 0).map(Number));
+        return lows.length ? 10 ** Math.floor(Math.log10(Math.min(...lows))) : undefined;
+      })(),
+      ticks: {
+        color: furn.ink,
+        // Only the powers of ten are named; the lines between them stay as unlabelled guides.
+        callback: (v) => (Math.abs(Math.log10(v) - Math.round(Math.log10(v))) < 1e-9 ? formatValue(v, axisKind) : ""),
+      },
+    }
+    : scaleKind === "asinh"
+      ? { type: "asinh", ticks: { color: furn.ink, callback: (v) => formatValue(v, axisKind) } }
+      : {
+        beginAtZero: true,
+        ticks: {
+          color: furn.ink,
+          callback: (v) => formatValue(v, axisKind),
+          // A whole-number axis steps in whole numbers, so no grid line is left without a label.
+          ...(wholeAxis ? { precision: 0, maxTicksLimit: gridMode === "minor" ? 9 : 6 } : { count: gridMode === "minor" ? 9 : 6 }),
+        },
+      };
   const comparedLine = (ctx) => {
     const ds = ctx.dataset;
     const row = ds.fcRows[ctx.dataIndex];
@@ -3369,14 +3466,8 @@ function drawChart() {
           },
         },
         y: {
-          beginAtZero: true,
+          ...yScale,
           afterFit: (s) => { s.width = Math.max(s.width, CHART_Y_AXIS_PX); },
-          ticks: {
-            color: furn.ink,
-            callback: (v) => formatValue(v, axisKind),
-            // A whole-number axis steps in whole numbers, so no grid line is left without a label.
-            ...(wholeAxis ? { precision: 0, maxTicksLimit: gridMode === "minor" ? 9 : 6 } : { count: gridMode === "minor" ? 9 : 6 }),
-          },
           border: { color: furn.line },
           grid: {
             display: gridMode !== "off",
@@ -3478,7 +3569,7 @@ function drawChart() {
 }
 {% include "components/report-pane/pop-close.js" %}
 document.getElementById("chart_type").addEventListener("change", drawChart);
-["chart_labels", "chart_value_format", "chart_axis_format", "chart_grid"].forEach((id) => {
+["chart_labels", "chart_value_format", "chart_axis_format", "chart_y_scale", "chart_grid"].forEach((id) => {
   document.getElementById(id).addEventListener("change", () => {
     if (tableRows.length) {
       drawChart();
@@ -3495,7 +3586,7 @@ function exportFootnotes() {
     return [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE)
       .map((n) => n.textContent).join("").trim();
   };
-  const notes = ["active-note", "compare-note", "chart-footnote"].map(words).filter(Boolean);
+  const notes = ["active-note", "compare-note", "chart-footnote", "scale-note"].map(words).filter(Boolean);
   const limit = words("limit-note");
   if (limit) notes.push(limit.split(". ")[0].replace(/\.?$/, "."));
   if (tableRows.some((r) => r.incomplete)) {
