@@ -3862,6 +3862,8 @@ form.addEventListener("submit", async (e) => {
     runInFlight = false;
     syncCostGate();
     runBtn.textContent = "Run";
+    // Run dropped any pending estimate, so the chip may still price an earlier form.
+    if (lastEstimateKey !== estimateKey(payload())) runEstimate();
     if (!tableRows.length && catKind === "running") {
       setChartEmpty("empty");
     }
