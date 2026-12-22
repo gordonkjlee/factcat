@@ -1027,7 +1027,7 @@ function relationHint(rel) {
   if (part && part.ingestion) bits.push("Partitioned by ingestion time.");
   else if (part && part.field) bits.push("Partitioned by " + part.field + ".");
   const lead = (rel.clustering && rel.clustering[0]) || "";
-  if (lead && lead.indexOf("(") < 0) bits.push("Clustered on " + lead + ".");
+  if (lead) bits.push("Clustered on " + String(lead).replace(/^["`]|["`]$/g, "") + ".");
   return bits.join(" ");
 }
 function paintTableHint() {

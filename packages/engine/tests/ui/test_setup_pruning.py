@@ -39,7 +39,8 @@ PAINT = """(payload) => {
   paintEventTimeLayout();
   paintClusterNote(payload.cluster);
   const text = (id) => (document.getElementById(id) || {}).innerText || "";
-  return {date: text("event-time-layout"), event: text("event-column-layout"), entity: text("entity-layout")};
+  return {date: text("event-time-layout"), event: text("event-column-layout"), entity: text("entity-layout"),
+          table: relationHint(payload.relation), kind: currentKind()};
 }"""
 
 
@@ -56,6 +57,7 @@ def _said(new_page, base_url, mapping, payload) -> dict:
     errors.clear()
     said = page.evaluate(PAINT, payload)
     assert errors == []
+    assert said.pop("kind") == mapping["kind"]
     return {k: " ".join(v.split()) for k, v in said.items()}
 
 
@@ -79,6 +81,7 @@ def test_a_date_key_skips_blocks(new_page, base_url, pos, suffix):
         date_cluster={"key": "TO_DATE(occurred_at)", "pos": pos}, cluster=cluster))
     assert said["date"] == ("Date filters skip blocks when the query runs (clustered on TO_DATE(occurred_at)"
                             + suffix + " The estimate won't show it.")
+    assert said["table"] == "Clustered on " + keys[0] + "."
     if pos == 1:
         assert said["event"] == ("Clustered on TO_DATE(occurred_at) first, then event_name. "
                                  "Queries still run; event-name filters won't prune.")
