@@ -17,7 +17,7 @@ and uploads it in the `ui-screenshots` artifact.
 
 | Component | For | Page supplies | Used by |
 |---|---|---|---|
-| [mascot](mascot/) | The chart's empty state: one cat whose pose follows the query state | `setChartEmpty(kind)`, `#chart-empty`, `#waiting-cat`, `#empty-copy` | index.html (Events), funnel.html, retention.html |
+| [mascot](mascot/) | The chart's empty state: one cat whose pose follows the query state, in a cream disc (`.cat-disc`) on either theme | `setChartEmpty(kind)`, `#chart-empty`, `#waiting-cat`, `#empty-copy` | index.html (Events), funnel.html, retention.html; reports.html (mascot.css only) |
 | [estimate-chip](estimate-chip/) | Bytes a run would scan, with a gauge against the job cap | `#run-estimate-wrap`, `#run-estimate`, `#run-estimate-bar`, `#run-estimate-fill`, `#bytes_cap_gb` | index.html (Events), funnel.html, retention.html |
 | [mapping-fields](mapping-fields/) | Hidden inputs carrying the Setup mapping and Preferences into a report's form | route context `config`, `prefs` | index.html (Events), funnel.html, retention.html |
 | [mapping-checks](mapping-checks/) | Write-destination and location readiness per warehouse kind | the mapping-fields inputs | index.html (Events), funnel.html, retention.html |

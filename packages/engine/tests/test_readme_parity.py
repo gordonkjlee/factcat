@@ -74,3 +74,18 @@ def test_both_pages_show_the_same_screenshots_and_the_files_exist():
     assert names["root"] and names["root"] == names["pypi"]
     for name in names["root"]:
         assert (ENGINE.parents[1] / "brand" / "screenshots" / name).is_file(), name
+
+
+def test_both_pages_open_with_the_same_cat():
+    """The mark under the title, by repo path on GitHub and by URL on PyPI.
+
+    Mutation: drop the cat from the PyPI README -> red.
+    """
+    import re
+
+    cats = {}
+    for key, path in READMES.items():
+        head = path.read_text(encoding="utf-8").split("\n## ", 1)[0]
+        cats[key] = re.findall(r'<img[^>]*\bsrc="[^"]*factcat_app/static/([^"/]+\.jpg)"', head)
+    assert cats["root"] == ["waiting.jpg"] and cats["pypi"] == cats["root"]
+    assert (ENGINE / "factcat_app" / "static" / "waiting.jpg").is_file()

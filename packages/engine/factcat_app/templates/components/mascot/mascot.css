@@ -12,6 +12,9 @@
     #chart-empty.fail #empty-copy { color: var(--fc-alert); white-space: pre-wrap; }
     .empty-state[hidden], canvas[hidden], .empty-state img[hidden] { display: none; }
     .empty-state img { width: 10rem; height: 10rem; object-fit: contain; margin-bottom: 0.75rem; }
+    /* The art is drawn on cream: a round badge makes that cream deliberate on a light or a dark pane.
+       The padding keeps every pose off the edge; the fill matches the art's cream in both themes. */
+    .empty-state img, img.cat-disc { border-radius: 50%; background: #EEE8CD; padding: 0.55rem; box-sizing: border-box; }
     /* Dots hide via visibility so the centred copy never shifts as they cycle. */
     .run-dots span { visibility: hidden; }
     .run-dots span.on { visibility: visible; }
