@@ -2106,7 +2106,8 @@ function syncExact() {
   // What On does, what Off gives up, then what it costs: short whole sentences for every case.
   // The warehouse's estimates differ, so no error figure is promised.
   const ones = pluralWord();
-  const cost = CAPABILITIES.has("bytes_processed") ? " Costs the same either way." : " On takes a little longer.";
+  // Where the warehouse bills by bytes, On costs nothing extra; where it bills by time, it can.
+  const cost = CAPABILITIES.has("bytes_processed") ? " Costs the same either way." : " On can cost a little more.";
   const top = hasBreakdown ? " Off also picks the top series by estimate." : "";
   if (median) {
     label.textContent = hasBreakdown ? "Exact median and series labels" : "Exact median";
@@ -2117,7 +2118,7 @@ function syncExact() {
   } else if (ndv) {
     label.textContent = hasBreakdown ? "Exact unique counts and series labels" : "Exact unique counts";
     const per = v === "average" ? "The average divides by unique " + ones + ". " : "";
-    hint.textContent = per + "Counts every one of the " + ones + " exactly. Off is faster and can be slightly out." + top + cost;
+    hint.textContent = per + "Counts every " + entityWord() + " exactly. Off is faster and can be slightly out." + top + cost;
   } else {
     label.textContent = "Exact series labels";
     hint.textContent = "Picks the top series exactly. Off picks them by estimate; the numbers on them stay exact." + cost;

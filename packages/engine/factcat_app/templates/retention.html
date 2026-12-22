@@ -779,7 +779,7 @@ function fillEntryTime() {
   entryEl.innerHTML = "";
   const own = document.createElement("option");
   own.value = "";
-  own.textContent = start.mode === "event" ? "when the event happened" : (SETUP_EVENT_TIME || "the timestamp");
+  own.textContent = start.mode === "event" ? "the event's own time" : (SETUP_EVENT_TIME || "the timestamp");
   entryEl.appendChild(own);
   const names = columnsOf(cachedColumns, ["event_time"], ["DATE"])
     .map((c) => c.name).filter((n) => n !== SETUP_EVENT_TIME);

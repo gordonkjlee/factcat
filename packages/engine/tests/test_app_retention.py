@@ -1097,3 +1097,12 @@ def test_another_tables_label_reads_as_one_of_them(plural, one):
     from factcat_app.query import retention_entity_one
     form = _other(retention_source={**_other()["retention_source"], "entity_label_plural": plural})
     assert retention_entity_one(form) == one
+
+
+def test_any_row_on_a_table_with_no_event_column_reads_in_plain_words():
+    """The caption never says "row" in plain wording (code.md § Saying things on screen)."""
+    form = _form(event_column="", retention_return={"mode": "any"})
+    days = {"range_first": "2026-11-01", "range_last": "2026-11-30"}
+    text = _plain(retention_caption(form, days, [], date(2026, 11, 30))["caption"])
+    assert "if it appears in the table during that 7-day period" in text, text
+    assert " row" not in text

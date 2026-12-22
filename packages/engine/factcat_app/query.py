@@ -4338,7 +4338,7 @@ def retention_caption(
     if rmode == "sql":
         rule = [("sql", str(ret.get("sql") or "").strip()), f" holds for it in {span}"]
     elif rmode == "any":
-        anything = "did any event" if str(sf.get("event_column") or "").strip() else "had any row"
+        anything = "did any event" if str(sf.get("event_column") or "").strip() else "appears in the table"
         rule = [f"it {anything}{filtered(ret)} during {span}"]
     else:
         rule = [f"it did {ret.get('event')}{filtered(ret)} during {span}"]
