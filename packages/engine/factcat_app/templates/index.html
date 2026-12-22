@@ -432,7 +432,7 @@
                   <option value="sci" {% if config.chart_value_format == "sci" %}selected{% endif %}>Scientific</option>
                 </select>
               </label>
-              <p class="format-note">Values: data labels, tooltips and the table</p>
+              <p class="hint format-note">Values: data labels, tooltips and the table</p>
               <label>Data labels <input id="chart_labels" name="chart_labels" type="checkbox" {% if config.chart_labels %}checked{% endif %} style="width:auto"></label>
               <label>Grid
                 <select id="chart_grid" name="chart_grid">
@@ -3342,6 +3342,9 @@ function drawChart() {
   // Counts get whole ticks; an even split of the axis would mark 0.6 of an event.
   const wholeValues = datasets.every((ds) => ds.data.every((v) => v == null || Number.isInteger(Number(v))));
   const axisKind = document.getElementById("chart_axis_format").value || "auto";
+  const dataMax = Math.max(0, ...datasets.flatMap((ds) => ds.data.map((v) => Math.abs(Number(v)) || 0)));
+  // Whole-number steps only where there is a whole number to step to: below 1 they would flatten the line.
+  const wholeAxis = wholeValues || ((axisKind === "int" || axisKind === "compact") && dataMax >= 1);
   const comparedLine = (ctx) => {
     const ds = ctx.dataset;
     const row = ds.fcRows[ctx.dataIndex];
@@ -3372,7 +3375,7 @@ function drawChart() {
             color: furn.ink,
             callback: (v) => formatValue(v, axisKind),
             // A whole-number axis steps in whole numbers, so no grid line is left without a label.
-            ...(wholeValues || axisKind === "int" || axisKind === "compact" ? { precision: 0, maxTicksLimit: gridMode === "minor" ? 9 : 6 } : { count: gridMode === "minor" ? 9 : 6 }),
+            ...(wholeAxis ? { precision: 0, maxTicksLimit: gridMode === "minor" ? 9 : 6 } : { count: gridMode === "minor" ? 9 : 6 }),
           },
           border: { color: furn.line },
           grid: {

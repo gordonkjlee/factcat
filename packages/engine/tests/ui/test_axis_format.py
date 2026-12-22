@@ -7,6 +7,7 @@ Mutations that must fail:
 - format the ticks with the Values kind -> test_the_axis_and_the_values_format_apart
 - drop the whole-number stepping for an Integer axis -> test_the_axis_and_the_values_format_apart
 - render the Axis select without falling back to Values -> test_a_chart_saved_before_the_axis_format_draws_its_axis_like_its_values
+- step an Integer axis in whole numbers whatever the data -> test_an_integer_axis_on_values_below_one_keeps_its_scale
 """
 
 from __future__ import annotations
@@ -70,4 +71,16 @@ def test_a_chart_saved_before_the_axis_format_draws_its_axis_like_its_values(new
     ev = _drawn(new_page, base_url, chart_value_format="dp1")
     assert ev.page.input_value("#chart_axis_format") == "dp1"
     assert all(t.count(".") == 1 and len(t.split(".")[1]) == 1 for t in ev.page.evaluate(TICKS))
+    assert ev.errors == []
+
+
+def test_an_integer_axis_on_values_below_one_keeps_its_scale(new_page, base_url):
+    """A rate of 0.02 to 0.08 on an Integer axis must still fill the plot, not sit under a 0 to 1 scale."""
+    small = {"ok": True, "sql": "SELECT 1", "series_order": [], "truncated": False, "limit": 1000,
+             "rows": [{"bucket": d, "value": v, "incomplete": False}
+                      for d, v in zip(DAYS, [0.02, 0.05, 0.08, 0.04, 0.06, 0.03, 0.07, 0.05])]}
+    ev = _open(new_page, base_url, mapping={**MAPPING, "chart_value_format": "dp2", "chart_axis_format": "int"}, run=small)
+    ev.run_query()
+    top = ev.page.evaluate("() => Chart.getChart('chart').scales.y.max")
+    assert top < 0.2, top
     assert ev.errors == []
