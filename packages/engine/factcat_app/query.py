@@ -3740,9 +3740,9 @@ def funnel_range_days(
 def funnel_provisional(form: dict[str, Any], now: datetime) -> bool:
     """Whether an entrant's completion window may still be open at ``now``.
 
-    The window is elapsed 24-hour days, so it is measured from the instant
-    the range closes, not counted in calendar days: a 23-hour day inside it
-    would otherwise close the count an hour early.
+    The window is 24-hour days added to the moment the range closes, the
+    way the query adds them: elapsed hours for an instant, wall-clock hours
+    for a column already in the reporting zone.
     """
     n = funnel_window_days(form)
     if n is None:
@@ -3752,6 +3752,11 @@ def funnel_provisional(form: dict[str, Any], now: datetime) -> bool:
         return True
     if type(stop) is date:
         stop = datetime.combine(stop, datetime.min.time(), tzinfo=now.tzinfo)
+    if _event_time_kind(form) == "reporting":
+        # A wall-clock column's hours are wall-clock hours, so its window
+        # closes on the wall clock too.
+        wall = stop.replace(tzinfo=None) + timedelta(days=n)
+        return now.replace(tzinfo=None) < wall
     closes = stop.astimezone(timezone.utc) + timedelta(days=n)
     return now.astimezone(timezone.utc) < closes
 

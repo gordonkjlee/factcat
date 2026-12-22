@@ -846,10 +846,10 @@ def test_page_says_may_still_convert_only_when_the_server_does(provisional):
     assert (_MAY in got.stdout) is provisional, got.stdout
 
 
-def _closed_on(last: str, days: int, zone: str = "UTC") -> dict:
+def _closed_on(last: str, days: int, zone: str = "UTC", **extra) -> dict:
     rng = {"range_mode": "custom", "custom_kind": "absolute",
            "start_date": "2026-01-01", "end_date": last}
-    return _form(funnel_range=rng, funnel_window_days=days, reporting_timezone=zone)
+    return _form(funnel_range=rng, funnel_window_days=days, reporting_timezone=zone, **extra)
 
 
 def _at(zone: str, *parts: int) -> datetime:
@@ -890,6 +890,23 @@ def test_provisional_is_counted_in_elapsed_days(last, days, now, provisional):
 def test_provisional_follows_the_hours_across_a_clock_change(last, now, provisional):
     """Mutation that must fail: count calendar days from the range's last day."""
     form = _closed_on(last, 1, "Europe/London")
+    assert funnel_provisional(form, _at("Europe/London", *now)) is provisional
+
+
+@pytest.mark.parametrize(
+    ("last", "now", "provisional"),
+    [
+        # A wall-clock column's window adds wall-clock hours: the last entrant
+        # of 28 March (23:59:59) closes at 00:00 on 30 March whatever the
+        # clocks did, so 00:30 is closed; the last of 24 October closes at
+        # 00:00 on 26 October, so 23:30 on the 25th is still open.
+        ("2026-03-28", (2026, 3, 30, 0, 30), False),
+        ("2026-10-24", (2026, 10, 25, 23, 30), True),
+    ],
+)
+def test_provisional_on_a_wall_clock_column_follows_the_wall_clock(last, now, provisional):
+    """Mutation that must fail: take the elapsed-UTC path for a reporting column."""
+    form = _closed_on(last, 1, "Europe/London", event_time_tz="reporting")
     assert funnel_provisional(form, _at("Europe/London", *now)) is provisional
 
 
