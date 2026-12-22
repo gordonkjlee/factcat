@@ -58,3 +58,19 @@ def test_pypi_page_names_the_launch_path():
     text = READMES["pypi"].read_text(encoding="utf-8")
     assert "\nfactcat\n" in text  # the console script, as the command to run
     assert "http://127.0.0.1:8000" in text
+
+
+def test_both_pages_show_the_same_screenshots_and_the_files_exist():
+    """The PyPI page cannot resolve repo paths, so it names the same files by URL.
+
+    Mutation: drop the Retention screenshot from the PyPI README -> red.
+    """
+    import re
+
+    names = {}
+    for key, path in READMES.items():
+        srcs = re.findall(r'<img[^>]*\bsrc="([^"]*brand/screenshots/[^"]+)"', path.read_text(encoding="utf-8"))
+        names[key] = sorted(s.rsplit("/", 1)[1] for s in srcs)
+    assert names["root"] and names["root"] == names["pypi"]
+    for name in names["root"]:
+        assert (ENGINE.parents[1] / "brand" / "screenshots" / name).is_file(), name

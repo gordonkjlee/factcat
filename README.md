@@ -27,6 +27,8 @@ Open http://127.0.0.1:8000. Setup asks which table, which column identifies the
 thing you are counting, and which column is the event timestamp. Then you have
 a chart.
 
+<img src="brand/screenshots/events.png" alt="Factcat's Events screen: weekly active workspaces broken down by plan, three lines over twelve weeks, with the series and break-down controls on the left">
+
 The rest of this page is *why* the modelling works the way it does, which is what
 separates Factcat from writing the SQL yourself. To just get it running, jump to
 [Run the app](#run-the-app).
@@ -404,6 +406,11 @@ behind it is [`packages/engine/CHANGELOG.md`](packages/engine/CHANGELOG.md).
 
 ## Run the app
 
+<img src="brand/screenshots/funnel.png" width="49%" alt="Factcat's Funnel screen: workspace created, then trial started, then first invoice paid within 14 days, as bars with the share kept at each step"> <img src="brand/screenshots/retention.png" width="49%" alt="Factcat's Retention screen: weekly cohorts of new workspaces and the share still viewing reports in each later week, as a curve and a cohort grid">
+
+The screenshots are the app itself on a made-up dataset in which the thing being
+counted is a workspace, not a user.
+
 The app is a local web page with three report screens, **Events**, **Funnel** and
 **Retention**. It does
 not ingest your data. It generates SQL and runs it
@@ -727,6 +734,15 @@ PNGs land in `packages/engine/test-results/ui/`):
 ```bash
 pip install playwright && python -m playwright install chromium
 cd packages/engine && python -m pytest -m ui tests/ui
+```
+
+The screenshots at the top of this page are retaken the same way, from the real app on
+a seeded made-up dataset (DuckDB runs the SQL the app generates; no warehouse is
+touched). A change that alters how Events, Funnel or Retention look retakes them in the
+same pull request:
+
+```bash
+cd packages/engine && python -m pytest -m shots tests/ui/test_readme_screenshots.py
 ```
 
 Three rules the code is held to, so a contribution knows what a review will ask:

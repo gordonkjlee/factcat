@@ -56,8 +56,9 @@ packages = ["factcat", "factcat_app"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # The live tier is hand-run; the default run (and CI) deselects it.
-addopts = "-q -m 'not live and not ui' --strict-markers"
+addopts = "-q -m 'not live and not ui and not shots' --strict-markers"
 markers = [
   "live: touches a real warehouse; run by hand with -m live before a release PR merges",
   "ui: Playwright browser tests (-m ui): main-flow screenshots the ui-ux-review gate reads, and Setup's job-access gate",
+  "shots: retakes the README screenshots into brand/screenshots (-m shots); run by hand when Events, Funnel or Retention change",
 ]
