@@ -1,0 +1,116 @@
+"""What Setup says about pruning for layouts beyond "partitioned by the timestamp,
+clustered on the event name": a date expression in a Snowflake key, a BigQuery
+partition on the entity, and a Snowflake key whose maintenance is off.
+
+The facts are handed to the page as ``/api/layout`` returns them; the page's
+own painting turns them into sentences.
+
+Mutations that must fail:
+
+- the date line ignores ``date_cluster``: ``test_a_date_key_skips_blocks[second]``;
+- the entity tick ignores ``entity_partition``: ``test_a_partition_on_the_entity_prunes_entity_filters``;
+- the maintenance note dropped: ``test_maintenance_off_is_said_under_the_event_name_tick``;
+- the old no-key sentence back: ``test_no_key_never_claims_a_key``.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.ui
+pytest.importorskip("playwright.sync_api")
+
+COLUMNS = [{"name": n, "type": t} for n, t in (
+    ("account_id", "STRING"), ("event_name", "STRING"), ("occurred_at", "TIMESTAMP"))]
+BIGQUERY = {"kind": "bigquery", "project": "proj-a", "location": "EU", "dataset": "analytics",
+            "table_name": "events", "table": "proj-a.analytics.events", "entity": "account_id",
+            "event_time": "occurred_at", "event_column": "event_name", "event_time_tz": "instant",
+            "columns": COLUMNS}
+SNOWFLAKE = {**BIGQUERY, "kind": "snowflake", "account": "acme-xy12345", "user": "ANALYST",
+             "database": "ANALYTICS", "schema": "MARTS", "table": "ANALYTICS.MARTS.EVENTS",
+             "table_name": "EVENTS", "warehouse": "WH", "role": "ANALYST"}
+
+PAINT = """(payload) => {
+  layoutPayload = payload;
+  paintEventTimeLayout();
+  paintClusterNote(payload.cluster);
+  const text = (id) => (document.getElementById(id) || {}).innerText || "";
+  return {date: text("event-time-layout"), event: text("event-column-layout"), entity: text("entity-layout")};
+}"""
+
+
+def _said(new_page, base_url, mapping, payload) -> dict:
+    Path(os.environ["FACTCAT_CONFIG"]).write_text(json.dumps(mapping), encoding="utf-8")
+    page = new_page(viewport={"width": 1440, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("**/api/layout*", lambda r: r.fulfill(status=200, content_type="application/json",
+                                                     body=json.dumps({"ok": True, **payload})))
+    page.goto(base_url + "/setup")
+    page.wait_for_load_state("networkidle")
+    # Only what this test paints is judged: the page's own catalogue loads run against stand-ins.
+    errors.clear()
+    said = page.evaluate(PAINT, payload)
+    assert errors == []
+    return {k: " ".join(v.split()) for k, v in said.items()}
+
+
+def _payload(**extra) -> dict:
+    base = {"relation": {"kind": "table", "partition": None, "clustering": []},
+            "probe": {"status": "skipped", "verdict": None}, "metadata_verdict": None,
+            "grain": None, "partition_avg_bytes": None, "cluster": {"status": "none"},
+            "date_cluster": None, "entity_partition": ""}
+    return {**base, **extra}
+
+
+@pytest.mark.parametrize(("pos", "suffix"), [(1, ")."), (2, ", second key).")], ids=["first", "second"])
+def test_a_date_key_skips_blocks(new_page, base_url, pos, suffix):
+    keys = ["TO_DATE(occurred_at)", "event_name"] if pos == 1 else ["event_name", "TO_DATE(occurred_at)"]
+    cluster = ({"status": "ok", "leading": "event_name", "fields": keys, "entity": "account_id", "entity_pos": 0}
+               if pos == 2 else
+               {"status": "not_leading", "leading": "TO_DATE(occurred_at)", "fields": keys,
+                "entity": "account_id", "entity_pos": 0})
+    said = _said(new_page, base_url, SNOWFLAKE, _payload(
+        relation={"kind": "table", "partition": None, "clustering": keys},
+        date_cluster={"key": "TO_DATE(occurred_at)", "pos": pos}, cluster=cluster))
+    assert said["date"] == ("Date filters skip blocks when the query runs (clustered on TO_DATE(occurred_at)"
+                            + suffix + " The estimate won't show it.")
+    if pos == 1:
+        assert said["event"] == ("Clustered on TO_DATE(occurred_at) first, then event_name. "
+                                 "Queries still run; event-name filters won't prune.")
+    else:
+        assert said["event"].endswith(
+            "Pruning is effective on event-name filters (clustered on event_name, then TO_DATE(occurred_at)).")
+
+
+def test_a_partition_on_the_entity_prunes_entity_filters(new_page, base_url):
+    relation = {"kind": "table", "partition": {"field": "account_id"}, "clustering": ["occurred_at"]}
+    said = _said(new_page, base_url, BIGQUERY, _payload(
+        relation=relation, metadata_verdict="mismatch", probe={"status": "skipped", "verdict": "mismatch"},
+        date_cluster={"key": "occurred_at", "pos": 1}, entity_partition="account_id",
+        cluster={"status": "not_leading", "leading": "occurred_at", "fields": ["occurred_at"],
+                 "entity": "account_id", "entity_pos": 0}))
+    assert said["date"] == ("Partitioned by account_id, not occurred_at. Date filters skip blocks through "
+                            "clustering instead (clustered on occurred_at); the estimate won't show it.")
+    assert said["entity"].endswith("Pruning is effective on entity filters (partitioned by account_id).")
+    assert "won't prune" not in said["entity"]
+
+
+def test_maintenance_off_is_said_under_the_event_name_tick(new_page, base_url):
+    said = _said(new_page, base_url, SNOWFLAKE, _payload(
+        relation={"kind": "table", "partition": None, "clustering": ["event_name"]},
+        cluster={"status": "ok", "leading": "event_name", "fields": ["event_name"], "entity": "account_id",
+                 "entity_pos": 0, "auto_off": True}))
+    assert said["event"].endswith("Automatic clustering is off, so new rows are not re-sorted and this "
+                                  "pruning weakens as data arrives.")
+
+
+def test_no_key_never_claims_a_key(new_page, base_url):
+    said = _said(new_page, base_url, SNOWFLAKE, _payload(
+        cluster={"status": "no_key", "automatic_clustering": True}))
+    assert said["event"].startswith("No clustering key.")
+    assert "key is set" not in said["event"]

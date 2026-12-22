@@ -7,6 +7,8 @@ from factcat_app.layout import (
     _cluster_note,
     _metadata_timestamp_verdict,
     assemble_layout,
+    date_cluster,
+    entity_partition,
     cluster_fingerprint,
     date_fingerprint,
     layout_from_form,
@@ -329,3 +331,64 @@ def test_cluster_fields_parse_linear():
 
 
 
+
+
+
+# --- derived cluster keys, a partition on the entity, maintenance off ------------
+
+
+def test_a_date_of_the_timestamp_in_the_clustering_is_a_date_key():
+    """Mutation: `_key_dates` accepts only a bare column (the old rule) -> red on TO_DATE."""
+    for key in ("TO_DATE(OCCURRED_AT)", "DATE_TRUNC('DAY', occurred_at)", "CAST(occurred_at AS DATE)",
+                "occurred_at::DATE", "TRUNC(occurred_at, 'DAY')", '"OCCURRED_AT"'):
+        rel = {"kind": "table", "clustering": ["event_name", key]}
+        assert date_cluster(rel, "occurred_at", "snowflake") == {"key": key.strip('"'), "pos": 2}, key
+
+
+def test_other_expressions_and_other_columns_are_not_date_keys():
+    for key in ("SUBSTRING(occurred_at, 1, 4)", "TO_DATE(signed_up_at)", "event_name",
+                "HASH(occurred_at, account_id)", "not ( valid"):
+        assert date_cluster({"kind": "table", "clustering": [key]}, "occurred_at", "snowflake") is None, key
+
+
+def test_bigquery_clustered_on_the_timestamp_is_a_date_key():
+    rel = {"kind": "table", "clustering": ["occurred_at"], "partition": {"field": "account_id"}}
+    assert date_cluster(rel, "occurred_at", "bigquery") == {"key": "occurred_at", "pos": 1}
+
+
+def test_a_date_expression_leading_the_key_is_named_as_the_leading_key():
+    """Mutation: drop `_leading_key` from the not-leading branch -> the note says 'missing'."""
+    rel = {"kind": "table", "clustering": ["TO_DATE(occurred_at)", "event_name"], "automatic_clustering": True}
+    note = _cluster_note(rel, "event_name", "account_id", "snowflake")
+    assert note["status"] == "not_leading" and note["leading"] == "TO_DATE(occurred_at)"
+
+
+def test_a_partition_on_the_entity_is_named():
+    rel = {"kind": "table", "partition": {"field": "ACCOUNT_ID"}, "clustering": ["occurred_at"]}
+    assert entity_partition(rel, "account_id") == "ACCOUNT_ID"
+    assert entity_partition(rel, "user_id") == ""
+    view = {"kind": "view", "partition": None, "bases": [{"partition": {"field": "account_id"}}]}
+    assert entity_partition(view, "account_id") == "account_id"
+
+
+def test_maintenance_off_rides_the_key_path_on_snowflake_only():
+    """Mutation: never set `auto_off` -> red."""
+    off = {"kind": "table", "clustering": ["event_name"], "automatic_clustering": False}
+    on = {**off, "automatic_clustering": True}
+    assert _cluster_note(off, "event_name", "account_id", "snowflake").get("auto_off") is True
+    assert "auto_off" not in _cluster_note(on, "event_name", "account_id", "snowflake")
+    assert "auto_off" not in _cluster_note(off, "event_name", "account_id", "bigquery")
+
+
+def test_the_payload_carries_both_new_facts(monkeypatch):
+    monkeypatch.setattr(
+        "factcat_app.layout.columns_from_form",
+        lambda form: {"columns": [], "relation": {
+            "name": "EVENTS", "kind": "table", "partition": None,
+            "clustering": ["event_name", "TO_DATE(occurred_at)"], "automatic_clustering": False}},
+    )
+    payload, _store = assemble_layout(_form(kind="snowflake", database="A", schema="M",
+                                            table="A.M.EVENTS", table_name="EVENTS"))
+    assert payload["date_cluster"] == {"key": "TO_DATE(occurred_at)", "pos": 2}
+    assert payload["entity_partition"] == ""
+    assert payload["cluster"]["auto_off"] is True
