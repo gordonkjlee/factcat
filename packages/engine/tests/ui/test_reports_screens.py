@@ -617,7 +617,8 @@ def test_dragging_the_right_docked_edge_leftward_widens_the_panel(new_page, base
         page.mouse.move(x - 10 * step, y)
     page.mouse.up()
     after = page.locator(".filters").bounding_box()["width"]
-    assert after > before + 60, (before, after)
+    # The edge follows the pointer: 80px left is 80px wider, not a jump to the widest.
+    assert abs(after - (before + 80)) <= 12, (before, after)
     cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_px", 0) > before + 60)
     assert cfg[prefix + "layout_config_px"] > before + 60 and s.errors == []
 
