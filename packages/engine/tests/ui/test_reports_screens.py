@@ -581,3 +581,113 @@ def test_a_double_click_on_the_folded_tab_opens_the_panel(new_page, base_url, sc
     assert page.locator(".filters").is_visible()
     cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_collapsed") is False)
     assert cfg[prefix + "layout_config_collapsed"] is False and s.errors == []
+
+
+# --- the query panel on the right --------------------------------------------------
+
+PANEL_BOXES = """() => { const box = (q) => document.querySelector(q).getBoundingClientRect();
+  const f = box(".filters"), r = box(".results"), d = box("#col-divider");
+  return {filters: [f.left, f.right], results: [r.left, r.right], divider: (d.left + d.right) / 2,
+          width: window.innerWidth}; }"""
+
+
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_the_panel_docked_right_sits_right_of_the_results_with_its_edge_between(new_page, base_url, screen):
+    """Mutation: drop the ``form.dock-right .filters { grid-column: 3 }`` rule -> red."""
+    s = _open(new_page, base_url, screen, layout_config_side="right")
+    seen = s.page.evaluate(PANEL_BOXES)
+    assert seen["results"][0] < seen["filters"][0], seen
+    assert abs(seen["filters"][1] - seen["width"]) <= 1, seen
+    assert abs(seen["divider"] - seen["filters"][0]) <= 6, seen
+    assert s.errors == []
+
+
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_dragging_the_right_docked_edge_leftward_widens_the_panel(new_page, base_url, screen):
+    """Mutation: measure the drag from the form's left edge whatever the side -> red."""
+    prefix = "" if screen == "events" else screen + "_"
+    s = _open(new_page, base_url, screen, layout_config_side="right")
+    page = s.page
+    before = page.locator(".filters").bounding_box()["width"]
+    d = page.locator("#col-divider").bounding_box()
+    x, y = d["x"] + d["width"] / 2, d["y"] + 40
+    page.mouse.move(x, y)
+    page.mouse.down()
+    for step in range(1, 9):
+        page.mouse.move(x - 10 * step, y)
+    page.mouse.up()
+    after = page.locator(".filters").bounding_box()["width"]
+    assert after > before + 60, (before, after)
+    cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_px", 0) > before + 60)
+    assert cfg[prefix + "layout_config_px"] > before + 60 and s.errors == []
+
+
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_folded_on_the_right_the_tab_and_its_buttons_stay_on_screen(new_page, base_url, screen):
+    """Mutation: drop the right-docked folded divider offset -> red."""
+    prefix = "" if screen == "events" else screen + "_"
+    s = _open(new_page, base_url, screen, layout_config_side="right", **{prefix + "layout_config_collapsed": True})
+    page = s.page
+    width = page.evaluate("window.innerWidth")
+    tab = page.locator("#config-toggle").bounding_box()
+    assert tab["x"] + tab["width"] <= width + 0.5 and tab["x"] + tab["width"] >= width - 4, (tab, width)
+    page.mouse.move(tab["x"] + tab["width"] / 2, tab["y"] + tab["height"] / 2)
+    page.wait_for_function("getComputedStyle(document.querySelector('.col-flyout')).opacity === '1'")
+    fly = page.locator(".col-flyout").bounding_box()
+    assert fly["x"] >= 0 and fly["x"] + fly["width"] <= tab["x"], (fly, tab)
+    wide = page.locator("#config-wide").bounding_box()
+    page.mouse.move(wide["x"] + wide["width"] / 2, wide["y"] + wide["height"] / 2, steps=12)
+    page.mouse.down()
+    page.mouse.up()
+    seen = page.evaluate(PANEL_BOXES)
+    assert seen["filters"][1] - seen["filters"][0] > 400 and seen["results"][1] <= seen["filters"][0] + 1, seen
+    assert s.errors == []
+
+
+def test_moving_the_panel_on_events_moves_it_on_funnel_and_retention(new_page, base_url):
+    s = _open(new_page, base_url, "events")
+    page = s.page
+    page.hover("#col-divider", position={"x": 4, "y": 40})
+    page.wait_for_function("getComputedStyle(document.querySelector('.col-flyout')).opacity === '1'")
+    page.click("#config-side")
+    assert "dock-right" in page.get_attribute("#f", "class")
+    assert page.get_attribute("#config-side", "title") == "Move panel to the left"
+    cfg = _saved_layout(page, "", lambda c, p: c.get("layout_config_side") == "right")
+    assert cfg["layout_config_side"] == "right" and s.errors == []
+    for screen in SCREENS:
+        page.goto(f"{base_url}/{screen}")
+        assert "dock-right" in page.get_attribute("#f", "class"), screen
+    page.hover("#col-divider", position={"x": 4, "y": 40})
+    page.wait_for_function("getComputedStyle(document.querySelector('.col-flyout')).opacity === '1'")
+    page.click("#config-side")
+    cfg = _saved_layout(page, "", lambda c, p: c.get("layout_config_side") == "left")
+    assert cfg["layout_config_side"] == "left"
+    assert "dock-right" not in page.get_attribute("#f", "class")
+
+
+@pytest.mark.parametrize("side", ("left", "right"))
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_the_panel_edge_resizes_and_folds_from_the_keyboard(new_page, base_url, screen, side):
+    """Mutation: drop the side from the arrow's direction -> red on the right."""
+    prefix = "" if screen == "events" else screen + "_"
+    s = _open(new_page, base_url, screen, layout_config_side=side, **{prefix + "layout_config_px": 320})
+    page = s.page
+    page.focus("#col-divider")
+    widen = "ArrowLeft" if side == "right" else "ArrowRight"
+    narrow = "ArrowRight" if side == "right" else "ArrowLeft"
+    width = lambda: round(page.locator(".filters").bounding_box()["width"])
+    assert width() == 320
+    page.keyboard.press(widen)
+    assert width() == 336
+    page.keyboard.press("Shift+" + narrow)
+    assert width() == 272
+    assert page.get_attribute("#col-divider", "aria-valuenow") == "272"
+    cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_px") == 272)
+    assert cfg[prefix + "layout_config_px"] == 272
+    page.keyboard.press("Enter")
+    assert page.locator(".filters").is_hidden()
+    cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_collapsed") is True)
+    assert cfg[prefix + "layout_config_collapsed"] is True
+    page.keyboard.press("Home")
+    assert page.locator(".filters").is_visible()
+    assert s.errors == []

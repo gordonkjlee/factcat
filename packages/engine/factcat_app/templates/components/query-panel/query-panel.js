@@ -1,7 +1,7 @@
 {#- The query panel beside the results: collapse, drag-resize, the flyout handle, persisted per screen.
-    Requires: #f, #col-divider, #config-toggle, #config-collapse, #config-default, #config-wide, .results, post
+    Requires: #f, #col-divider, #config-toggle, #config-collapse, #config-default, #config-wide, #config-side, .results, post
     Context: layout_prefix, layout_save_url
-    Provides: layoutForm, resultsEl, configColMax, saveLayout, setConfigCollapsed, bindDivider, setConfigWidth, CONFIG_COL_MIN, .col-divider, .col-toggle, .col-flyout, .filters
+    Provides: layoutForm, resultsEl, configColMax, saveLayout, setConfigCollapsed, bindDivider, setConfigWidth, setConfigSide, CONFIG_COL_MIN, .col-divider, .col-toggle, .col-flyout, .filters
     Used by: index.html, funnel.html, retention.html
 -#}
 // --- Layout: collapsible panes, draggable dividers. Persisted via {{ layout_save_url }}.
@@ -20,6 +20,10 @@ function setConfigCollapsed(collapsed, persist) {
   btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
   btn.setAttribute("aria-label", collapsed ? "Expand the query panel" : "Collapse the query panel");
   if (persist) saveLayout({ {{ layout_prefix }}layout_config_collapsed: collapsed });
+  syncDividerValue();
+}
+function dockedRight() {
+  return layoutForm.classList.contains("dock-right");
 }
 document.getElementById("config-toggle").addEventListener("click", () => {
   setConfigCollapsed(!layoutForm.classList.contains("config-collapsed"), true);
@@ -75,13 +79,16 @@ function setConfigWidth(px, persist) {
   if (px) layoutForm.style.setProperty("--fc-config-col", px + "px");
   else layoutForm.style.removeProperty("--fc-config-col");
   if (persist) saveLayout({ {{ layout_prefix }}layout_config_px: px, {{ layout_prefix }}layout_config_collapsed: false });
+  syncDividerValue();
 }
 bindDivider(document.getElementById("col-divider"), {
   drag: (e) => {
     if (layoutForm.classList.contains("config-collapsed")) setConfigCollapsed(false, false);
-    const left = layoutForm.getBoundingClientRect().left;
-    configColPx = Math.round(Math.min(configColMax(), Math.max(CONFIG_COL_MIN, e.clientX - left)));
+    const box = layoutForm.getBoundingClientRect();
+    const wanted = dockedRight() ? box.right - e.clientX : e.clientX - box.left;
+    configColPx = Math.round(Math.min(configColMax(), Math.max(CONFIG_COL_MIN, wanted)));
     layoutForm.style.setProperty("--fc-config-col", configColPx + "px");
+    syncDividerValue();
   },
   end: (moved) => {
     if (moved) saveLayout({ {{ layout_prefix }}layout_config_px: configColPx, {{ layout_prefix }}layout_config_collapsed: false });
@@ -93,3 +100,55 @@ document.getElementById("config-default").addEventListener("click", () => setCon
 document.getElementById("config-wide").addEventListener("click", () => {
   setConfigWidth(Math.min(configColMax(), CONFIG_COL_WIDE), true);
 });
+// The side is one setting for every report screen; the width stays this screen's own.
+function setConfigSide(side, persist) {
+  const right = side === "right";
+  layoutForm.classList.toggle("dock-right", right);
+  const btn = document.getElementById("config-side");
+  btn.title = right ? "Move panel to the left" : "Move panel to the right";
+  btn.setAttribute("aria-label", right ? "Move the query panel to the left" : "Move the query panel to the right");
+  if (persist) saveLayout({ layout_config_side: right ? "right" : "left" });
+}
+document.getElementById("config-side").addEventListener("click", () => {
+  setConfigSide(dockedRight() ? "left" : "right", true);
+});
+// The separator says how wide the panel is, and the arrow keys move its edge as a drag would.
+const colDivider = document.getElementById("col-divider");
+function shownConfigPx() {
+  if (layoutForm.classList.contains("config-collapsed")) return 0;
+  const panel = layoutForm.querySelector(".filters");
+  return panel ? Math.round(panel.getBoundingClientRect().width) : 0;
+}
+function syncDividerValue() {
+  colDivider.setAttribute("aria-valuemin", String(CONFIG_COL_MIN));
+  colDivider.setAttribute("aria-valuemax", String(configColMax()));
+  colDivider.setAttribute("aria-valuenow", String(shownConfigPx()));
+}
+let keySaveTimer = 0;
+colDivider.addEventListener("keydown", (e) => {
+  if (e.target !== colDivider) return;
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    setConfigCollapsed(!layoutForm.classList.contains("config-collapsed"), true);
+    return;
+  }
+  if (e.key === "Home") {
+    e.preventDefault();
+    setConfigWidth(0, true);
+    return;
+  }
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  e.preventDefault();
+  const step = e.shiftKey ? 64 : 16;
+  // The edge moves the way the arrow points: toward the results widens the panel.
+  const outward = (e.key === "ArrowRight") !== dockedRight();
+  const from = shownConfigPx() || configColPx || CONFIG_COL_MIN;
+  const px = Math.round(Math.min(configColMax(), Math.max(CONFIG_COL_MIN, from + (outward ? step : -step))));
+  setConfigWidth(px, false);
+  clearTimeout(keySaveTimer);
+  keySaveTimer = setTimeout(() => {
+    saveLayout({ {{ layout_prefix }}layout_config_px: configColPx, {{ layout_prefix }}layout_config_collapsed: false });
+  }, 300);
+});
+syncDividerValue();
+window.addEventListener("resize", syncDividerValue);

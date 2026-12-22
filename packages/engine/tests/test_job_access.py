@@ -426,7 +426,8 @@ def test_a_folded_pane_is_kept_without_asking_the_warehouse(monkeypatch, tmp_pat
     client.post("/api/job_access", json=body)
     probes = []
     monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: probes.append(1) or {"status": "denied", "project": "p"})
-    for patch in ({"pane_sql_open": False}, {"layout_config_collapsed": True}, {"layout_chart_px": 300}):
+    for patch in ({"pane_sql_open": False}, {"layout_config_collapsed": True}, {"layout_chart_px": 300},
+                  {"layout_config_side": "right"}):
         assert client.post("/api/save", json=patch).json()["ok"] is True
     assert probes == []
     stored = json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8"))

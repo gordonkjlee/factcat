@@ -133,7 +133,7 @@ CACHE_KEYS = {
 }
 PANE_AND_LAYOUT_KEYS = {
     "pane_chart_open", "pane_table_open", "pane_sql_open", "pane_volume_open", "layout_config_px",
-    "layout_config_collapsed", "layout_chart_px",
+    "layout_config_collapsed", "layout_chart_px", "layout_config_side",
     # Funnel's and Retention's own, under each screen's prefix.
     *(f"{screen}_{key}" for screen in ("funnel", "retention") for key in (
         "pane_chart_open", "pane_table_open", "pane_sql_open", "layout_config_px",

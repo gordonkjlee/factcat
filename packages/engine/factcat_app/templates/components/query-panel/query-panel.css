@@ -123,3 +123,23 @@
     .col-toggle .chev-right { display: none; }
     form.config-collapsed .col-toggle .chev-left { display: none; }
     form.config-collapsed .col-toggle .chev-right { display: block; }
+    .col-divider:focus-visible { outline: none; }
+    .col-divider:focus-visible::before { opacity: 1; }
+    /* Docked right: the same three columns mirrored, so the divider still sits on the panel's edge. */
+    form.workspace-form.dock-right { grid-template-columns: minmax(0, 1fr) 0 var(--fc-config-col, 22rem); }
+    form.workspace-form.dock-right.config-collapsed { grid-template-columns: minmax(0, 1fr) 0 0; }
+    form.dock-right .filters { grid-column: 3; border-right: 0; border-left: 1px solid var(--fc-line); }
+    form.dock-right .results { grid-column: 1; }
+    form.workspace-form.dock-right.config-collapsed .col-divider { margin-left: -1.5rem; justify-content: flex-end; }
+    form.workspace-form.dock-right.config-collapsed .col-toggle {
+      border-left: 1px solid var(--fc-slate);
+      border-right: 0;
+      border-radius: 0.5rem 0 0 0.5rem;
+    }
+    form.workspace-form.dock-right.config-collapsed .col-toggle::after { left: auto; right: 100%; }
+    form.dock-right .col-flyout { left: auto; right: calc(100% + 0.3rem); }
+    form.dock-right .col-toggle .chev-left { display: none; }
+    form.dock-right .col-toggle .chev-right { display: block; }
+    form.dock-right.config-collapsed .col-toggle .chev-left { display: block; }
+    form.dock-right.config-collapsed .col-toggle .chev-right { display: none; }
+    form.dock-right .col-flyout button svg { transform: scaleX(-1); }
