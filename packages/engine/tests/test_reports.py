@@ -1446,7 +1446,7 @@ def test_a_chart_saved_before_the_axis_format_matches_one_whose_axis_follows_val
 
 
 def test_a_chart_saved_before_the_scale_setting_is_linear():
-    """Mutation: compare chart_y_scale without the linear default -> red."""
+    """An older report reads as linear (the defaults fill the key). Mutation: leave chart_y_scale out of the essence -> red."""
     old = dict(LEGACY)
     assert "chart_y_scale" not in old
     assert reports.same_form("events", old, {**old, "chart_y_scale": "linear"})
