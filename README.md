@@ -303,7 +303,7 @@ dbt before you point Factcat at it.
 ## Supported warehouses
 
 **SQL generation:** DuckDB, Postgres, BigQuery, Snowflake, Databricks, Spark, Trino,
-Presto, ClickHouse and Redshift. Report time zones are honoured on BigQuery and Snowflake. DuckDB ignores the report's time zone. On the other dialects, keep the report, the event times and the warehouse session in UTC; otherwise a chart may raise an error or count by the session's time zone.
+Presto, ClickHouse and Redshift. Report time zones are honoured on BigQuery and Snowflake. DuckDB ignores the report's time zone. On the other dialects, charts are correct when the report and the warehouse session are in UTC and event times are stored without a time zone, in UTC. There, a timestamp with a time zone or a Unix epoch column cannot yet be charted by day or longer, and any other setup may count by the session's time zone.
 
 Portability comes from [sqlglot](https://github.com/tobymao/sqlglot) rather than from ten
 hand-written backends. Exactly one construct needs per-dialect SQL - generating a series of
