@@ -835,7 +835,7 @@ function captionFor(body, data) {
   const n = Number(body.funnel_window_days);
   const days = n + (n === 1 ? " day" : " days");
   const rule = head + "each later step within " + days + " of their step 1 (24-hour days).";
-  // The server measures the window in elapsed hours from the range's close.
+  // The server decides whether a window is still open.
   if (!data.provisional) return rule;
   return rule + " " + ENTITIES + " that entered in the last " + days + " may still convert.";
 }
