@@ -115,8 +115,15 @@ def test_date_part_clause_transpiles_without_warning(dialect, family, part, sqlg
         return
     form = {**_form("bigquery"), **FAMILIES[family][1], "filters": [_row(part, family)]}
     where = _filters_from_form(form)
-    sql = splice_placeholders(transpile(f"SELECT 1 FROM t WHERE {where}", dialect), dialect)
+    emitted = transpile(f"SELECT 1 FROM t WHERE {where}", dialect)
     assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
+    try:
+        sql = splice_placeholders(emitted, dialect)
+    except ValueError as exc:
+        # A dialect with no zone conversion written refuses a zoned period start.
+        assert dialect not in ("bigquery", "snowflake", "duckdb"), exc
+        assert "cannot yet bucket by period" in str(exc), exc
+        return
     assert "FACTCAT_" not in sql.upper()
 
 
