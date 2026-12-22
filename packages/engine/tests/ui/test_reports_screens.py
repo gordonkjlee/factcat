@@ -674,6 +674,8 @@ def test_the_panel_edge_resizes_and_folds_from_the_keyboard(new_page, base_url, 
     s = _open(new_page, base_url, screen, layout_config_side=side, **{prefix + "layout_config_px": 320})
     page = s.page
     page.focus("#col-divider")
+    # Focus on the edge shows the width buttons, as hover does.
+    page.wait_for_function("getComputedStyle(document.querySelector('.col-flyout')).opacity === '1'", timeout=2000)
     widen = "ArrowLeft" if side == "right" else "ArrowRight"
     narrow = "ArrowRight" if side == "right" else "ArrowLeft"
     width = lambda: round(page.locator(".filters").bounding_box()["width"])
@@ -755,3 +757,16 @@ def test_a_side_switch_straight_after_an_arrow_key_keeps_the_new_width(new_page,
     cfg = load()
     assert cfg[prefix + "layout_config_px"] == 336 and cfg["layout_config_side"] == "right"
     assert s.errors == []
+
+
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_leaving_the_page_straight_after_an_arrow_key_keeps_the_new_width(new_page, base_url, screen):
+    """Mutation: drop the pagehide flush -> red."""
+    prefix = "" if screen == "events" else screen + "_"
+    s = _open(new_page, base_url, screen, **{prefix + "layout_config_px": 320})
+    page = s.page
+    page.focus("#col-divider")
+    page.keyboard.press("ArrowRight")
+    page.goto(f"{base_url}/reports")
+    cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_px") == 336)
+    assert cfg[prefix + "layout_config_px"] == 336

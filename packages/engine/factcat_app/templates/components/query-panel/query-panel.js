@@ -174,3 +174,11 @@ colDivider.addEventListener("keydown", (e) => {
 });
 syncDividerValue();
 window.addEventListener("resize", syncDividerValue);
+// Leaving the page inside an arrow's wait: only a keepalive post outlives the document.
+window.addEventListener("pagehide", () => {
+  if (!keyPending) return;
+  clearTimeout(keySaveTimer);
+  const patch = keyPending;
+  keyPending = null;
+  post("{{ layout_save_url }}", patch, { keepalive: true });
+});
