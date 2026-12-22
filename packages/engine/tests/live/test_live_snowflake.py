@@ -12,11 +12,12 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from pathlib import Path
 
 import pytest
 
-from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection
+from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection, list_columns
 from factcat_app.query import connection_from_form, events_sql_from_form
 
 CONFIG_ENV = "FACTCAT_SF_LIVE_CONFIG"
@@ -143,3 +144,26 @@ def test_cross_adapter_shapes_run_on_an_empty_table(adapter, live_config, index)
     form = _shapes(live_config)[index]
     result = adapter.run(events_sql_from_form(form))
     assert result.rows == []
+
+
+def test_automatic_clustering_is_read_as_on_then_off(adapter, live_config):
+    """Setup's "automatic clustering is off" note needs the value read, not
+    guessed: a clustered table reads ON, and OFF once reclustering is
+    suspended. The probe table lives in the write destination and is dropped."""
+    database = str(live_config.get("write_database") or "").strip()
+    schema = str(live_config.get("write_schema") or "").strip()
+    if not (database and schema):
+        pytest.skip(f"{CONFIG_ENV} has no write destination")
+    name = f"FC_PROBE_{uuid.uuid4().hex[:8].upper()}"
+    fq = f'"{database}"."{schema}"."{name}"'
+    conn = {**connection_from_form(live_config), "database": database, "schema": schema}
+    adapter.run(f"CREATE TABLE {fq} (event_name STRING, at DATE) CLUSTER BY (event_name)")
+    try:
+        first = list_columns(**conn, table=name)["relation"]
+        adapter.run(f"ALTER TABLE {fq} SUSPEND RECLUSTER")
+        second = list_columns(**conn, table=name)["relation"]
+    finally:
+        adapter.run(f"DROP TABLE IF EXISTS {fq}")
+    assert [c.upper() for c in first["clustering"]] == ["EVENT_NAME"]
+    assert first["automatic_clustering"] is True
+    assert second["automatic_clustering"] is False
