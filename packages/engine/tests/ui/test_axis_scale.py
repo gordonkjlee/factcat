@@ -121,6 +121,8 @@ def test_asinh_gives_values_below_one_their_own_lines(new_page, base_url):
     ev.run_query()
     top = ev.page.evaluate("() => Chart.getChart('chart').scales.y.max")
     assert top <= 0.1, top
+    lines = ev.page.evaluate("() => Chart.getChart('chart').scales.y.ticks.map((t) => t.value)")
+    assert [v for v in lines if 0 < v < 1] == [0.01, 0.03, 0.1], lines
     assert ev.errors == []
 
 

@@ -3261,20 +3261,25 @@ function isDecade(v) {
   if (n === 0) return v != null;
   return Number.isFinite(n) && Math.abs(Math.log10(n) - Math.round(Math.log10(n))) < 1e-9;
 }
-// Ticks run from a thousandth of the largest value up, so values below 1 get their own lines
-// and large values are not crowded by lines that all sit at 0.
+// A line is kept only where it lands clear of the one below it: near 0 asinh is almost straight,
+// so small steps would pile up there, while above 1 it spreads them like a log.
 function asinhTicks(lo, hi) {
   const top = Math.max(Math.abs(lo), Math.abs(hi));
-  const out = [0];
+  const gap = 0.04 * Math.asinh(top);
+  const steps = [];
   for (let p = 1e-6; p <= top * 10; p *= 10) {
-    for (const s of ASINH_STEPS) {
-      const v = Number((s * p).toPrecision(6));
-      if (v < top / 1000) continue;
-      if (v <= hi) out.push(v);
-      if (-v >= lo) out.unshift(-v);
-    }
+    for (const s of ASINH_STEPS) steps.push(Number((s * p).toPrecision(6)));
   }
-  return out;
+  const side = (limit) => {
+    const kept = [];
+    let last = 0;
+    for (const v of steps) {
+      if (v > limit) break;
+      if (Math.asinh(v) - last >= gap) { kept.push(v); last = Math.asinh(v); }
+    }
+    return kept;
+  };
+  return [...side(-lo).reverse().map((v) => -v), 0, ...side(hi)];
 }
 function asinhCeil(v) {
   if (!(v > 0) || !Number.isFinite(v)) return v > 0 ? 1e15 : 0;
