@@ -144,7 +144,9 @@ colDivider.addEventListener("keydown", (e) => {
   const step = e.shiftKey ? 64 : 16;
   // The edge moves the way the arrow points: toward the results widens the panel.
   const outward = (e.key === "ArrowRight") !== dockedRight();
-  const from = shownConfigPx() || configColPx || CONFIG_COL_MIN;
+  // A folded panel opens at the width it had before the step is taken from it.
+  if (layoutForm.classList.contains("config-collapsed")) setConfigCollapsed(false, false);
+  const from = shownConfigPx() || CONFIG_COL_MIN;
   const px = Math.round(Math.min(configColMax(), Math.max(CONFIG_COL_MIN, from + (outward ? step : -step))));
   setConfigWidth(px, false);
   clearTimeout(keySaveTimer);

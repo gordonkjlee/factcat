@@ -687,8 +687,24 @@ def test_the_panel_edge_resizes_and_folds_from_the_keyboard(new_page, base_url, 
     assert cfg[prefix + "layout_config_px"] == 272
     page.keyboard.press("Enter")
     assert page.locator(".filters").is_hidden()
+    # Folded, the hairline is gone, so the tab must show where the focus is.
+    assert page.evaluate("getComputedStyle(document.getElementById('config-toggle')).outlineStyle") == "solid"
     cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_collapsed") is True)
     assert cfg[prefix + "layout_config_collapsed"] is True
     page.keyboard.press("Home")
     assert page.locator(".filters").is_visible()
+    assert s.errors == []
+
+
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_an_arrow_on_a_folded_panel_opens_it_from_its_saved_width(new_page, base_url, screen):
+    """Mutation: take the step from the minimum width when folded -> red."""
+    prefix = "" if screen == "events" else screen + "_"
+    s = _open(new_page, base_url, screen, **{prefix + "layout_config_px": 480, prefix + "layout_config_collapsed": True})
+    page = s.page
+    page.focus("#col-divider")
+    page.keyboard.press("ArrowRight")
+    assert round(page.locator(".filters").bounding_box()["width"]) == 496
+    cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_px") == 496)
+    assert cfg[prefix + "layout_config_px"] == 496 and cfg[prefix + "layout_config_collapsed"] is False
     assert s.errors == []
