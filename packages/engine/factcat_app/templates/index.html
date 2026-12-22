@@ -411,6 +411,17 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>
             </summary>
             <div class="format-body">
+{% set axis_fmt = config.chart_axis_format or config.chart_value_format or "auto" %}
+              <label>Axis
+                <select id="chart_axis_format" name="chart_axis_format">
+                  <option value="auto" {% if axis_fmt == "auto" %}selected{% endif %}>Auto</option>
+                  <option value="int" {% if axis_fmt == "int" %}selected{% endif %}>Integer</option>
+                  <option value="dp1" {% if axis_fmt == "dp1" %}selected{% endif %}>1 decimal</option>
+                  <option value="dp2" {% if axis_fmt == "dp2" %}selected{% endif %}>2 decimals</option>
+                  <option value="compact" {% if axis_fmt == "compact" %}selected{% endif %}>Compact (1.2k)</option>
+                  <option value="sci" {% if axis_fmt == "sci" %}selected{% endif %}>Scientific</option>
+                </select>
+              </label>
               <label>Values
                 <select id="chart_value_format" name="chart_value_format">
                   <option value="auto" {% if config.chart_value_format == "auto" or not config.chart_value_format %}selected{% endif %}>Auto</option>
@@ -421,6 +432,7 @@
                   <option value="sci" {% if config.chart_value_format == "sci" %}selected{% endif %}>Scientific</option>
                 </select>
               </label>
+              <p class="hint format-note">Values: data labels, tooltips and the table</p>
               <label>Data labels <input id="chart_labels" name="chart_labels" type="checkbox" {% if config.chart_labels %}checked{% endif %} style="width:auto"></label>
               <label>Grid
                 <select id="chart_grid" name="chart_grid">
@@ -2971,10 +2983,11 @@ document.getElementById("copy-table").addEventListener("click", async () => {
   flashCopied(document.getElementById("copy-table"));
 });
 {% include "components/report-pane/sql-export.js" %}
-function formatValue(v) {
+// The y axis passes its own kind; everything that shows one value uses the Values kind.
+function formatValue(v, kind) {
   const n = Number(v);
   if (v === "" || v == null || Number.isNaN(n)) return String(v ?? "");
-  const kind = document.getElementById("chart_value_format").value || "auto";
+  kind = kind || document.getElementById("chart_value_format").value || "auto";
   let raw;
   if (kind === "int") raw = String(Math.round(n));
   else if (kind === "dp1") raw = n.toFixed(1);
@@ -3328,6 +3341,10 @@ function drawChart() {
   const compared = datasets.length > current;
   // Counts get whole ticks; an even split of the axis would mark 0.6 of an event.
   const wholeValues = datasets.every((ds) => ds.data.every((v) => v == null || Number.isInteger(Number(v))));
+  const axisKind = document.getElementById("chart_axis_format").value || "auto";
+  const dataMax = Math.max(0, ...datasets.flatMap((ds) => ds.data.map((v) => Math.abs(Number(v)) || 0)));
+  // Whole-number steps only where there is a whole number to step to: below 1 they would flatten the line.
+  const wholeAxis = wholeValues || ((axisKind === "int" || axisKind === "compact") && dataMax >= 1);
   const comparedLine = (ctx) => {
     const ds = ctx.dataset;
     const row = ds.fcRows[ctx.dataIndex];
@@ -3356,8 +3373,9 @@ function drawChart() {
           afterFit: (s) => { s.width = Math.max(s.width, CHART_Y_AXIS_PX); },
           ticks: {
             color: furn.ink,
-            callback: (v) => formatValue(v),
-            ...(wholeValues ? { precision: 0, maxTicksLimit: gridMode === "minor" ? 9 : 6 } : { count: gridMode === "minor" ? 9 : 6 }),
+            callback: (v) => formatValue(v, axisKind),
+            // A whole-number axis steps in whole numbers, so no grid line is left without a label.
+            ...(wholeAxis ? { precision: 0, maxTicksLimit: gridMode === "minor" ? 9 : 6 } : { count: gridMode === "minor" ? 9 : 6 }),
           },
           border: { color: furn.line },
           grid: {
@@ -3460,7 +3478,7 @@ function drawChart() {
 }
 {% include "components/report-pane/pop-close.js" %}
 document.getElementById("chart_type").addEventListener("change", drawChart);
-["chart_labels", "chart_value_format", "chart_grid"].forEach((id) => {
+["chart_labels", "chart_value_format", "chart_axis_format", "chart_grid"].forEach((id) => {
   document.getElementById(id).addEventListener("change", () => {
     if (tableRows.length) {
       drawChart();
