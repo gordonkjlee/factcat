@@ -3737,6 +3737,25 @@ def funnel_range_days(
     }
 
 
+def funnel_provisional(form: dict[str, Any], now: datetime) -> bool:
+    """Whether an entrant's completion window may still be open at ``now``.
+
+    The window is elapsed 24-hour days, so it is measured from the instant
+    the range closes, not counted in calendar days: a 23-hour day inside it
+    would otherwise close the count an hour early.
+    """
+    n = funnel_window_days(form)
+    if n is None:
+        return True
+    _first, stop = _window_instants(_funnel_range_form(form), now)
+    if stop is None:
+        return True
+    if type(stop) is date:
+        stop = datetime.combine(stop, datetime.min.time(), tzinfo=now.tzinfo)
+    closes = stop.astimezone(timezone.utc) + timedelta(days=n)
+    return now.astimezone(timezone.utc) < closes
+
+
 def funnel_window_days(form: dict[str, Any]) -> int | None:
     """Elapsed days a later step may follow step 1, or None for no limit."""
     if _bool(form, "funnel_no_limit"):

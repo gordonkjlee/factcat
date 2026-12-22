@@ -23,6 +23,7 @@ from factcat_app.config import DEFAULTS, FUNNEL_KEYS
 from factcat_app.main import app
 from factcat_app.query import (
     WAREHOUSE_KINDS,
+    funnel_provisional,
     funnel_range_days,
     funnel_rows,
     funnel_spec_from_form,
@@ -787,7 +788,7 @@ def _caption_under_node(data: dict, browser_today: str = "1999-01-01") -> subpro
     source = (Path(APP_DIR) / "templates" / "funnel.html").read_text(encoding="utf-8")
     functions = "\n".join(
         re.search(rf"^function {name}\(.*?^}}$", source, re.S | re.M).group(0)
-        for name in ("shiftIso", "dayLabel", "captionFor")
+        for name in ("dayLabel", "captionFor")
     )
     script = (
         "const RealDate = Date;\n"
@@ -831,25 +832,82 @@ _MAY = "may still convert"
 
 
 @_NEEDS_NODE
-@pytest.mark.parametrize(
-    ("range_last", "asked_on", "browser_today", "provisional"),
-    [
-        # The range ends exactly a window before the server's today: still open.
-        ("2026-11-11", "2026-11-18", "2026-11-19", True),
-        ("2026-11-11", "2026-11-18", "2026-11-18", True),
-        # One day earlier and every window has closed, whatever the browser says.
-        ("2026-11-10", "2026-11-18", "2026-11-17", False),
-        ("2026-11-10", "2026-11-18", "2026-11-18", False),
-    ],
-)
-def test_page_decides_may_still_convert_from_the_servers_day(
-    range_last, asked_on, browser_today, provisional
-):
-    """Mutation that must fail: compare the range with the browser's today."""
-    data = {"range_first": "2026-11-01", "range_last": range_last, "asked_on": asked_on}
-    got = _caption_under_node(data, browser_today)
+@pytest.mark.parametrize("provisional", [True, False])
+def test_page_says_may_still_convert_only_when_the_server_does(provisional):
+    """Mutation that must fail: decide from the range's last day and today."""
+    data = {
+        "range_first": "2026-11-01",
+        "range_last": "2026-11-11",
+        "asked_on": "2026-11-18",
+        "provisional": provisional,
+    }
+    got = _caption_under_node(data, "2026-11-18")
     assert got.returncode == 0, got.stderr
     assert (_MAY in got.stdout) is provisional, got.stdout
+
+
+def _closed_on(last: str, days: int, zone: str = "UTC") -> dict:
+    rng = {"range_mode": "custom", "custom_kind": "absolute",
+           "start_date": "2026-01-01", "end_date": last}
+    return _form(funnel_range=rng, funnel_window_days=days, reporting_timezone=zone)
+
+
+def _at(zone: str, *parts: int) -> datetime:
+    from zoneinfo import ZoneInfo
+
+    return datetime(*parts, tzinfo=ZoneInfo(zone))
+
+
+@pytest.mark.parametrize(
+    ("last", "days", "now", "provisional"),
+    [
+        # Worked by hand: the last entrant can arrive at 23:59:59 on the
+        # range's last day, so its window closes that many 24-hour days
+        # after the next midnight.
+        ("2026-11-11", 7, (2026, 11, 18, 23, 59), True),
+        ("2026-11-11", 7, (2026, 11, 19, 0, 0), False),
+        ("2026-11-10", 7, (2026, 11, 18, 12, 0), False),
+    ],
+)
+def test_provisional_is_counted_in_elapsed_days(last, days, now, provisional):
+    form = _closed_on(last, days)
+    assert funnel_provisional(form, _at("UTC", *now)) is provisional
+
+
+@pytest.mark.parametrize(
+    ("last", "now", "provisional"),
+    [
+        # London springs forward on 29 March 2026: that day is 23 hours, so
+        # a window opened at its midnight closes at 01:00 on 30 March.
+        ("2026-03-28", (2026, 3, 30, 0, 30), True),
+        ("2026-03-28", (2026, 3, 30, 1, 0), False),
+        # London falls back on 25 October 2026: that day is 25 hours, so the
+        # window closes at 23:00 on 25 October.
+        ("2026-10-24", (2026, 10, 25, 22, 30), True),
+        ("2026-10-24", (2026, 10, 25, 23, 30), False),
+    ],
+)
+def test_provisional_follows_the_hours_across_a_clock_change(last, now, provisional):
+    """Mutation that must fail: count calendar days from the range's last day."""
+    form = _closed_on(last, 1, "Europe/London")
+    assert funnel_provisional(form, _at("Europe/London", *now)) is provisional
+
+
+def test_provisional_is_true_while_the_range_runs_or_has_no_limit():
+    now = _at("UTC", 2026, 11, 18, 12, 0)
+    assert funnel_provisional(_form(funnel_range=_OPEN), now) is True
+    assert funnel_provisional({**_closed_on("2020-01-01", 1), "funnel_no_limit": True}, now) is True
+
+
+def test_run_sends_provisional_from_its_one_clock_reading(monkeypatch):
+    """Mutation that must fail: leave the flag out of the run's answer."""
+    _freeze(monkeypatch, datetime(2026, 11, 18, 12, 0, tzinfo=timezone.utc))
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(rows=[])
+    monkeypatch.setattr("factcat_app.main.connect", lambda *a, **kw: warehouse)
+    client = TestClient(app)
+    assert client.post("/api/funnel/run", json=_closed_on("2026-11-11", 7)).json()["provisional"] is True
+    assert client.post("/api/funnel/run", json=_closed_on("2026-11-10", 7)).json()["provisional"] is False
 
 
 @_NEEDS_NODE

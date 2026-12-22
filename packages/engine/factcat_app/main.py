@@ -97,6 +97,7 @@ from .query import (
     fill_periods,
     _now_in_zone,
     form_kind,
+    funnel_provisional,
     funnel_range_days,
     funnel_rows,
     funnel_sql_from_form,
@@ -1297,6 +1298,7 @@ async def api_funnel_run(request: Request) -> JSONResponse:
             "limit": limit,
             **days,
             "asked_on": asked_at.date().isoformat(),
+            "provisional": funnel_provisional(form, asked_at),
         }
     )
 

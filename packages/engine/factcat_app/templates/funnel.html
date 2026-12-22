@@ -813,11 +813,6 @@ document.getElementById("copy-table").addEventListener("click", async () => {
   await navigator.clipboard.writeText(lines.join("\n") + "\n");
   flashCopied(document.getElementById("copy-table"));
 });
-function shiftIso(iso, days) {
-  const d = new Date(iso + "T00:00:00Z");
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 function dayLabel(iso, today) {
   const d = new Date(iso + "T00:00:00Z");
   const opts = {day: "numeric", month: "short", timeZone: "UTC"};
@@ -840,8 +835,8 @@ function captionFor(body, data) {
   const n = Number(body.funnel_window_days);
   const days = n + (n === 1 ? " day" : " days");
   const rule = head + "each later step within " + days + " of their step 1 (24-hour days).";
-  // Only while some entrant's window is still open is the count provisional.
-  if (to < shiftIso(today, -n)) return rule;
+  // The server measures the window in elapsed hours from the range's close.
+  if (!data.provisional) return rule;
   return rule + " " + ENTITIES + " that entered in the last " + days + " may still convert.";
 }
 
