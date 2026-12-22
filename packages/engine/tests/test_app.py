@@ -538,11 +538,11 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert html.find('id="exact-wrap"') < html.find('id="exact-hint"') < html.find('id="run"')
     assert "Exact series labels" in res.text
     assert "hasBreakdown" in res.text
-    assert "approx top-K" in res.text
+    assert "picks the top series by estimate" in res.text
     assert "Creating event-name cache" in res.text
     assert "Loading event names seen in the last " in res.text
     assert "Loading event names from all time" in res.text
-    assert "This list is a snapshot" in res.text
+    assert "Event names as of the last refresh." in res.text
     assert 'id="refresh-events"' in res.text
     assert ">Refresh event names</button>" in res.text
     assert "Refresh list of events" not in res.text

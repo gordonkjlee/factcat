@@ -3889,8 +3889,8 @@ RETENTION_N_PERIODS_MAX = 60
 RETENTION_GROUPINGS = ("day", "week", "month")
 # Grouping only labels the rows; it never decides which period a return is in.
 _RETENTION_AUTO_GROUPING = {1: "day", 7: "week", 30: "month"}
-RETENTION_ENTERED = "Entered when"
-RETENTION_RETAINED = "Counts as retained when"
+RETENTION_ENTERED = "Starts when"
+RETENTION_RETAINED = "Comes back when"
 
 
 def retention_source(form: dict[str, Any]) -> dict[str, Any]:
@@ -3965,6 +3965,28 @@ def retention_entities(form: dict[str, Any]) -> str:
         raw = str(src.get("entity_label_plural") or "")
     raw = raw.strip() or "Entities"
     return raw[:1].upper() + raw[1:]
+
+
+def _singular(word: str) -> str:
+    """The page's singularToOne does the same; change them together."""
+    if word.endswith("ies") and len(word) > 3:
+        return word[:-3] + "y"
+    if word.endswith(("sses", "shes", "ches", "xes", "zes")):
+        return word[:-2]
+    if word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word
+
+
+def retention_entity_one(form: dict[str, Any]) -> str:
+    """One of them, in a sentence: Setup's singular label, or another table's plural less its s."""
+    src = retention_source(form)
+    if src["mode"] == "setup" and str(form.get("entity_label") or "").strip():
+        word = str(form.get("entity_label")).strip().lower()
+    else:
+        word = _singular(retention_entities(form).lower())
+    article = "an" if re.match(r"(?:[aeio]|u(?![sn]i|s|r))", word) else "a"
+    return f"{article} {word}"
 
 
 def _retention_whole(
@@ -4121,13 +4143,13 @@ def retention_spec_from_form(form: dict[str, Any]) -> RetentionSpec:
     entry_where = _retention_card(
         _retention_card_dict(form, "retention_start"),
         RETENTION_ENTERED,
-        "Say who enters a cohort.",
+        f"Pick what starts {retention_entity_one(form)}.",
         sf,
     )
     retained = _retention_card(
         _retention_card_dict(form, "retention_return"),
         RETENTION_RETAINED,
-        "Say what counts as retained.",
+        f"Pick what brings {retention_entity_one(form)} back.",
         sf,
     )
     rf = _report_range_form(sf, "retention_range")
@@ -4338,12 +4360,12 @@ def retention_caption(
     rmode = _retention_card_mode(ret)
     rule: list[str | tuple[str, str]]
     if rmode == "sql":
-        rule = ["a row where ", ("sql", str(ret.get("sql") or "").strip()), f" falls in {span}"]
+        rule = [("sql", str(ret.get("sql") or "").strip()), f" holds for it in {span}"]
     elif rmode == "any":
-        anything = "did any event" if str(sf.get("event_column") or "").strip() else "had any row"
-        rule = [f"{anything}{filtered(ret)} during {span}"]
+        anything = "did any event" if str(sf.get("event_column") or "").strip() else "appears in the table"
+        rule = [f"it {anything}{filtered(ret)} during {span}"]
     else:
-        rule = [f"did {ret.get('event')}{filtered(ret)} during {span}"]
+        rule = [f"it did {ret.get('event')}{filtered(ret)} during {span}"]
     tail: list[str] = []
     states = {c["state"] for c in cells}
     if "in_progress" in states:
@@ -4353,11 +4375,12 @@ def retention_caption(
         tail.append(" Blank cells have not started.")
     if on_or_after:
         # A return in a later period lifts every earlier one, finished or not.
-        tail.append(" With On or after, a finished period can still rise as later returns arrive.")
+        tail.append(" Because later returns count too, a finished period can still rise.")
     return {
         "caption": _segments(
-            f"{who} that ", *verb, f" {when}, grouped by {grouped}. Retained in a period: ",
-            *rule, " after their own entry (24-hour days).", *tail,
+            f"{who} that ", *verb, f" {when}, grouped by {grouped}. ",
+            retention_entity_one(form)[:1].upper() + retention_entity_one(form)[1:], " comes back in a period if ",
+            *rule, " after it started (24-hour days).", *tail,
         ),
         "empty": _segments(f"No {who.lower()} ", *verb, f" {when}."),
     }
