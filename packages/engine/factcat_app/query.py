@@ -3943,6 +3943,18 @@ def retention_entities(form: dict[str, Any]) -> str:
     return raw[:1].upper() + raw[1:]
 
 
+def retention_entity_one(form: dict[str, Any]) -> str:
+    """One of them, in a sentence: Setup's singular label, or another table's plural less its s."""
+    src = retention_source(form)
+    if src["mode"] == "setup" and str(form.get("entity_label") or "").strip():
+        word = str(form.get("entity_label")).strip().lower()
+    else:
+        word = retention_entities(form).lower()
+        word = word[:-1] if word.endswith("s") and word != "entities" else ("entity" if word == "entities" else word)
+    article = "an" if re.match(r"(?:[aeio]|u(?![sn]i|s|r))", word) else "a"
+    return f"{article} {word}"
+
+
 def _retention_whole(
     form: dict[str, Any], key: str, lo: int, hi: int, refusal: str
 ) -> int:
@@ -4332,7 +4344,8 @@ def retention_caption(
         tail.append(" With Or later, a finished period can still rise as later returns arrive.")
     return {
         "caption": _segments(
-            f"{who} that ", *verb, f" {when}, grouped by {grouped}. Comes back in a period if it ",
+            f"{who} that ", *verb, f" {when}, grouped by {grouped}. ",
+            retention_entity_one(form)[:1].upper() + retention_entity_one(form)[1:], " comes back in a period if it ",
             *rule, " after it started (24-hour days).", *tail,
         ),
         "empty": _segments(f"No {who.lower()} ", *verb, f" {when}."),

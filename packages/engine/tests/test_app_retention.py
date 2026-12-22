@@ -544,7 +544,7 @@ def test_caption_names_entry_grouping_rule_and_marks():
     got = retention_caption(form, days, cells, date(2026, 11, 30))
     assert _plain(got["caption"]) == (
         "Accounts that first did signup_completed between 1 Nov and 30 Nov, grouped by week "
-        "starting Monday. Comes back in a period if it did session_started during that 7-day period "
+        "starting Monday. An account comes back in a period if it did session_started during that 7-day period "
         "after it started (24-hour days). Hatched cells* are still in progress and left "
         "out of the Average; blank cells have not started."
     )
@@ -558,7 +558,7 @@ def test_caption_on_another_table_carries_the_sql_as_its_own_segment():
     got = retention_caption(form, days, [], date(2026, 11, 30))
     assert {"sql": RETAINED} in got["caption"]
     assert _plain(got["caption"]) == (
-        "Subscriptions that started between 1 Jun and 30 Nov, grouped by month. Comes back in a "
+        "Subscriptions that started between 1 Jun and 30 Nov, grouped by month. A subscription comes back in a "
         f"period if it has a row where `{RETAINED}` in that 35-day period after it started "
         "(24-hour days)."
     )
