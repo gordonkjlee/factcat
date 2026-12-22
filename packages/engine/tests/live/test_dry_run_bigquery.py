@@ -28,8 +28,11 @@ from factcat.warehouses import (
     is_missing_relation,
 )
 from factcat_app import managed
+from factcat._emit import transpile
+from factcat.dialects import splice_placeholders
 from tests.test_filter_date_parts import DATE_PART_VALUES, HOUR_PARTS
 from factcat_app.query import (
+    _filters_from_form,
     event_name_cache_census_sql,
     event_name_cache_read_sql,
     event_name_cache_rebuild_sql,
@@ -364,6 +367,27 @@ def test_date_part_filter_dry_run(kind, part, target, week_start, live, sqlglot_
     row = {"column": column, "type": typ, "date_part": part, **DATE_PART_VALUES[part]}
     form = live.form(week_start=week_start, filters=[row])
     _dry(live, events_sql_from_form(form), sqlglot_warnings)
+
+
+@pytest.mark.parametrize("typ", ["TIMESTAMP", "DATETIME"])
+def test_a_filter_on_another_timestamp_column_dry_runs(typ, live, sqlglot_warnings):
+    """A column other than the event time, over a literal row so the sandbox
+    needs no such column: BigQuery refuses TIMESTAMP compared with DATETIME."""
+    _ready("bigquery", live)
+    value = "TIMESTAMPTZ '2026-05-18 15:00:00+00'" if typ == "TIMESTAMP" else "TIMESTAMP '2026-05-18 15:00:00'"
+    form = {"kind": "bigquery", "event_time": "occurred_at",
+            "filters": [{"column": "renewed_at", "type": typ, "op": "after",
+                         "value": "2026-05-18", "value_time": "14:00"},
+                        {"column": "renewed_at", "type": typ, "date_part": "day_of_week",
+                         "op": "is", "value": "Monday"}]}
+    sql = splice_placeholders(
+        transpile(
+            f"SELECT 1 AS n FROM (SELECT {value} AS renewed_at) WHERE {_filters_from_form(form)}",
+            "bigquery",
+        ),
+        "bigquery",
+    )
+    _dry(live, sql, sqlglot_warnings)
 
 
 

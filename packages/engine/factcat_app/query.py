@@ -1885,7 +1885,7 @@ def _part_source(
     column = _ident_column(str(row.get("column") or ""), "filter")
     if _is_event_time_col(row, form) and form is not None:
         return column, _reporting_timezone(form), _event_time_kind(form)
-    if str(row.get("type") or "").strip().upper() == "TIMESTAMP":
+    if _is_instant_type(row, form):
         # Same zone as a plain filter on this column, whose bound is a UTC literal.
         return column, "UTC", "instant"
     return column, "UTC", "reporting"
@@ -2152,6 +2152,9 @@ def _plain_stamp(iso_date: str, time_raw: str, typ: str) -> str:
     stamp = f"{_iso_date(iso_date, 'filter')} {clock}"
     if typ == "DATETIME":
         return "DATETIME " + _sql_string(stamp)
+    if typ == "INSTANT":
+        # An offset in the literal, so no warehouse reads it in a session zone.
+        return "TIMESTAMPTZ " + _sql_string(stamp + "+00")
     return "TIMESTAMP " + _sql_string(stamp)
 
 
@@ -2171,12 +2174,21 @@ def _event_time_bound(form: dict[str, Any], iso_date: str, time_raw: str) -> str
     return _as_event_time(_date_lit(iso_date), form)
 
 
-def _stamp_typ(row: dict[str, Any], form: dict[str, Any] | None) -> str:
+def _is_instant_type(row: dict[str, Any], form: dict[str, Any] | None) -> bool:
+    from factcat_app.catalog import type_sets
+
     raw = str(row.get("type") or "").strip().upper()
-    if raw == "DATETIME":
+    return raw in type_sets(form_kind(form or {}))["event_time_instant"]
+
+
+def _stamp_typ(row: dict[str, Any], form: dict[str, Any] | None) -> str:
+    """A bound for a column other than the event time: an instant column
+    takes a UTC instant, a wall-clock one a wall clock."""
+    raw = str(row.get("type") or "").strip().upper()
+    if _is_instant_type(row, form):
+        return "INSTANT"
+    if raw:
         return "DATETIME"
-    if raw == "TIMESTAMP":
-        return "TIMESTAMP"
     if form and _event_time_kind(form) == "reporting":
         return "DATETIME"
     return "TIMESTAMP"
