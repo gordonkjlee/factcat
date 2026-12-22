@@ -366,6 +366,26 @@ def test_date_part_filter_dry_run(kind, part, target, week_start, live, sqlglot_
     _dry(live, events_sql_from_form(form), sqlglot_warnings)
 
 
+# A plain filter on the event time (no date part), with and without a time of
+# day: the column as stored against the chart range's own bound.
+EVENT_TIME_FILTERS = {
+    "after-time": {"op": "after", "value": "2026-05-18", "value_time": "14:00"},
+    "between-times": {"op": "between", "value": "2026-05-18", "value_to": "2026-05-19",
+                      "value_time": "09:00", "value_to_time": "17:30"},
+    "is-day": {"op": "is", "value": "2026-05-18"},
+}
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("shape", list(EVENT_TIME_FILTERS))
+def test_event_time_filter_dry_run(kind, shape, live, sqlglot_warnings):
+    _ready(kind, live)
+    column = str(live.mapping["event_time"])
+    row = {"column": column, "type": _column_type(live, column) or "TIMESTAMP",
+           **EVENT_TIME_FILTERS[shape]}
+    _dry(live, events_sql_from_form(live.form(filters=[row])), sqlglot_warnings)
+
+
 
 # ---------------------------------------------------------------- event volume
 

@@ -17,7 +17,9 @@ from pathlib import Path
 import pytest
 
 from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection
-from factcat_app.query import connection_from_form, events_sql_from_form
+from factcat._emit import transpile
+from factcat.dialects import splice_placeholders
+from factcat_app.query import _filters_from_form, connection_from_form, events_sql_from_form
 
 CONFIG_ENV = "FACTCAT_SF_LIVE_CONFIG"
 
@@ -143,3 +145,64 @@ def test_cross_adapter_shapes_run_on_an_empty_table(adapter, live_config, index)
     form = _shapes(live_config)[index]
     result = adapter.run(events_sql_from_form(form))
     assert result.rows == []
+
+
+# (time kind, column type, filter, stored values, the kept rows in UTC). The
+# reporting zone is Europe/Berlin (UTC+2 in May); the session is put in
+# another zone so a bound that reads the session's zone keeps the wrong rows.
+EVENT_TIME_CASES = {
+    "instant-after-time": (
+        "instant", "TIMESTAMP_TZ",
+        {"op": "after", "value": "2026-05-18", "value_time": "14:00"},
+        ["2026-05-18 11:30:00 +0000", "2026-05-18 12:30:00 +0000",
+         "2026-05-18 13:30:00 +0200", "2026-05-18 14:30:00 +0200"],
+        ["2026-05-18 12:30", "2026-05-18 12:30"],
+    ),
+    "instant-is-day": (
+        "instant", "TIMESTAMP_TZ",
+        {"op": "is", "value": "2026-05-18"},
+        ["2026-05-17 21:30:00 +0000", "2026-05-17 22:30:00 +0000",
+         "2026-05-18 21:30:00 +0000", "2026-05-18 22:30:00 +0000"],
+        ["2026-05-17 22:30", "2026-05-18 21:30"],
+    ),
+    "utc-after-time": (
+        "utc", "TIMESTAMP_NTZ",
+        {"op": "after", "value": "2026-05-18", "value_time": "14:00"},
+        ["2026-05-18 11:30:00", "2026-05-18 12:30:00", "2026-05-18 20:30:00"],
+        ["2026-05-18 12:30", "2026-05-18 20:30"],
+    ),
+}
+
+
+@pytest.mark.parametrize("session_zone", ["America/Los_Angeles", "Asia/Tokyo"])
+@pytest.mark.parametrize("case", list(EVENT_TIME_CASES))
+def test_an_event_time_filter_keeps_the_rows_of_the_reporting_zone(adapter, case, session_zone):
+    """Runs the generated filter over literal rows, so no table is read or
+    written. The kept rows must not depend on the session's TIMEZONE."""
+    tz_kind, typ, row, stored, kept = EVENT_TIME_CASES[case]
+    form = {"kind": "snowflake", "event_time": "occurred_at", "event_time_tz": tz_kind,
+            "reporting_timezone": "Europe/Berlin",
+            "filters": [{"column": "occurred_at", "type": typ, **row}]}
+    where = _filters_from_form(form)
+    select = splice_placeholders(
+        transpile(f"SELECT occurred_at FROM t WHERE {where}", "snowflake"), "snowflake"
+    )
+    values = ", ".join(f"('{v}')" for v in stored)
+    utc = "CONVERT_TIMEZONE('UTC', occurred_at)" if typ == "TIMESTAMP_TZ" else "occurred_at"
+    sql = (
+        f"WITH t AS (SELECT column1::{typ} AS occurred_at FROM VALUES {values}) "
+        f"SELECT TO_VARCHAR({utc}, 'YYYY-MM-DD HH24:MI') AS v "
+        f"FROM ({select}) ORDER BY 1"
+    )
+    ctx = _open_connection(**adapter._connect_kwargs())
+    try:
+        cur = ctx.cursor()
+        try:
+            cur.execute(f"ALTER SESSION SET TIMEZONE = '{session_zone}'")
+            cur.execute(sql)
+            got = [r[0] for r in cur.fetchall()]
+        finally:
+            cur.close()
+    finally:
+        ctx.close()
+    assert got == kept, sql
