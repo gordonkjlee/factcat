@@ -57,6 +57,9 @@ def test_the_sql_note_shows_only_for_a_sql_step(new_page, base_url):
     page.click("#card-return .card-mode")
     assert page.is_visible("#return-hint")
     assert "offset_days (days since it started)" in page.inner_text("#return-hint")
+    # Back to an event: the note has text now, and must still go.
+    page.click("#card-return .card-mode")
+    assert page.is_hidden("#return-hint")
     assert s.errors == []
 
 
