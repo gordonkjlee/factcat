@@ -1151,6 +1151,7 @@ function paintEventTimeLayout() {
     }
     call.appendChild(t);
     box.appendChild(call);
+    if (verdict === "no_prune" && dc) box.appendChild(dateClusterHint(dc));
   } else if (payload.date_cluster) {
     box.appendChild(dateClusterHint(payload.date_cluster));
   }

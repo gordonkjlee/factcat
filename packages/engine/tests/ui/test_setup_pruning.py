@@ -113,6 +113,16 @@ def test_a_partition_on_the_entity_is_said_with_no_clustering_at_all(new_page, b
     assert said["entity"].endswith("Pruning is effective on entity filters (partitioned by account_id).")
 
 
+def test_a_date_key_explains_an_estimate_that_did_not_drop(new_page, base_url):
+    """Mutation: drop the date-key line under the no-prune note -> red."""
+    said = _said(new_page, base_url, BIGQUERY, _payload(
+        relation={"kind": "view", "partition": None, "clustering": [], "bases": []},
+        probe={"status": "ok", "verdict": "no_prune"},
+        date_cluster={"key": "occurred_at", "pos": 1}))
+    assert said["date"] == ("Date filters didn't reduce the scan. Queries still run. Date filters skip blocks "
+                            "when the query runs (clustered on occurred_at). The estimate won't show it.")
+
+
 def test_maintenance_off_is_said_under_the_event_name_tick(new_page, base_url):
     said = _said(new_page, base_url, SNOWFLAKE, _payload(
         relation={"kind": "table", "partition": None, "clustering": ["event_name"]},

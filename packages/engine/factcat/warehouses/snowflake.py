@@ -199,6 +199,7 @@ def _sf_relation(
     cluster_by: object = None,
     automatic_clustering: object = None,
 ) -> dict[str, Any]:
+    # ON or OFF when SHOW TABLES reports it; None when unread (SHOW OBJECTS has no such column).
     auto = str(automatic_clustering or "").strip().upper()
     return {
         "name": name,
@@ -206,7 +207,7 @@ def _sf_relation(
         "partition": None,
         "clustering": _cluster_fields(cluster_by),
         "require_partition_filter": False,
-        "automatic_clustering": auto == "ON",
+        "automatic_clustering": {"ON": True, "OFF": False}.get(auto),
     }
 
 
@@ -695,7 +696,7 @@ def list_columns(
             "partition": None,
             "clustering": [],
             "require_partition_filter": False,
-            "automatic_clustering": False,
+            "automatic_clustering": None,
         }
         for row in _fetch_maps(cur):
             name = _row_get(row, "name", "table_name")
