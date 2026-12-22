@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/gordonkjlee/factcat/compare/v0.14.0...v0.15.0) (2026-12-22)
+
+
+### Features
+
+* **app:** format the Events chart's axis apart from its values ([#187](https://github.com/gordonkjlee/factcat/issues/187)) ([89de415](https://github.com/gordonkjlee/factcat/commit/89de415605ab7d656f9c549799134a74259f5f15))
+
 ## [0.14.0](https://github.com/gordonkjlee/factcat/compare/v0.13.1...v0.14.0) (2026-12-22)
 
 
