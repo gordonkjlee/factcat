@@ -11,10 +11,16 @@ const CONFIG_COL_MIN = 256;
 function configColMax() {
   return Math.max(CONFIG_COL_MIN, Math.min(640, Math.round(window.innerWidth * 0.5)));
 }
-// An arrow key's save waits for the keys to stop; any other layout save cancels it, so a fold right after an arrow is the last word.
+// An arrow key's save waits for the keys to stop. Any other layout save sends it along underneath its own
+// patch, so a fold right after an arrow is the last word and the new width is still kept.
 let keySaveTimer = 0;
+let keyPending = null;
 function saveLayout(patch) {
-  clearTimeout(keySaveTimer);
+  if (keyPending) {
+    clearTimeout(keySaveTimer);
+    patch = { ...keyPending, ...patch };
+    keyPending = null;
+  }
   post("{{ layout_save_url }}", patch);
 }
 function setConfigCollapsed(collapsed, persist) {
@@ -159,8 +165,11 @@ colDivider.addEventListener("keydown", (e) => {
   const px = Math.round(Math.min(configColMax(), Math.max(CONFIG_COL_MIN, from + (outward ? step : -step))));
   setConfigWidth(px, false);
   clearTimeout(keySaveTimer);
+  keyPending = { {{ layout_prefix }}layout_config_px: configColPx, {{ layout_prefix }}layout_config_collapsed: false };
   keySaveTimer = setTimeout(() => {
-    post("{{ layout_save_url }}", { {{ layout_prefix }}layout_config_px: configColPx, {{ layout_prefix }}layout_config_collapsed: false });
+    const patch = keyPending;
+    keyPending = null;
+    if (patch) post("{{ layout_save_url }}", patch);
   }, 300);
 });
 syncDividerValue();

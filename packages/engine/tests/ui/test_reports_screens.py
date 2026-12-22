@@ -740,3 +740,18 @@ def test_the_width_buttons_show_when_reached_by_the_tab_key(new_page, base_url, 
     page.wait_for_function("getComputedStyle(document.querySelector('.col-flyout')).opacity === '1'", timeout=2000)
     page.keyboard.press("Enter")
     assert "dock-right" in page.get_attribute("#f", "class") and s.errors == []
+
+
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_a_side_switch_straight_after_an_arrow_key_keeps_the_new_width(new_page, base_url, screen):
+    """Mutation: drop the pending width from a later layout save -> red."""
+    prefix = "" if screen == "events" else screen + "_"
+    s = _open(new_page, base_url, screen, **{prefix + "layout_config_px": 320})
+    page = s.page
+    page.focus("#col-divider")
+    page.keyboard.press("ArrowRight")
+    page.evaluate("document.getElementById('config-side').click()")
+    page.wait_for_timeout(800)
+    cfg = load()
+    assert cfg[prefix + "layout_config_px"] == 336 and cfg["layout_config_side"] == "right"
+    assert s.errors == []
