@@ -120,6 +120,8 @@ DEFAULTS: dict[str, Any] = {
     "pane_volume_open": True,
     "layout_config_px": 0,
     "layout_config_collapsed": False,
+    # Which side the query panel sits on, on every report screen: the eye finds it in one place.
+    "layout_config_side": "left",
     "layout_chart_px": 0,
     # The Funnel screen's own form. It never writes an Events key, and Events
     # never writes these (FUNNEL_KEYS is what /api/funnel/save accepts).
@@ -256,8 +258,8 @@ RETENTION_KEYS = (
 LAYOUT_PREFIX = {"events": "", "funnel": "funnel_", "retention": "retention_"}
 LAYOUT_SAVE_URL = {"events": "/api/save", "funnel": "/api/funnel/save", "retention": "/api/retention/save"}
 EVENTS_LAYOUT_KEYS = tuple(k for k in DEFAULTS if k.startswith(("pane_", "layout_config_", "layout_chart_")))
-FUNNEL_LAYOUT_KEYS = tuple(k for k in DEFAULTS if k.startswith(("funnel_pane_", "funnel_layout_")))
-RETENTION_LAYOUT_KEYS = tuple(k for k in DEFAULTS if k.startswith(("retention_pane_", "retention_layout_")))
+FUNNEL_LAYOUT_KEYS = tuple(k for k in DEFAULTS if k.startswith(("funnel_pane_", "funnel_layout_"))) + ("layout_config_side",)
+RETENTION_LAYOUT_KEYS = tuple(k for k in DEFAULTS if k.startswith(("retention_pane_", "retention_layout_"))) + ("layout_config_side",)
 # Catalog calls the Retention screen makes about its own table carry this
 # scope, so their answers never land in Setup's mapping.
 RETENTION_SCOPE = "retention"

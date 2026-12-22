@@ -10,6 +10,8 @@ Mutations that must fail:
 - point query-panel.js's saveLayout at "/api/save" on every screen
   -> test_each_screen_posts_its_layout_to_its_own_endpoint
 - drop FUNNEL_LAYOUT_KEYS from /api/funnel/save -> test_the_save_endpoint_takes_its_own_layout_keys_only
+- drop "layout_config_side" from RETENTION_LAYOUT_KEYS -> test_every_screen_saves_the_panel_side_under_one_key
+- render the side from a screen-prefixed key -> test_the_panel_side_is_one_setting_on_every_screen
 """
 
 from __future__ import annotations
@@ -103,10 +105,45 @@ def test_the_save_endpoint_takes_its_own_layout_keys_only(screen, keys):
 def test_layout_keys_never_join_a_saved_report():
     every_form_key = {k for keys in REPORT_KEYS.values() for k in keys}
     assert not every_form_key & (set(FUNNEL_LAYOUT_KEYS) | set(RETENTION_LAYOUT_KEYS))
-    assert {k.split("_", 1)[1] for k in FUNNEL_LAYOUT_KEYS} == {
+    assert {k.split("_", 1)[1] for k in FUNNEL_LAYOUT_KEYS if k != "layout_config_side"} == {
         "pane_chart_open", "pane_table_open", "pane_sql_open",
         "layout_config_px", "layout_config_collapsed", "layout_chart_px"}
     assert "retention_pane_cohorts_open" in RETENTION_LAYOUT_KEYS
+
+
+SCREEN_URLS = (("events", "/api/save"), ("funnel", "/api/funnel/save"), ("retention", "/api/retention/save"))
+
+
+def _form_tag(html: str) -> str:
+    match = re.search(r'<form id="f"[^>]*>', html)
+    assert match
+    return match.group(0)
+
+
+def test_the_panel_side_is_one_setting_on_every_screen():
+    # Each screen's own prefixed key says left, so a page reading one of those shows it.
+    _write(layout_config_side="right", funnel_layout_config_side="left", retention_layout_config_side="left")
+    for screen, _ in SCREEN_URLS:
+        html = TestClient(app).get(f"/{screen}").text
+        assert "dock-right" in _form_tag(html), screen
+        assert 'title="Move panel to the left"' in html, screen
+    for side in ("left", "sideways"):
+        _write(layout_config_side=side)
+        for screen, _ in SCREEN_URLS:
+            html = TestClient(app).get(f"/{screen}").text
+            assert "dock-right" not in _form_tag(html), (screen, side)
+            assert 'title="Move panel to the right"' in html, (screen, side)
+
+
+@pytest.mark.parametrize("screen,url", SCREEN_URLS)
+def test_every_screen_saves_the_panel_side_under_one_key(screen, url):
+    _write()
+    html = TestClient(app).get(f"/{screen}").text
+    assert 'saveLayout({ layout_config_side: right ? "right" : "left" })' in html
+    assert TestClient(app).post(url, json={"layout_config_side": "right"}).json()["ok"]
+    stored = json.loads(config_path().read_text(encoding="utf-8"))
+    assert stored["layout_config_side"] == "right"
+    assert not any(k.endswith("_layout_config_side") for k in stored)
 
 
 @pytest.mark.parametrize("screen", ["funnel", "retention"])
