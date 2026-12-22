@@ -103,6 +103,16 @@ def test_a_partition_on_the_entity_prunes_entity_filters(new_page, base_url):
     assert "won't prune" not in said["entity"]
 
 
+def test_a_partition_on_the_entity_is_said_with_no_clustering_at_all(new_page, base_url):
+    """Mutation: paint the partition tick only inside the cluster branches -> red."""
+    relation = {"kind": "table", "partition": {"field": "account_id"}, "clustering": []}
+    mapping = {**BIGQUERY, "event_column": ""}
+    said = _said(new_page, base_url, mapping, _payload(
+        relation=relation, metadata_verdict="mismatch", probe={"status": "skipped", "verdict": "mismatch"},
+        entity_partition="account_id", cluster={"status": "none"}))
+    assert said["entity"].endswith("Pruning is effective on entity filters (partitioned by account_id).")
+
+
 def test_maintenance_off_is_said_under_the_event_name_tick(new_page, base_url):
     said = _said(new_page, base_url, SNOWFLAKE, _payload(
         relation={"kind": "table", "partition": None, "clustering": ["event_name"]},

@@ -809,7 +809,8 @@ def _cluster_ok(
     }
     if kind == "bigquery" and entity:
         note["entity_pos"] = _ident_in_cluster(item, entity)
-    if kind == "snowflake" and fields and not item.get("automatic_clustering"):
+    # Only a value read as off: a relation whose setting was never read says nothing.
+    if kind == "snowflake" and fields and item.get("automatic_clustering") is False:
         note["auto_off"] = True
     return note
 

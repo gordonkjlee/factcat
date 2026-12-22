@@ -1189,12 +1189,8 @@ function paintEntityCluster(cluster, box) {
   if (!box || currentKind() !== "bigquery") return;
   const entityCol = entityEl.value;
   if (!entityCol || !cluster) return;
-  const byPartition = layoutPayload && layoutPayload.entity_partition;
-  if (byPartition) {
-    appendPruneTick(box, "Pruning is effective on entity filters (partitioned by " + byPartition + ").",
-      "Filters on the entity read only the partitions they name.");
-    return;
-  }
+  // The partition tick is painted by paintClusterNote; the cluster position adds nothing then.
+  if (layoutPayload && layoutPayload.entity_partition) return;
   const pos = cluster.entity_pos;
   if (pos === 0) {
     appendAdvice(box, (t) => {
@@ -1254,6 +1250,11 @@ function clusterOkText(cluster) {
 function paintClusterNote(cluster) {
   const boxes = clusterBoxes();
   clearClusterBoxes();
+  const byPartition = layoutPayload && layoutPayload.entity_partition;
+  if (byPartition && boxes.entity && entityEl.value) {
+    appendPruneTick(boxes.entity, "Pruning is effective on entity filters (partitioned by " + byPartition + ").",
+      "Filters on the entity read only the partitions they name.");
+  }
   if (!cluster) return;
   const eventCol = eventColumnEl.value;
   const eventBox = boxes.event;

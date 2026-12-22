@@ -378,6 +378,8 @@ def test_maintenance_off_rides_the_key_path_on_snowflake_only():
     assert _cluster_note(off, "event_name", "account_id", "snowflake").get("auto_off") is True
     assert "auto_off" not in _cluster_note(on, "event_name", "account_id", "snowflake")
     assert "auto_off" not in _cluster_note(off, "event_name", "account_id", "bigquery")
+    unread = {"kind": "table", "clustering": ["event_name"]}
+    assert "auto_off" not in _cluster_note(unread, "event_name", "account_id", "snowflake")
 
 
 def test_the_payload_carries_both_new_facts(monkeypatch):
