@@ -658,12 +658,13 @@ function stepScope(step) {
   if (step.id === "_columns") return combinedTable();
   return "";
 }
-function persistCatalogLists() {
-  post("/api/save", { catalog_lists: catalogLists });
+// Posts only the lists that changed (null drops one): the server merges them per list.
+function persistCatalogLists(changed) {
+  post("/api/save", { catalog_lists: changed });
 }
 function storeCatalogList(step, items) {
   catalogLists[step.id] = { scope: stepScope(step), items: items || [] };
-  persistCatalogLists();
+  persistCatalogLists({ [step.id]: catalogLists[step.id] });
 }
 function cachedCatalogList(step) {
   const cached = catalogLists[step.id];
@@ -740,17 +741,19 @@ function resetFollowing(changedId) {
     (s) => s.id === changedId || (s.fill && s.fill.some((f) => f.id === changedId))
   );
   if (idx < 0) return;
+  const dropped = {};
   for (const step of steps.slice(idx + 1)) {
     if (step.optional) continue;
     invalidateStep(step.id);
     delete catalogLists[step.id];
+    dropped[step.id] = null;
     for (const id of stepTargets(step)) {
       const el = document.getElementById(id);
       if (el) seedSelect(el, "", false);
     }
   }
   tableEl.value = combinedTable();
-  persistCatalogLists();
+  persistCatalogLists(dropped);
   syncCatalogEnabled();
 }
 function catalogProject() {

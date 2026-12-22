@@ -449,9 +449,16 @@ def mapping_ready(cfg: dict[str, Any] | None = None) -> bool:
 def merged_with(data: dict[str, Any]) -> dict[str, Any]:
     """The mapping ``save(data)`` would write: a key the form leaves out keeps its stored value."""
     merged = load()
+    stored_lists = merged.get("catalog_lists")
     for key in DEFAULTS:
         if key in data and data[key] is not None:
             merged[key] = data[key]
+    if isinstance(data.get("catalog_lists"), dict):
+        # Per list, so two Setup tabs or posts landing out of order cannot drop
+        # a list the other fetched; None drops that one list.
+        lists = dict(stored_lists) if isinstance(stored_lists, dict) else {}
+        lists.update(data["catalog_lists"])
+        merged["catalog_lists"] = {k: v for k, v in lists.items() if v is not None}
     for key in ("thousand_sep", "decimal_sep"):
         merged.pop(key, None)
     return merged
