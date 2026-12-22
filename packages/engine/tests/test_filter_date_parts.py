@@ -27,6 +27,7 @@ from factcat.warehouses import ADAPTERS
 from factcat_app.filters import filter_ui
 from factcat_app.query import _filters_from_form, events_sql_from_form
 from tests.test_cross_adapter import _form
+from tests.test_dialects import ZONED_DIALECTS
 
 PARTS = [p["id"] for p in filter_ui()["date_parts"] if p["id"]]
 
@@ -107,21 +108,31 @@ def test_date_part_filter_compiles_on_every_adapter(kind, family, part, sqlglot_
         assert not re.search(r"TRUNC\((YEAR|QUARTER|MONTH|WEEK|DAY|HOUR)\b", sql), sql
 
 
+# Families whose period start needs a zone conversion in any report zone, and
+# the one that needs it only when the report is not in UTC.
+MUST_CONVERT = {"timestamp", "event_time_epoch", "event_time_named_zone", "event_time_instant"}
+CONVERTS_OFF_UTC = {"event_time_utc"}
+
+
+@pytest.mark.parametrize("zone", ["Europe/Berlin", "UTC"])
 @pytest.mark.parametrize("dialect", SUPPORTED)
 @pytest.mark.parametrize("family", list(FAMILIES))
 @pytest.mark.parametrize("part", PARTS)
-def test_date_part_clause_transpiles_without_warning(dialect, family, part, sqlglot_warnings):
+def test_date_part_clause_transpiles_without_warning(dialect, family, part, zone, sqlglot_warnings):
+    """Mutation that must fail: refuse a UTC wall clock in a UTC report."""
     if part in HOUR_PARTS and family == "date":
         return
-    form = {**_form("bigquery"), **FAMILIES[family][1], "filters": [_row(part, family)]}
+    form = {**_form("bigquery"), "reporting_timezone": zone, **FAMILIES[family][1],
+            "filters": [_row(part, family)]}
     where = _filters_from_form(form)
     emitted = transpile(f"SELECT 1 FROM t WHERE {where}", dialect)
     assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
     try:
         sql = splice_placeholders(emitted, dialect)
     except ValueError as exc:
-        # A dialect with no zone conversion written refuses a zoned period start.
-        assert dialect not in ("bigquery", "snowflake", "duckdb"), exc
+        # A dialect without its own branch refuses a period start it cannot convert.
+        may_refuse = family in MUST_CONVERT or (family in CONVERTS_OFF_UTC and zone != "UTC")
+        assert dialect not in ZONED_DIALECTS and may_refuse, exc
         assert "cannot yet bucket by period" in str(exc), exc
         return
     assert "FACTCAT_" not in sql.upper()

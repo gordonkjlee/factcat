@@ -425,7 +425,8 @@ EVENTS_HOD = EventsSpec(
     bucket="factcat_hour_of_day(fc_event_ts, 'UTC', 'utc')",
 )
 
-# Dialects with zone conversion written for them; the rest refuse a zone.
+# Dialects that keep their own period-start branch; the rest refuse a zone.
+# DuckDB's branch ignores the zone too (tracked separately).
 ZONED_DIALECTS = ("bigquery", "snowflake", "duckdb")
 FALLBACK_DIALECTS = tuple(d for d in SUPPORTED if d not in ZONED_DIALECTS)
 
@@ -929,28 +930,43 @@ def test_every_interval_shift_lands_on_the_hand_counted_day(dialect):
         assert got == datetime.date.fromisoformat(expected), (unit, n, sql)
 
 
-# Sunday 2026-05-17 opens its own Sunday week.
-SUNDAY_STARTS = [(0, "2026-05-17"), (-2, "2026-05-03"), (3, "2026-06-07")]
+# Worked by hand: Sunday 2026-05-17 opens its own Sunday week, Saturday
+# 2026-05-23 closes it, and Saturday 2026-05-16 belongs to the week of 05-10.
+SUNDAY_STARTS = [
+    ("2026-05-17 13:45:00", 0, "2026-05-17"),
+    ("2026-05-17 13:45:00", -2, "2026-05-03"),
+    ("2026-05-17 13:45:00", 3, "2026-06-07"),
+    ("2026-05-23 23:59:00", 0, "2026-05-17"),
+    ("2026-05-16 12:00:00", 0, "2026-05-10"),
+]
 
 
-# The fallback dialects whose day shift DuckDB parses; the others spell it
-# with ``date_shift``, which the per-row shift tests cover.
-@pytest.mark.parametrize("dialect", ("postgres", "databricks", "spark"))
-def test_a_sunday_week_lands_on_the_hand_counted_sunday(dialect):
+# DuckDB parses the day shift of postgres, databricks and spark as written;
+# trino, presto and redshift are transpiled to DuckDB first. clickhouse is
+# unverified: its date_trunc('week') start day is not checked here.
+@pytest.mark.parametrize(
+    "dialect", ("postgres", "databricks", "spark", "trino", "presto", "redshift")
+)
+def test_a_sunday_week_lands_on_the_hand_counted_sunday(dialect, sqlglot_warnings):
     """The fallback honours a Sunday week start, checked by value on DuckDB.
     Mutation: drop the Sunday branch (ISO Monday weeks) -> red."""
     import datetime
 
     import duckdb
+    import sqlglot
 
     con = duckdb.connect()
-    for ts in ("2026-05-17 13:45:00", "2026-05-23 23:59:00"):
-        for n, expected in SUNDAY_STARTS:
-            sql = period_start_shifted("ts", "week", "sunday", n, dialect)
-            got = con.execute(
-                f"SELECT {sql} FROM (SELECT TIMESTAMP '{ts}' AS ts)"
-            ).fetchone()[0]
-            assert got == datetime.date.fromisoformat(expected), (ts, n, sql)
+    for ts, n, expected in SUNDAY_STARTS:
+        sql = period_start_shifted("ts", "week", "sunday", n, dialect)
+        if dialect in ("trino", "presto", "redshift"):
+            sql = sqlglot.transpile(f"SELECT {sql}", read=dialect, write="duckdb")[0][len("SELECT "):]
+        got = con.execute(
+            f"SELECT {sql} FROM (SELECT TIMESTAMP '{ts}' AS ts)"
+        ).fetchone()[0]
+        if isinstance(got, datetime.datetime):
+            got = got.date()
+        assert got == datetime.date.fromisoformat(expected), (ts, n, sql)
+    assert sqlglot_warnings.messages == []
 
 
 @pytest.mark.parametrize("dialect", FALLBACK_DIALECTS)
@@ -985,10 +1001,11 @@ def test_the_fallback_keeps_a_wall_clock_it_can_truncate(dialect):
     ) == "CAST(ts AS DATE)"
 
 
-def test_a_zoned_events_spec_is_refused_where_no_zone_is_written():
+def test_a_zoned_events_spec_is_refused_where_no_zone_is_written(sqlglot_warnings):
     for dialect in FALLBACK_DIALECTS:
         with pytest.raises(ValueError, match="cannot yet bucket by period"):
             events_sql(EVENTS_TZ, dialect=dialect)
+    assert sqlglot_warnings.messages == []
 
 
 @pytest.mark.parametrize("n", [0, -1])

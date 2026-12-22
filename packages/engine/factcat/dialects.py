@@ -430,7 +430,7 @@ def period_start_shifted(
     if not civil:
         raise ValueError(
             f"{dialect} cannot yet bucket by period in time zone {tz!r} "
-            f"for a {kind!r} column"
+            f"for time kind {kind!r}"
         )
     if unit == "day":
         trunc = f"CAST({expr} AS DATE)"

@@ -303,7 +303,7 @@ dbt before you point Factcat at it.
 ## Supported warehouses
 
 **SQL generation:** DuckDB, Postgres, BigQuery, Snowflake, Databricks, Spark, Trino,
-Presto, ClickHouse and Redshift.
+Presto, ClickHouse and Redshift. Time-zone bucketing is generated for BigQuery and Snowflake only: DuckDB ignores the report's zone, and the other dialects refuse a zoned period start.
 
 Portability comes from [sqlglot](https://github.com/tobymao/sqlglot) rather than from ten
 hand-written backends. Exactly one construct needs per-dialect SQL - generating a series of
