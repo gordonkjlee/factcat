@@ -6,8 +6,8 @@ Mutations that must fail:
 - draw a 0 on the log scale instead of leaving it out -> test_log10_leaves_out_a_zero_and_says_so
 - label every log tick, not only the powers of ten -> test_log10_names_the_powers_of_ten
 - place asinh values linearly -> test_asinh_draws_zero_and_spaces_like_a_log
-- alternate grid lines by index on a log scale -> test_the_named_lines_are_the_major_grid_on_both_log_scales
-- hide asinh's labelled 3s lines -> test_every_labelled_asinh_line_is_drawn
+- alternate grid lines by index on a log scale -> test_the_powers_of_ten_are_the_major_grid_on_log10
+- hide asinh's labelled 3s lines -> test_every_labelled_asinh_line_is_drawn_and_minor_adds_guides
 - let the empty Linear description keep its margins -> test_the_scale_row_keeps_the_menu_spacing_on_every_choice
 - leave scale-note out of the PNG footnotes -> test_log10_leaves_out_a_zero_and_says_so
 """
@@ -96,21 +96,31 @@ def test_the_tooltip_shows_the_real_value(new_page, base_url, scale):
 
 
 GRID = """() => { const ch = Chart.getChart('chart'); const y = ch.scales.y; const c = ch.config.options.scales.y.grid.color;
-  return y.ticks.map((t, i) => [t.value, c({tick: t, index: i})]); }"""
+  return y.ticks.map((t, i) => [t.value, c({tick: t, index: i, scale: y})]); }"""
 
 
-def test_every_labelled_asinh_line_is_drawn(new_page, base_url):
-    """Mutation: draw only the powers of ten on asinh -> red (30 and 300 would float with no line)."""
+def test_every_labelled_asinh_line_is_drawn_and_minor_adds_guides(new_page, base_url):
+    """Mutations: draw only the powers of ten on asinh, or add no guides under minor -> red."""
+    seen = {}
     for grid in ("major", "minor"):
         ev = _open(new_page, base_url, mapping={**MAPPING, "chart_y_scale": "asinh", "chart_grid": grid}, run=_answer())
         ev.run_query()
-        colours = {c for _, c in ev.page.evaluate(GRID)}
-        assert len(colours) == 1 and "transparent" not in colours, (grid, colours)
+        lines = ev.page.evaluate(GRID_LABELLED)
+        named = [c for _, label, c in lines if label]
+        guides = [c for _, label, c in lines if not label]
+        assert named and len(set(named)) == 1 and "transparent" not in named, (grid, lines)
+        seen[grid] = (len(lines), set(guides), named[0])
         ev.page.close()
+    assert seen["major"][1] == set(), seen
+    assert seen["minor"][0] > seen["major"][0] and seen["minor"][1] and seen["minor"][2] not in seen["minor"][1], seen
 
 
-@pytest.mark.parametrize("scale", ["log10"])
-def test_the_named_lines_are_the_major_grid_on_both_log_scales(new_page, base_url, scale):
+GRID_LABELLED = """() => { const ch = Chart.getChart('chart'); const y = ch.scales.y; const c = ch.config.options.scales.y.grid.color;
+  return y.ticks.map((t, i) => [t.value, t.label, c({tick: t, index: i, scale: y})]); }"""
+
+
+def test_the_powers_of_ten_are_the_major_grid_on_log10(new_page, base_url):
+    scale = "log10"
     for grid in ("major", "minor"):
         ev = _open(new_page, base_url, mapping={**MAPPING, "chart_y_scale": scale, "chart_grid": grid}, run=_answer())
         ev.run_query()
@@ -146,7 +156,7 @@ def test_the_scale_line_in_the_menu_follows_the_choice(new_page, base_url):
     page.select_option("#chart_y_scale", "asinh")
     assert "0 and negative values still have a place" in page.inner_text("#desc-scale")
     page.select_option("#chart_y_scale", "log10")
-    assert page.inner_text("#desc-scale").startswith("Each named line is ten times")
+    assert page.inner_text("#desc-scale").startswith("Each labelled line is ten times")
     assert ev.errors == []
 
 

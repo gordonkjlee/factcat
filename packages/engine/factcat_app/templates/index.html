@@ -3294,7 +3294,16 @@ if (window.Chart && !Chart.registry.scales.get("asinh")) {
       this.max = this.max > 0 ? asinhCeil(this.max) : (this.min < 0 ? 0 : 1);
     }
     buildTicks() {
-      return asinhTicks(this.min, this.max, this.options.fcWhole).map((value) => ({ value }));
+      const named = asinhTicks(this.min, this.max, this.options.fcWhole);
+      this.fcNamed = new Set(named);
+      if (!this.options.fcMinor) return named.map((value) => ({ value }));
+      // Minor grid: an unlabelled guide halfway (on the drawn scale) between each pair of labelled lines.
+      const all = [];
+      named.forEach((v, i) => {
+        all.push(v);
+        if (i + 1 < named.length) all.push(Math.sinh((Math.asinh(v) + Math.asinh(named[i + 1])) / 2));
+      });
+      return all.map((value) => ({ value }));
     }
     getPixelForValue(v) {
       const a = Math.asinh(this.min);
@@ -3455,7 +3464,16 @@ function drawChart() {
       },
     }
     : scaleKind === "asinh"
-      ? { type: "asinh", fcWhole: wholeValues, ticks: { color: furn.ink, callback: (v) => formatValue(v, axisKind) } }
+      ? {
+        type: "asinh",
+        fcWhole: wholeValues,
+        fcMinor: gridMode === "minor",
+        ticks: {
+          color: furn.ink,
+          // Guides carry no label; only the lines asinhTicks chose are named.
+          callback(v) { return this.fcNamed && !this.fcNamed.has(v) ? "" : formatValue(v, axisKind); },
+        },
+      }
       : {
         beginAtZero: true,
         ticks: {
@@ -3494,13 +3512,13 @@ function drawChart() {
           border: { color: furn.line },
           grid: {
             display: gridMode !== "off",
-            // Every labelled line is drawn: on log10 the powers of ten are labelled and the rest are minor guides;
-            // asinh labels every line it draws.
-            color: (c) => (scaleKind === "linear"
-              ? (gridMode === "minor" && c.index % 2 ? furn.paper : furn.line)
-              : scaleKind === "asinh" || isDecade(c.tick && c.tick.value)
-                ? furn.line
-                : (gridMode === "minor" ? furn.paper : "transparent")),
+            // Every labelled line is a major line; the unlabelled ones are minor guides, shown only under minor.
+            color: (c) => {
+              if (scaleKind === "linear") return gridMode === "minor" && c.index % 2 ? furn.paper : furn.line;
+              const v = c.tick && c.tick.value;
+              const named = scaleKind === "asinh" ? !c.scale.fcNamed || c.scale.fcNamed.has(v) : isDecade(v);
+              return named ? furn.line : (gridMode === "minor" ? furn.paper : "transparent");
+            },
           },
         },
       },
