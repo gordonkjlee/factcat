@@ -43,6 +43,7 @@ from .catalog import (
     warehouses_from_form,
 )
 from .layout import (
+    RELATION_SHAPE,
     assemble_layout,
     job_access_from_form,
     job_access_key,
@@ -309,6 +310,7 @@ def setup(request: Request) -> HTMLResponse:
             "config": cfg,
             "prefs": prefs_mod.load(),
             "screen": "setup",
+            "relation_shape": RELATION_SHAPE,
             "entity_types": sorted(types["entity"]),
             "time_types": sorted(types["event_time"]),
             "event_name_types": sorted(types["event_column"]),

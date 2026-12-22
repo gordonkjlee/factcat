@@ -67,8 +67,14 @@ def _combined_table(form: dict[str, Any]) -> str:
     return ""
 
 
+# Bumped when a cached relation's meaning changes, so a slot from an older release is read again.
+# Shape 2: Snowflake's automatic clustering is None when unread (it was False).
+RELATION_SHAPE = "2"
+
+
 def relation_fingerprint(form: dict[str, Any]) -> dict[str, str]:
     return {
+        "shape": RELATION_SHAPE,
         "kind": form_kind(form),
         "table": _combined_table(form),
         "location": str(form.get("location") or "").strip(),
@@ -781,14 +787,10 @@ def _cluster_note(
         if mapped_kind in {"view", "materialized_view"} and not bases:
             return {"status": "unknown"}
         if kind == "snowflake" and not (relation.get("clustering") or []):
-            auto = bool(relation.get("automatic_clustering"))
-            return {"status": "no_key", "automatic_clustering": auto}
+            return {"status": "no_key"}
         return {"status": "missing", "entity": entity, "entity_pos": 0}
     if kind == "snowflake" and not (relation.get("clustering") or []):
-        return {
-            "status": "no_key",
-            "automatic_clustering": bool(relation.get("automatic_clustering")),
-        }
+        return {"status": "no_key"}
     fields = list(relation.get("clustering") or [])
     if fields:
         return _cluster_ok(relation, event_column, entity, kind)

@@ -134,6 +134,21 @@ def test_maintenance_off_is_said_under_the_event_name_tick(new_page, base_url):
 
 def test_no_key_never_claims_a_key(new_page, base_url):
     said = _said(new_page, base_url, SNOWFLAKE, _payload(
-        cluster={"status": "no_key", "automatic_clustering": True}))
+        cluster={"status": "no_key"}))
     assert said["event"].startswith("No clustering key.")
     assert "key is set" not in said["event"]
+
+
+def test_the_page_fingerprints_the_cache_with_the_servers_version(new_page, base_url):
+    """A cache entry the page writes must match what the server looks up, or every visit re-asks.
+
+    Mutation: drop `shape` from the page's relationFingerprint -> red.
+    """
+    from factcat_app.layout import RELATION_SHAPE
+
+    Path(os.environ["FACTCAT_CONFIG"]).write_text(json.dumps(BIGQUERY), encoding="utf-8")
+    page = new_page(viewport={"width": 1440, "height": 900})
+    page.goto(base_url + "/setup")
+    page.wait_for_load_state("load")
+    shapes = page.evaluate("[relationFingerprint().shape, dateFingerprint().shape, clusterFingerprint().shape]")
+    assert shapes == [RELATION_SHAPE] * 3

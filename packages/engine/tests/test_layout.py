@@ -394,3 +394,28 @@ def test_the_payload_carries_both_new_facts(monkeypatch):
     assert payload["date_cluster"] == {"key": "TO_DATE(occurred_at)", "pos": 2}
     assert payload["entity_partition"] == ""
     assert payload["cluster"]["auto_off"] is True
+
+
+
+def test_a_relation_cached_by_an_older_release_is_read_again(monkeypatch):
+    """0.13.1 cached every Snowflake relation with automatic_clustering False; reused, it
+    would say "Automatic clustering is off" for every clustered table.
+
+    Mutation: drop "shape" from relation_fingerprint -> the old slot is reused, red.
+    """
+    calls = []
+
+    def columns(form):
+        calls.append(form)
+        return {"columns": [], "relation": {"name": "EVENTS", "kind": "table", "partition": None,
+                                            "clustering": ["event_name"], "automatic_clustering": None}}
+
+    monkeypatch.setattr("factcat_app.layout.columns_from_form", columns)
+    form = _form(kind="snowflake", database="A", schema="M", table="A.M.EVENTS", table_name="EVENTS")
+    old_fp = {k: v for k, v in relation_fingerprint(form).items() if k != "shape"}
+    old = {"relation": {"fingerprint": old_fp, "payload": {"relation": {
+        "name": "EVENTS", "kind": "table", "partition": None, "clustering": ["event_name"],
+        "automatic_clustering": False}, "location": ""}}}
+    payload, _store = assemble_layout(form, stored=old)
+    assert calls, "the old slot was reused"
+    assert "auto_off" not in payload["cluster"]

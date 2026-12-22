@@ -1379,6 +1379,7 @@ function paintClusterNote(cluster) {
 }
 function relationFingerprint() {
   return {
+    shape: {{ relation_shape|tojson }},
     kind: currentKind(),
     table: combinedTable(),
     location: locationEl.value.trim(),
