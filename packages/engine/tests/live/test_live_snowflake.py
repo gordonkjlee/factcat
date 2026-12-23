@@ -337,3 +337,26 @@ def test_write_access_reads_the_grants_on_the_write_destination(live_config):
     out = write_access_from_form(live_config)
     assert out["status"] == "ok", {k: v for k, v in out.items() if k != "error"}
     assert out["create_table"] is True
+
+
+def test_automatic_clustering_is_read_as_on_then_off(adapter, live_config):
+    """Setup's "automatic clustering is off" note needs the value read, not
+    guessed: a clustered table reads ON, and OFF once reclustering is
+    suspended. The probe table lives in the write destination and is dropped."""
+    database = str(live_config.get("write_database") or "").strip()
+    schema = str(live_config.get("write_schema") or "").strip()
+    if not (database and schema):
+        pytest.skip(f"{CONFIG_ENV} has no write destination")
+    name = f"FC_PROBE_{uuid.uuid4().hex[:8].upper()}"
+    fq = f'"{database}"."{schema}"."{name}"'
+    conn = {**connection_from_form(live_config), "database": database, "schema": schema}
+    adapter.run(f"CREATE TABLE {fq} (event_name STRING, at DATE) CLUSTER BY (event_name)")
+    try:
+        first = list_columns(**conn, table=name)["relation"]
+        adapter.run(f"ALTER TABLE {fq} SUSPEND RECLUSTER")
+        second = list_columns(**conn, table=name)["relation"]
+    finally:
+        adapter.run(f"DROP TABLE IF EXISTS {fq}")
+    assert [c.upper() for c in first["clustering"]] == ["EVENT_NAME"]
+    assert first["automatic_clustering"] is True
+    assert second["automatic_clustering"] is False
