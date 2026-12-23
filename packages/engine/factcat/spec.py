@@ -212,8 +212,9 @@ class RetentionSpec:
     ``cohort_last_at`` (the earliest and latest entry in the cohort, so a caller
     can tell which periods every member has finished).
 
-    A DATE ``entity_time`` against a zoned ``event_time`` is midnight UTC on
-    BigQuery, on Snowflake and in generated Postgres SQL.
+    A DATE or a wall-clock ``entity_time`` against a zoned ``event_time`` is
+    read as UTC (a DATE as midnight UTC) on BigQuery, on Snowflake and in
+    generated Postgres SQL.
     """
 
     table: str
