@@ -3395,9 +3395,10 @@ function drawChart() {
       borderColor: color,
       pointBackgroundColor: pointColors,
       segment: !isBar ? {
+        // A segment touching a partial point at either end is dashed: a range can cut its first period too.
         borderDash: (seg) => {
-          const row = byBucket[labels[seg.p1DataIndex]];
-          return row && row.incomplete ? [5, 4] : undefined;
+          const ends = [byBucket[labels[seg.p0DataIndex]], byBucket[labels[seg.p1DataIndex]]];
+          return ends.some((row) => row && row.incomplete) ? [5, 4] : undefined;
         },
       } : undefined,
       fcRows: labels.map((b) => byBucket[b] || null),

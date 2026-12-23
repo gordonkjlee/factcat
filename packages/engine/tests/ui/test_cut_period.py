@@ -6,7 +6,9 @@ server's side is held by the unit tests of ``cut_periods``.
 Mutations that must fail:
 - ignore ``partial_days`` in the tooltip (every partial point "through today"):
   ``test_a_cut_week_names_its_days_and_the_current_week_says_through_today``;
-- drop the cut points from the footnotes: ``test_the_png_footnote_names_each_cut_week``.
+- drop the cut points from the footnotes: ``test_the_png_footnote_names_each_cut_week``;
+- dash only a segment that ends at a partial point:
+  ``test_a_cut_week_names_its_days_and_the_current_week_says_through_today``.
 """
 
 from __future__ import annotations
@@ -42,6 +44,9 @@ def test_a_cut_week_names_its_days_and_the_current_week_says_through_today(new_p
     assert _tooltip(ev.page, 0, 0)["lines"] == ["10 — partial, 1 Nov"]
     assert _tooltip(ev.page, 0, 1)["lines"] == ["11"]
     assert _tooltip(ev.page, 0, 5)["lines"] == ["15 — partial, 30 Nov"]
+    dashed = ev.page.evaluate("""() => { const d = chart.data.datasets[0];
+      return [0, 1, 2, 3, 4].map((k) => !!d.segment.borderDash({p0DataIndex: k, p1DataIndex: k + 1})); }""")
+    assert dashed == [True, False, False, False, True]
 
     ev = _open(new_page, base_url, WEEKLY, run=_answer(DEC, THIS, {"2026-11-30", "2026-12-21"}))
     ev.run_query()
