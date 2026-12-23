@@ -13,7 +13,7 @@ Mutations that must fail:
 - colours as loose buttons, not a radio group -> test_the_colours_are_a_radio_group_with_one_tab_stop
 - a lower row's colours left below the list's fold -> test_a_lower_rows_colours_open_in_view
 - arrows that choose as they move -> test_arrowing_across_colours_moves_no_other_line
-- a focus ring wider than the gap between colours less a neighbour's own outward marking (the current colour's outline), or the palette's padding -> test_a_focused_colours_ring_clears_its_neighbours
+- a focus ring wider than the gap between colours less a neighbour's own outward paint (an outline or outer shadow), or the palette's padding -> test_a_focused_colours_ring_clears_its_neighbours
 """
 
 from __future__ import annotations
@@ -307,7 +307,7 @@ _RING = r"""() => {
     return {left: r.left - d, right: r.right + d, top: r.top - d, bottom: r.bottom + d};
   };
   const el = document.activeElement, ring = reach(el), out = grow(el);
-  // A neighbour's own outward paint (the current colour's marker) counts as much as its box.
+  // A neighbour's own outward paint (an outline or outer shadow) counts as much as its box.
   const hits = [...el.parentElement.children].filter((b) => b !== el).filter((b) => {
     const n = grow(b);
     return n.left < out.right && n.right > out.left && n.top < out.bottom && n.bottom > out.top;
