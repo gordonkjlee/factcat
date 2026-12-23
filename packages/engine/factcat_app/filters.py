@@ -438,6 +438,8 @@ _EXPLAIN_COMMON: dict[str, Any] = {
     # The export's own: on screen the partial point's tooltip says it.
     "foot_partial": "Last point is partial, through today.",
     "foot_partial_hour": "Last point is partial, through this hour.",
+    # A past period the range cuts short; {days} is the days it covers.
+    "foot_partial_days": "The {at} point is partial, {days}.",
     # The chart's y scale: what the current choice does, and what a log scale left out.
     "desc_scale_linear": "",
     "desc_scale_log10": "Each labelled line is ten times the one below. Values at 0 or below are left out.",

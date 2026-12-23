@@ -1,0 +1,64 @@
+"""A week the range cuts short says which days it covers, in the tooltip and the PNG footnote.
+
+/api/run is answered by hand with the server's shape (``partial_days``); the
+server's side is held by the unit tests of ``cut_periods``.
+
+Mutations that must fail:
+- ignore ``partial_days`` in the tooltip (every partial point "through today"):
+  ``test_a_cut_week_names_its_days_and_the_current_week_says_through_today``;
+- drop the cut points from the footnotes: ``test_the_png_footnote_names_each_cut_week``.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from .test_compare import _tooltip
+from .test_volume_pane import MAPPING, _open
+
+pytestmark = pytest.mark.ui
+pytest.importorskip("playwright.sync_api")
+
+WEEKLY = {**MAPPING, "grain": "week", "range_mode": "last", "range_unit": "week", "range_n": 6,
+          "chart_type": "line", "pane_volume_open": False}
+# Previous month (November 2026) by Monday weeks: the first and last weeks are cut.
+NOV = ["2026-10-26", "2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"]
+PREVIOUS = {"2026-10-26": ["2026-11-01", "2026-11-01"], "2026-11-30": ["2026-11-30", "2026-11-30"]}
+# This month seen on 23 Dec: the first week is cut, the last is the current one.
+DEC = ["2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"]
+THIS = {"2026-11-30": ["2026-12-01", "2026-12-06"]}
+
+
+def _answer(weeks, partial, marked) -> dict:
+    rows = [{"bucket": w, "value": 10 + i, "incomplete": w in marked} for i, w in enumerate(weeks)]
+    return {"ok": True, "sql": "SELECT 1", "rows": rows, "series_order": [], "truncated": False,
+            "limit": 1000, "partial_days": partial}
+
+
+def test_a_cut_week_names_its_days_and_the_current_week_says_through_today(new_page, base_url):
+    ev = _open(new_page, base_url, WEEKLY, run=_answer(NOV, PREVIOUS, set(PREVIOUS)))
+    ev.run_query()
+    assert ev.errors == []
+    assert _tooltip(ev.page, 0, 0)["lines"] == ["10 — partial, 1 Nov"]
+    assert _tooltip(ev.page, 0, 1)["lines"] == ["11"]
+    assert _tooltip(ev.page, 0, 5)["lines"] == ["15 — partial, 30 Nov"]
+
+    ev = _open(new_page, base_url, WEEKLY, run=_answer(DEC, THIS, {"2026-11-30", "2026-12-21"}))
+    ev.run_query()
+    assert _tooltip(ev.page, 0, 0)["lines"] == ["10 — partial, 1\u20136 Dec"]
+    assert _tooltip(ev.page, 0, 3)["lines"] == ["13 — partial, through today"]
+
+
+def test_the_png_footnote_names_each_cut_week(new_page, base_url):
+    ev = _open(new_page, base_url, WEEKLY, run=_answer(NOV, PREVIOUS, set(PREVIOUS)))
+    ev.run_query()
+    assert ev.page.evaluate("exportFootnotes()")[-2:] == [
+        "The 2026-10-26 point is partial, 1 Nov.",
+        "The 2026-11-30 point is partial, 30 Nov.",
+    ]
+    ev = _open(new_page, base_url, WEEKLY, run=_answer(DEC, THIS, {"2026-11-30", "2026-12-21"}))
+    ev.run_query()
+    assert ev.page.evaluate("exportFootnotes()")[-2:] == [
+        "Last point is partial, through today.",
+        "The 2026-11-30 point is partial, 1\u20136 Dec.",
+    ]

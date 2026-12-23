@@ -87,6 +87,7 @@ from .query import (
     chart_footnotes,
     chart_subtitle,
     collapse_active_rows,
+    cut_periods,
     compare_mode,
     compare_options,
     compare_sentence,
@@ -1165,6 +1166,11 @@ async def api_run(request: Request) -> JSONResponse:
         "sql": _pane_sql(sql, note, compared and compared["sentence"]),
         "active_note": note,
         "rows": rows,
+        # A partial point's tooltip and footnote name these days; the page never works them out.
+        "partial_days": {
+            start: [lo.isoformat(), hi.isoformat()]
+            for start, (lo, hi) in cut_periods(form, asked_at).items()
+        },
         "series_order": series_labels(form),
         "series_names": series_names(worded),
         "subtitle": chart_subtitle(worded, cut=top_n_cut(form, raw_rows)),
