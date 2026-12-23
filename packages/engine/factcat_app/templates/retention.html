@@ -378,7 +378,9 @@ if (!source.lists || typeof source.lists !== "object") source.lists = {};
 if (!Array.isArray(source.columns)) source.columns = [];
 
 function setError(text) {
-  document.getElementById("error").textContent = text || "";
+  const el = document.getElementById("error");
+  el.textContent = "";
+  appendMarked(el, text);
 }
 {% include "components/vocab/vocab.js" %}
 {% include "components/number-format/number-format.js" %}

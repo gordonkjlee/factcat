@@ -552,7 +552,9 @@ let lastRun = null;
 let sortKey = "";
 let sortDir = 1;
 function setError(text) {
-  document.getElementById("error").textContent = text || "";
+  const el = document.getElementById("error");
+  el.textContent = "";
+  appendMarked(el, text);
 }
 function shortError(msg) {
   let text = String(msg || "").replace(/\r\n/g, "\n").trim();

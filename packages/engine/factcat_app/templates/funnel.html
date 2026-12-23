@@ -3,6 +3,7 @@
 {% block extra_head %}
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="/static/catalog.js"></script>
+  <script src="/static/marked.js"></script>
   <script src="/static/save.js"></script>
   <script src="/static/reports.js"></script>
 {% endblock %}
@@ -170,7 +171,9 @@ let lastRun = null;
 let lastRows = [];
 
 function setError(text) {
-  document.getElementById("error").textContent = text || "";
+  const el = document.getElementById("error");
+  el.textContent = "";
+  appendMarked(el, text);
 }
 {% include "components/vocab/vocab.js" %}
 {% include "components/number-format/number-format.js" %}
