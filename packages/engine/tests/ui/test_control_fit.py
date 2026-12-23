@@ -124,8 +124,9 @@ def test_the_filter_column_list_has_a_line_of_its_own(new_page, base_url, panel_
               visible: list.clientHeight / avg, wide: rows.filter((li) => li.scrollWidth > li.clientWidth).length};
     }""")
     assert got["share"] > 0.99, got
-    # The name and its type are 69 characters: two lines at the default width, four at the floor.
-    assert got["lines"] <= (4 if panel_px else 2), got
+    # The name and its type are 69 characters: two or three lines at the default width (fonts differ by
+    # platform), four at the floor. The readable-list guard is the rows still visible below.
+    assert got["lines"] <= (4 if panel_px else 3), got
     assert got["visible"] >= 4.5, got
     assert got["wide"] == 0, got
 
