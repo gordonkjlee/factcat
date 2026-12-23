@@ -95,7 +95,7 @@ def test_the_volume_tooltip_names_the_days_a_cut_week_covers(new_page, base_url)
 
 
 @pytest.mark.parametrize("grain,buckets,partial,named", [
-    ("day", ["2026-12-22", "2026-12-23"], {}, "23 Dec is still in progress, up to today."),
+    ("day", ["2026-12-22", "2026-12-23"], {}, "23 Dec is still in progress."),
     ("month", ["2026-11-01", "2026-12-01"], {}, "December 2026 is still in progress, up to today."),
     ("month", ["2026-10-01", "2026-11-01"], {"2026-10-01": ["2026-10-15", "2026-10-31"]},
      "October 2026 covers only 15\u201331 Oct."),
@@ -121,7 +121,7 @@ def test_the_hour_in_progress_is_named_from_the_raw_bucket(new_page, base_url, s
         ev.run_query()
         assert ev.page.evaluate(f"formatHourLabel({hour})") == label
         assert ev.page.evaluate("exportFootnotes()")[-1:] == [
-            f"{label} on 23 Dec is still in progress, up to this hour."
+            f"{label} on 23 Dec is still in progress."
         ]
         assert ev.errors == []
     finally:
