@@ -179,7 +179,7 @@ def test_source_is_setups_table_entity_and_timestamp():
 def test_sql_keeps_the_row_fuse_and_its_comment():
     sql = funnel_sql_from_form(_form(query_row_limit_run=50))
     assert sql.rstrip().endswith(
-        'LIMIT 50 -- safety cap, not meant to be hit; adjust "Result row limit" in Setup'
+        'LIMIT 50 -- safety cap, not meant to be hit; adjust "Most rows in a result" in Setup'
     )
     assert "FACTCAT_" not in sql.upper()
 
@@ -193,7 +193,7 @@ def test_sql_keeps_the_row_fuse_and_its_comment():
     ids=["none", "one"],
 )
 def test_fewer_than_two_steps_asks_for_a_second(steps):
-    with pytest.raises(ValueError, match="^Add a second step$"):
+    with pytest.raises(ValueError, match="^Add a second step to run a funnel\\.$"):
         funnel_spec_from_form(_form(funnel_steps=steps))
 
 
@@ -203,7 +203,7 @@ def test_fewer_than_two_steps_asks_for_a_second(steps):
     ids=["blank", "no_event", "blank_sql"],
 )
 def test_an_empty_step_is_named(step):
-    with pytest.raises(ValueError, match="^Step 2 needs an event or a condition$"):
+    with pytest.raises(ValueError, match="^Pick an event for step 2, or write a condition\\.$"):
         funnel_spec_from_form(_form(funnel_steps=[{"event": "a"}, step]))
 
 
@@ -223,7 +223,10 @@ def test_more_than_ten_steps_is_refused():
     ],
 )
 def test_step_sql_is_guarded_like_breakdown_expressions(sql):
-    with pytest.raises(ValueError, match=r"^Step 2: a condition cannot contain ; -- /\* or start with SELECT\.$"):
+    with pytest.raises(ValueError, match=(
+        r"^Step 2 must be one condition, such as plan = 'pro'\. "
+        r"It cannot hold a semicolon, a comment or a SELECT\.$"
+    )):
         funnel_spec_from_form(_form(funnel_steps=[{"event": "a"}, {"mode": "sql", "sql": sql}]))
 
 
@@ -494,7 +497,7 @@ def test_sql_endpoint_compiles_without_a_warehouse(monkeypatch):
 def test_sql_endpoint_returns_the_copy_for_a_one_step_funnel():
     res = TestClient(app).post("/api/funnel/sql", json=_form(funnel_steps=[{"event": "a"}]))
     assert res.status_code == 400
-    assert res.json()["error"] == "Add a second step"
+    assert res.json()["error"] == "Add a second step to run a funnel."
 
 
 def test_run_returns_rows_with_rates(monkeypatch):
@@ -531,7 +534,7 @@ def test_run_one_step_is_a_400_with_the_copy(monkeypatch):
         json=_form(funnel_steps=[{"event": "a"}, {"event": ""}]),
     )
     assert res.status_code == 400
-    assert res.json()["error"] == "Step 2 needs an event or a condition"
+    assert res.json()["error"] == "Pick an event for step 2, or write a condition."
 
 
 def test_run_cap_rejection_is_flagged(monkeypatch):
@@ -932,7 +935,7 @@ def test_page_prints_the_year_against_the_servers_day(asked_on, browser_today, w
     data = {"range_first": "2026-12-20", "range_last": "2026-12-31", "asked_on": asked_on}
     got = _caption_under_node(data, browser_today)
     assert got.returncode == 0, got.stderr
-    assert f"{when};" in got.stdout, got.stdout
+    assert f"{when}, then each later step" in got.stdout, got.stdout
 
 
 def test_page_does_not_caption_without_the_servers_day():

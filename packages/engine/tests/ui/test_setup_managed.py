@@ -80,8 +80,8 @@ def test_a_refused_list_is_said_and_pauses_the_actions(new_page, base_url):
     status = page.locator("#managed-status")
     assert status.is_visible()
     assert status.inner_text().strip() == (
-        "Could not read the managed tables: " + REFUSED
-        + " The list shows the last known state; actions are paused until it reads."
+        "Could not read Factcat's tables: " + REFUSED.rstrip(". ")
+        + ". This list may be out of date, and Drop is paused until it reads."
     )
     # The last known rows stay on show, and none of them can be acted on.
     assert _rows(page) == ["plan", "tier"]
