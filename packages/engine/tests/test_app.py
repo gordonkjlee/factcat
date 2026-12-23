@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -2224,6 +2225,17 @@ def test_preferences_renders(monkeypatch, tmp_path):
     assert 'body.pad_day = body.pad_day === "true"' in res.text
     assert "gate: () => syncNumExample()" in res.text
     assert '"data-vocab"' in res.text
+
+
+def test_the_costume_cats_sit_in_the_cream_disc(monkeypatch, tmp_path):
+    """Fails if either costume cat loses `.cat-disc`, or the page stops including mascot.css."""
+    monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
+    monkeypatch.setattr("factcat_app.main.bootstrap_project", lambda: "adc-project")
+    page = TestClient(app).get("/preferences").text
+    cats = re.findall(r'<img([^>]*)src="/static/cat-(business|analyst)\.jpg"', page)
+    assert [kind for _, kind in cats] == ["business", "analyst"]
+    assert all('class="cat-disc"' in attrs for attrs, _ in cats)
+    assert "img.cat-disc" in page and "#EEE8CD" in page
 
 
 def test_preferences_save_roundtrip(monkeypatch, tmp_path):
