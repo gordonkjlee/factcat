@@ -467,13 +467,13 @@ spans) of that entity's step 1, or at any time with **No limit**, even after the
 ends.
 
 **Retention** (`/retention`) reads Setup's table, or **Another table…** that only this
-screen uses (its own table, entity, timestamp and entry time). **Entered when** says
+screen uses (its own table, entity, timestamp and entry time). **Starts when** says
 which rows are an entity's entry (an event with filters, every row, or a SQL condition);
 each entity enters once, at its first entry ever, and the date range picks cohorts by
-that entry. **Counts as retained when** is an event with filters, any event, or a SQL
-condition that may use `offset_days`, `period_index` and `within_period_offset`. A period
+that entry. **Comes back when it** is an event with filters, any event, or (headed
+**Counts in a period when**) a SQL condition that may use `offset_days`, `period_index` and `within_period_offset`. A period
 is any whole number of days (1, 7, 14, 30, 35 or Custom), measured in 24-hour spans
-from each entity's own entry; **Group cohorts by** only labels the rows. **On** counts a
+from each entity's own entry; **One row per** only labels the rows. **On** counts a
 return in its own period, **On or after** in every period up to it. The heatmap hatches
 cells still in progress and leaves periods nobody has reached blank; the Average row
 weights completed cells by cohort size. The 35-day dunning report is another table
@@ -490,7 +490,7 @@ taken from the dataset (do not guess `US`). Advanced is only if you use a key
 file instead of ADC.
 
 Map the event-name column on **Setup** (STRING). Names are not fetched
-while mapping. **Look back for event names** on Setup (90 days; 0 is all
+while mapping. **Event names from the last … days** on Setup (90; 0 is all
 time) is the window for the event picker; that job does not use the scan
 cap. **Refresh event names** on Events re-runs that window. The chevron next to it looks
 further back (6 months / 12 months / all time, only steps at least twice
@@ -535,7 +535,7 @@ clean-up runs during a chart Run, at most once a day, never in the
 background (Factcat schedules nothing); a column the chart in front of it
 is asking for is never dropped, so returning to a chart does not cost a
 rebuild; **Refresh when older than** (7 days) decides when newer rows
-are folded in; **Late-arrival lookback** (3 days) is how late a row can
+are folded in; **Late events** (3 days) is how late a row can
 land after its event time. Setup's **Factcat-managed tables** section
 lists every table with size and age; Drop is the only per-table action —
 building, refreshing and rebuilding are Automatic mode's job. **Mode:
@@ -677,18 +677,18 @@ edited it). Next to **Run**, a dry-run **bytes scanned** estimate (free; not bil
 updates when the scan would change. The 10 GB cap is Factcat's
 `maximum_bytes_billed` on the job, not a GCP project default. Exact unique
 counts do not change bytes scanned (same columns), so they do not
-re-estimate. **Result row limit** is a Setup crash fuse (default 1,000,000) in
+re-estimate. **Most rows in a result** is a Setup safety limit (default 1,000,000) in
 SQL: most recent aggregated rows, `ORDER BY bucket DESC LIMIT n` (a day-of-week
 or hour-of-day chart has no most recent, so it keeps an arbitrary `n`). A time
 series never hits it; a slice by a high-cardinality property might. If it
 does, a warning offers **Load more**, which doubles the cap for that run
 rather than removing LIMIT. There is no hard max. Sort is among loaded
-rows and does not re-query. **Job scan
-cap** is set in Setup for BigQuery (default 10 GB on the job). Snowflake has no
+rows and does not re-query. **Most a query may
+read (GB)** is set in Setup for BigQuery (default 10 GB on the job). Snowflake has no
 byte estimate; that chrome is hidden. When a BigQuery estimate exceeds the cap,
-**Run** is disabled and an **Override cap** tickbox appears beside it; the
-estimate reads `~24 GB / 10 GB cap`. Override takes no number — it removes the
-cap rather than raising it to one. It is never written to `.factcat.json`, so it
+**Run** is disabled and a **Run over the limit** tickbox appears beside it; the
+estimate reads `~24 GB / 10 GB limit`. Run over the limit takes no number — it removes
+the limit rather than raising it. It is never written to `.factcat.json`, so it
 is gone next start; while it stays ticked it keeps applying, and the tickbox
 stays visible so it can be cleared. A query that outran its estimate and was
 rejected by BigQuery offers the same tickbox, using the figures BigQuery

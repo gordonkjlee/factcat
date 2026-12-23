@@ -127,7 +127,7 @@ def _estimate_chip(g, theme, shot):
         ("within-cap", "Within the cap", {"bytes": 1.2 * gb, "cap": 100 * gb, "over_cap": False}),
         ("warn", "A twentieth of the cap or more", {"bytes": 8 * gb, "cap": 100 * gb, "over_cap": False}),
         ("hot", "A quarter of the cap or more", {"bytes": 40 * gb, "cap": 100 * gb, "over_cap": False}),
-        ("over-cap", "Over the cap: Run waits for Override cap",
+        ("over-cap", "Over the limit: Run waits for Run over the limit",
          {"bytes": 150 * gb, "cap": 100 * gb, "over_cap": True}),
     ]
     for state, caption, body in states:

@@ -237,13 +237,16 @@ def test_an_empty_start_card_says_so():
 )
 @pytest.mark.parametrize(
     ("key", "label"),
-    [("retention_start", "Starts when"), ("retention_return", "Comes back when")],
+    [("retention_start", "Starts when"), ("retention_return", "Counts in a period when")],
 )
 def test_card_sql_is_guarded_like_funnel_steps(sql, key, label):
     """Mutation: interpolate the card without ``_single_expr`` -> red."""
     with pytest.raises(ValueError) as err:
         retention_spec_from_form(_form(**{key: {"mode": "sql", "sql": sql}}))
-    assert str(err.value) == f"{label}: a condition cannot contain ; -- /* or start with SELECT."
+    assert str(err.value) == (
+        f"\u201c{label}\u201d must be one condition, such as plan = 'pro'. "
+        "It cannot hold a semicolon, a comment or a SELECT."
+    )
 
 
 def test_no_entity_is_refused_rather_than_defaulted():
@@ -281,7 +284,7 @@ def test_an_hour_range_is_refused_with_copy():
     # The picker offers no hour range; a hand-edited one must still say why.
     from factcat_app.query import _cohort_where
 
-    with pytest.raises(ValueError, match="Cohorts are picked by day"):
+    with pytest.raises(ValueError, match="must be a range of days, weeks or months, not hours"):
         _cohort_where({"range_mode": "last", "range_n": 24, "range_unit": "hour", "grain": "hour"}, "utc")
 
 
@@ -310,7 +313,7 @@ def test_another_table_reads_its_own_table_entity_and_times():
 
 
 def test_another_table_has_no_event_list():
-    with pytest.raises(ValueError, match="no event-name list"):
+    with pytest.raises(ValueError, match="this table has no event names, so pick any event"):
         retention_spec_from_form(_other(retention_return={"mode": "event", "event": "paid"}))
 
 
@@ -340,7 +343,7 @@ def test_another_tables_epoch_unit_is_its_own_never_setups(tmp_path):
 def test_an_epoch_timestamp_cannot_pair_with_a_date_entry():
     cols = [{"name": "paid_ts", "type": "INT64"}, {"name": "sub_start", "type": "DATE"}]
     src = {**PAYMENTS_SOURCE, "event_time": "paid_ts", "event_time_epoch": "seconds", "columns": cols}
-    with pytest.raises(ValueError, match="both be Unix epochs, or neither"):
+    with pytest.raises(ValueError, match="both be Unix epoch numbers, or neither"):
         retention_spec_from_form(_other(retention_source=src))
 
 
@@ -558,7 +561,7 @@ def test_caption_on_another_table_carries_the_sql_as_its_own_segment():
     got = retention_caption(form, days, [], date(2026, 11, 30))
     assert {"sql": RETAINED} in got["caption"]
     assert _plain(got["caption"]) == (
-        "Subscriptions that started between 1 Jun and 30 Nov, grouped by month. A subscription comes back in a "
+        "Subscriptions that started between 1 Jun and 30 Nov, grouped by month. A subscription counts in a "
         f"period if `{RETAINED}` holds for it in that 35-day period after it started "
         "(24-hour days)."
     )
@@ -733,7 +736,7 @@ def test_retention_page_renders_after_funnel_in_the_rail(tmp_path):
     html = client.get("/retention").text
     assert '<a href="/retention" class="rail-item active">Retention</a>' in html
     for copy in ("Starts when", "Comes back when it", "Started in", "Show periods",
-                 "Or later", "Group cohorts by", "Another table…", ">Accounts</th>"):
+                 "Or later", "One row per", "Another table…", ">Accounts</th>"):
         assert copy in html, copy
     for days in ("1 day", "7 days", "14 days", "30 days", "35 days", "Custom…"):
         assert f">{days}</option>" in html

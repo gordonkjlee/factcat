@@ -459,7 +459,7 @@ def test_pane_volume_open_persists_and_is_server_rendered(monkeypatch, tmp_path)
     assert stored["pane_volume_open"] is False
     html = client.get("/events").text
     assert 'class="pane pane-volume closed"' in html
-    assert '<span id="volume-summary" class="volume-summary">Not counted while closed</span>' in html
+    assert '<span id="volume-summary" class="volume-summary">Not counted while this panel is closed.</span>' in html
     # The table still sits under the chart, so the resize handle stays.
     assert 'aria-label="Resize the chart">' in html
     client.post("/api/save", json={"pane_table_open": False})
@@ -476,7 +476,7 @@ def test_the_closed_head_says_the_same_thing_server_side_and_in_js():
     templates = Path(__file__).resolve().parents[1] / "factcat_app" / "templates"
     html = (templates / "components" / "volume-pane" / "volume-pane.html").read_text(encoding="utf-8")
     js = (templates / "components" / "volume-pane" / "volume-pane.js").read_text(encoding="utf-8")
-    copy = "Not counted while closed"
+    copy = "Not counted while this panel is closed."
     assert copy in html and f'el.textContent = "{copy}";' in js
 
 

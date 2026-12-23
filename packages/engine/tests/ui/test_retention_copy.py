@@ -63,6 +63,22 @@ def test_the_sql_note_shows_only_for_a_sql_step(new_page, base_url):
     assert s.errors == []
 
 
+def test_a_sql_step_counts_in_a_period_rather_than_coming_back(new_page, base_url):
+    """Nobody comes back to a condition. Mutation: leave the heading or the
+    toolbar label on the event words in SQL mode, or keep them there after
+    switching back -> red."""
+    s = Screen(new_page, base_url, "retention")
+    page = s.page
+    page.click("#card-return .card-mode")
+    assert page.text_content("#card-return-title") == "Counts in a period when"
+    assert page.inner_text("#retained-mode-label") == "Counts"
+    page.click("#card-return .card-mode")
+    assert page.text_content("#card-return-title") == "Comes back when it"
+    assert page.inner_text("#retained-mode-label") == "Comes back"
+    assert page.inner_text("label[for=cohort_bucket]") == "One row per"
+    assert s.errors == []
+
+
 def test_the_toolbar_reads_in_plain_words(new_page, base_url):
     s = Screen(new_page, base_url, "retention")
     page = s.page

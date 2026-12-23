@@ -165,7 +165,8 @@ def _wrap_google_error(
         return AdapterError(
             "BigQuery credentials not found. Run "
             "`gcloud auth application-default login` "
-            "or pass a service-account JSON path as credentials."
+            "or pass a service-account JSON path as credentials.",
+            no_login=True,
         )
     name = type(exc).__name__
     if name in {"TimeoutError", "FuturesTimeoutError"} or "timed out" in message.lower():

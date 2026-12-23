@@ -1,5 +1,5 @@
 {#- Event volume: rows per charted event per period, in a pane under the chart and run as its own job.
-    Requires: daysText, payload, estimateKey, syncCostGate, resultKey, resultGrain, bucketLabel, chartFurniture, cssToken, applySeps, shortError, setExportEnabled, exportSlug, downloadBlob, flashCopied, formatBytes, bytesLabel, GRAIN_HEADERS, SERIES_COLORS
+    Requires: daysText, payload, estimateKey, syncCostGate, resultKey, resultGrain, bucketLabel, chartFurniture, cssToken, applySeps, shortError, setExportEnabled, exportSlug, downloadBlob, flashCopied, formatBytes, bytesLabel, overrideLabel, NO_ANSWER, GRAIN_HEADERS, SERIES_COLORS
     Context: config
     Provides: CHART_Y_AXIS_PX, volumePaneOpen, runVolume, drawVolume, volumeReset, volumeChartFailed, volumeChartLines, volumeChartBand, volumeEstimateNote, volumeTint, syncVolumeHead, syncVolumeStale, #copy-volume, #volume-summary
     Used by: index.html
@@ -35,7 +35,7 @@ function syncVolumeHead() {
   const el = document.getElementById("volume-summary");
   el.classList.remove("unusual");
   if (!volumePaneOpen()) {
-    el.textContent = "Not counted while closed";
+    el.textContent = "Not counted while this panel is closed.";
     return;
   }
   const n = volumeState === "ready" && volumeData ? volumeData.unusual || 0 : 0;
@@ -174,16 +174,16 @@ function volumeCaption(data) {
   const unit = VOLUME_UNITS[grain] || grain;
   const allRows = data.names.length === 1 && data.names[0].event == null;
   let text = allRows
-    ? "Rows per " + unit + " in the table, before filters."
-    : "Rows per event per " + unit
-      + (grain === "week" ? " (weeks start " + (data.week_start === "sunday" ? "Sunday" : "Monday") + ")" : "")
-      + ", before filters and group-by.";
+    ? "Events per " + unit + " in the table, before filters."
+    : "Events per " + unit + " for each event name"
+      + (grain === "week" ? ", weeks starting " + (data.week_start === "sunday" ? "Sunday" : "Monday") : "")
+      + ", before filters and breakdowns.";
   const chartGrain = resultGrain();
   if (chartGrain === "hour_of_day" || chartGrain === "day_of_week") {
     text += " " + (chartGrain === "hour_of_day" ? "Hour of day" : "Day of week")
       + " folds time into a cycle, which would hide a gap, so these bars do not line up with the chart.";
   } else if (data.names.length > 1) {
-    text += " Each row has its own scale.";
+    text += " Each event has its own scale.";
   }
   return text;
 }
@@ -226,7 +226,7 @@ function renderVolume() {
     renderVolumeNote(volumeData.note);
     limit.hidden = !volumeData.truncated;
     limit.textContent = volumeData.truncated
-      ? "Results truncated at " + Number(volumeData.limit).toLocaleString() + " rows (most recent)."
+      ? "Showing only the newest " + Number(volumeData.limit).toLocaleString() + " rows; older ones were cut."
       : "";
   } else {
     more.hidden = true;
@@ -399,11 +399,11 @@ function volumeFailCopy(data) {
   let reason;
   if (data.over_cap) {
     reason = data.bytes != null
-      ? bytesLabel(data.bytes) + (data.cap != null ? " is over the " + bytesLabel(data.cap) + " cap" : " is over the byte limit")
-        + ". Tick Override cap to count it"
-      : "over the byte limit";
+      ? "it would read " + bytesLabel(data.bytes) + (data.cap != null ? ", over your " + bytesLabel(data.cap) + " limit" : ", over your limit")
+        + ". Tick \u201c" + overrideLabel() + "\u201d to count it"
+      : "it would read more than your limit";
   } else {
-    reason = shortError(data.error || "Query failed.").replace(/[.\s]+$/, "");
+    reason = shortError(data.error || NO_ANSWER).replace(/[.\s]+$/, "");
   }
   return "Event volume did not run: " + reason + ". The chart is unaffected.";
 }

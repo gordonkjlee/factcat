@@ -69,7 +69,7 @@ def _payload(**extra) -> dict:
     return {**base, **extra}
 
 
-@pytest.mark.parametrize(("pos", "suffix"), [(1, ")."), (2, ", second key).")], ids=["first", "second"])
+@pytest.mark.parametrize(("pos", "suffix"), [(1, ""), (2, ", second key")], ids=["first", "second"])
 def test_a_date_key_skips_blocks(new_page, base_url, pos, suffix):
     keys = ["TO_DATE(occurred_at)", "event_name"] if pos == 1 else ["event_name", "TO_DATE(occurred_at)"]
     cluster = ({"status": "ok", "leading": "event_name", "fields": keys, "entity": "account_id", "entity_pos": 0}
@@ -79,15 +79,15 @@ def test_a_date_key_skips_blocks(new_page, base_url, pos, suffix):
     said = _said(new_page, base_url, SNOWFLAKE, _payload(
         relation={"kind": "table", "partition": None, "clustering": keys},
         date_cluster={"key": "TO_DATE(occurred_at)", "pos": pos}, cluster=cluster))
-    assert said["date"] == ("Date filters skip blocks when the query runs (clustered on TO_DATE(occurred_at)"
-                            + suffix + " The estimate won't show it.")
+    assert said["date"] == ("Date filters read less when the query runs, through clustering on TO_DATE(occurred_at)"
+                            + suffix + ". The estimate before a run cannot show this.")
     assert said["table"] == "Clustered on " + keys[0] + "."
     if pos == 1:
-        assert said["event"] == ("Clustered on TO_DATE(occurred_at) first, then event_name. "
-                                 "Queries still run; event-name filters won't prune.")
+        assert said["event"] == ("Clustered on TO_DATE(occurred_at) first, then event_name, "
+                                 "so event filters do not make a query read less. Charts still work.")
     else:
         assert said["event"].endswith(
-            "Pruning is effective on event-name filters (clustered on event_name, then TO_DATE(occurred_at)).")
+            "Event filters read only the events they need (clustered on event_name, then TO_DATE(occurred_at)).")
 
 
 def test_a_partition_on_the_entity_prunes_entity_filters(new_page, base_url):
@@ -97,10 +97,10 @@ def test_a_partition_on_the_entity_prunes_entity_filters(new_page, base_url):
         date_cluster={"key": "occurred_at", "pos": 1}, entity_partition="account_id",
         cluster={"status": "not_leading", "leading": "occurred_at", "fields": ["occurred_at"],
                  "entity": "account_id", "entity_pos": 0}))
-    assert said["date"] == ("Partitioned by account_id, not occurred_at. Date filters skip blocks through "
-                            "clustering instead (clustered on occurred_at); the estimate won't show it.")
-    assert said["entity"].endswith("Pruning is effective on entity filters (partitioned by account_id).")
-    assert "won't prune" not in said["entity"]
+    assert said["date"] == ("Partitioned by account_id, not occurred_at. Date filters still read less, through "
+                            "clustering on occurred_at. The estimate before a run cannot show this.")
+    assert said["entity"].endswith("Id filters read only the ids they need (partitioned by account_id).")
+    assert "do not make a query read less" not in said["entity"]
 
 
 def test_a_partition_on_the_entity_is_said_with_no_clustering_at_all(new_page, base_url):
@@ -110,7 +110,7 @@ def test_a_partition_on_the_entity_is_said_with_no_clustering_at_all(new_page, b
     said = _said(new_page, base_url, mapping, _payload(
         relation=relation, metadata_verdict="mismatch", probe={"status": "skipped", "verdict": "mismatch"},
         entity_partition="account_id", cluster={"status": "none"}))
-    assert said["entity"].endswith("Pruning is effective on entity filters (partitioned by account_id).")
+    assert said["entity"].endswith("Id filters read only the ids they need (partitioned by account_id).")
 
 
 def test_a_date_key_explains_an_estimate_that_did_not_drop(new_page, base_url):
@@ -119,8 +119,9 @@ def test_a_date_key_explains_an_estimate_that_did_not_drop(new_page, base_url):
         relation={"kind": "view", "partition": None, "clustering": [], "bases": []},
         probe={"status": "ok", "verdict": "no_prune"},
         date_cluster={"key": "occurred_at", "pos": 1}))
-    assert said["date"] == ("Date filters didn't reduce the scan. Queries still run. Date filters skip blocks "
-                            "when the query runs (clustered on occurred_at). The estimate won't show it.")
+    assert said["date"] == ("Date filters did not make the estimate smaller. Charts still work. Date filters read "
+                            "less when the query runs, through clustering on occurred_at. The estimate before a "
+                            "run cannot show this.")
 
 
 def test_maintenance_off_is_said_under_the_event_name_tick(new_page, base_url):
@@ -128,14 +129,13 @@ def test_maintenance_off_is_said_under_the_event_name_tick(new_page, base_url):
         relation={"kind": "table", "partition": None, "clustering": ["event_name"]},
         cluster={"status": "ok", "leading": "event_name", "fields": ["event_name"], "entity": "account_id",
                  "entity_pos": 0, "auto_off": True}))
-    assert said["event"].endswith("Automatic clustering is off, so new rows are not re-sorted and this "
-                                  "pruning weakens as data arrives.")
+    assert said["event"].endswith("Automatic clustering is off, so this saving shrinks as new events arrive.")
 
 
 def test_no_key_never_claims_a_key(new_page, base_url):
     said = _said(new_page, base_url, SNOWFLAKE, _payload(
         cluster={"status": "no_key"}))
-    assert said["event"].startswith("No clustering key.")
+    assert said["event"].startswith("This table has no clustering key, so event filters usually do not")
     assert "key is set" not in said["event"]
 
 

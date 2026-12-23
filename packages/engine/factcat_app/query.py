@@ -3296,7 +3296,7 @@ def _shared_pick_sql(
     return shared_top_labels_sql(rank_specs, dialect)
 
 
-ROW_CAP_NOTE = '-- safety cap, not meant to be hit; adjust "Result row limit" in Setup'
+ROW_CAP_NOTE = '-- safety cap, not meant to be hit; adjust "Most rows in a result" in Setup'
 
 
 def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
@@ -3732,6 +3732,20 @@ def volume_note(
 
 FUNNEL_STEP_CAP = 10
 FUNNEL_WINDOW_MAX = 365
+# The Funnel screen's own refusals; the page shows the same sentences before it asks the server.
+FUNNEL_COPY = {
+    "needs_two": "Add a second step to run a funnel.",
+    "step_empty": "Pick an event for step {n}, or write a condition.",
+    "window": f"Pick 1 to {FUNNEL_WINDOW_MAX} days for Complete within, or No limit.",
+    # An empty result, in the caller's word for them; with no label there is no word to guess.
+    "empty_named": "No {entities} did step 1 in these dates.",
+    "empty": "Nobody did step 1 in these dates.",
+}
+# A caller's condition is one boolean expression; the guard's refusal says so in their words.
+ONE_CONDITION = (
+    "{label} must be one condition, such as plan = 'pro'. "
+    "It cannot hold a semicolon, a comment or a SELECT."
+)
 # The Events range keys a Funnel range carries. It travels as one object
 # (``funnel_range``) so a Funnel save can never write the Events range.
 FUNNEL_RANGE_KEYS = (
@@ -3826,7 +3840,7 @@ def funnel_window_days(form: dict[str, Any]) -> int | None:
     if not whole:
         raise ValueError("Complete within must be a whole number of days")
     if n < 1 or n > FUNNEL_WINDOW_MAX:
-        raise ValueError(f"Complete within must be 1 to {FUNNEL_WINDOW_MAX} days")
+        raise ValueError(FUNNEL_COPY["window"])
     return n
 
 
@@ -3843,15 +3857,13 @@ def _funnel_step(
         try:
             pred = _single_expr(sql, f"Step {n}")
         except ValueError:
-            raise ValueError(
-                f"Step {n}: a condition cannot contain ; -- /* or start with SELECT."
-            ) from None
+            raise ValueError(ONE_CONDITION.format(label=f"Step {n}")) from None
         if not pred:
-            raise ValueError(f"Step {n} needs an event or a condition")
+            raise ValueError(FUNNEL_COPY["step_empty"].format(n=n))
         return pred, label or f"Step {n} (SQL)"
     event = str(step.get("event") or "").strip()
     if not event:
-        raise ValueError(f"Step {n} needs an event or a condition")
+        raise ValueError(FUNNEL_COPY["step_empty"].format(n=n))
     pred, name = _card_predicate(
         {"event": event, "filters": step.get("filters") or []}, event_column, form
     )
@@ -3864,7 +3876,7 @@ def funnel_spec_from_form(form: dict[str, Any]) -> FunnelSpec:
     raw = form.get("funnel_steps")
     steps = raw if isinstance(raw, list) else []
     if len(steps) < 2:
-        raise ValueError("Add a second step")
+        raise ValueError(FUNNEL_COPY["needs_two"])
     if len(steps) > FUNNEL_STEP_CAP:
         raise ValueError(f"A funnel has at most {FUNNEL_STEP_CAP} steps")
     entity = str(form.get("entity") or "").strip()
@@ -3941,6 +3953,15 @@ RETENTION_GROUPINGS = ("day", "week", "month")
 _RETENTION_AUTO_GROUPING = {1: "day", 7: "week", 30: "month"}
 RETENTION_ENTERED = "Starts when"
 RETENTION_RETAINED = "Comes back when"
+# Nobody "comes back" to a condition: a SQL step counts the entity in a period instead.
+RETENTION_RETAINED_SQL = "Counts in a period when"
+# The return step's heading and the toolbar label beside In that period / Or later, by its mode.
+RETENTION_COPY = {
+    "retained_event": RETENTION_RETAINED + " it",
+    "retained_sql": RETENTION_RETAINED_SQL,
+    "mode_event": "Comes back",
+    "mode_sql": "Counts",
+}
 
 
 def retention_source(form: dict[str, Any]) -> dict[str, Any]:
@@ -4116,9 +4137,7 @@ def _retention_card(
         try:
             pred = _single_expr(str(card.get("sql") or ""), label)
         except ValueError:
-            raise ValueError(
-                f"{label}: a condition cannot contain ; -- /* or start with SELECT."
-            ) from None
+            raise ValueError(ONE_CONDITION.format(label=f"\u201c{label}\u201d")) from None
         if not pred:
             raise ValueError(empty)
         return pred
@@ -4130,7 +4149,7 @@ def _retention_card(
         raise ValueError(empty)
     if not event_column:
         raise ValueError(
-            f"{label}: this table has no event-name list, so pick every row "
+            f"{label}: this table has no event names, so pick any event "
             "or write a SQL condition."
         )
     pred, _ = _card_predicate({"event": event, "filters": filters}, event_column, sf)
@@ -4149,14 +4168,14 @@ def _retention_entry_column(
     name = str(raw or "").strip()
     if not name:
         return event_time
-    name = _ident_column(name, "entry time")
+    name = _ident_column(name, "The start date")
     # One time kind reads both columns, so an epoch cannot pair with a date.
     entry_type, time_type = _column_type(sf, name), _column_type(sf, event_time)
     if entry_type and time_type and (
         _is_unix_type(sf, entry_type) != _is_unix_type(sf, time_type)
     ):
         raise ValueError(
-            "Entry time and the timestamp must both be Unix epochs, or neither."
+            "The start date column and the timestamp must both be Unix epoch numbers, or neither."
         )
     return name
 
@@ -4167,7 +4186,7 @@ def _cohort_where(rf: dict[str, Any], kind: str) -> str:
     start, end = _window_recipes(rf)
     if start[0] != "date" or (end is not None and end[0] != "date"):
         raise ValueError(
-            "Cohorts are picked by day. Choose a range in days, weeks or months."
+            "\u201cStarted in\u201d must be a range of days, weeks or months, not hours."
         )
     day = f"CAST({_ps('cohort_ts', 'day', rf, 0, kind)} AS DATE)"
     clauses = [f"{day} >= {start[1]}"]
@@ -4196,9 +4215,10 @@ def retention_spec_from_form(form: dict[str, Any]) -> RetentionSpec:
         f"Pick what starts {retention_entity_one(form)}.",
         sf,
     )
+    ret_card = _retention_card_dict(form, "retention_return")
     retained = _retention_card(
-        _retention_card_dict(form, "retention_return"),
-        RETENTION_RETAINED,
+        ret_card,
+        RETENTION_RETAINED_SQL if _retention_card_mode(ret_card) == "sql" else RETENTION_RETAINED,
         f"Pick what brings {retention_entity_one(form)} back.",
         sf,
     )
@@ -4429,7 +4449,8 @@ def retention_caption(
     return {
         "caption": _segments(
             f"{who} that ", *verb, f" {when}, grouped by {grouped}. ",
-            retention_entity_one(form)[:1].upper() + retention_entity_one(form)[1:], " comes back in a period if ",
+            retention_entity_one(form)[:1].upper() + retention_entity_one(form)[1:],
+            " counts in a period if " if rmode == "sql" else " comes back in a period if ",
             *rule, " after it started (24-hour days).", *tail,
         ),
         "empty": _segments(f"No {who.lower()} ", *verb, f" {when}."),

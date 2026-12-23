@@ -129,9 +129,13 @@ class Adapter(Protocol):
 class AdapterError(Exception):
     """The caller's warehouse rejected the job or the connection failed."""
 
-    def __init__(self, message: str = "", *, not_found: bool = False) -> None:
+    def __init__(
+        self, message: str = "", *, not_found: bool = False, no_login: bool = False
+    ) -> None:
         super().__init__(message)
         self.not_found = not_found
+        # No credentials were found at all, as opposed to a login the warehouse refused.
+        self.no_login = no_login
 
 
 def is_missing_relation(exc: BaseException) -> bool:

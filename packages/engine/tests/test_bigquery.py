@@ -230,8 +230,10 @@ def test_adc_missing_tells_you_to_login(google_stack):
         "Could not automatically determine credentials"
     )
     google_stack.bigquery.Client.side_effect = err
-    with pytest.raises(AdapterError, match="application-default login"):
+    with pytest.raises(AdapterError, match="application-default login") as exc:
         BigQueryAdapter(project="p", location="EU").run("SELECT 1")
+    # The app words this one for its own screen, so it must be told apart from a refusal.
+    assert exc.value.no_login is True
 
 
 def test_empty_sql_rejected_before_client(google_stack):
