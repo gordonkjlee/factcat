@@ -7,6 +7,11 @@ Mutations that must fail:
 - a value set from script is not shown in the field -> test_a_value_set_by_the_page_shows_in_the_field
 - the special rows filtered like names -> test_none_stays_at_the_top_while_filtering
 - a pick that fires no change on the select -> test_the_page_hears_a_pick
+- the prompt row kept while typing -> test_typing_narrows_the_list_and_enter_picks
+- Alt+ArrowUp leaves the list open -> test_alt_arrow_up_closes_the_list
+- the count line inside the hidden panel -> test_the_count_line_is_a_live_region_that_is_always_there
+- group headings as loose rows -> test_a_group_is_a_group_named_by_its_heading
+- a click on a focused field leaves the shown name to be typed after -> test_a_click_on_a_focused_field_starts_a_fresh_search
 """
 
 from __future__ import annotations
@@ -61,7 +66,8 @@ def test_typing_narrows_the_list_and_enter_picks(new_page, base_url):
     box.click()
     assert _count(page, CARD) == "30 events"
     page.keyboard.type("PORT")
-    assert _options(page, CARD) == ["Pick an event", *REPORTS]
+    # The prompt row is no choice once something is typed.
+    assert _options(page, CARD) == REPORTS
     assert _count(page, CARD) == "5 of 30 events"
     assert page.locator(f"{CARD} + .fc-combo li.active").inner_text() == "report_created"
     assert page.locator(f"{CARD} + .fc-combo li.active strong").inner_text() == "port"
@@ -94,7 +100,7 @@ def test_no_match_says_so_and_keeps_the_value(new_page, base_url):
     field(page, CARD).click()
     page.keyboard.type("xyz")
     assert _count(page, CARD) == "No event contains \u201cxyz\u201d."
-    assert _options(page, CARD) == ["Pick an event"]
+    assert _options(page, CARD) == []
     page.keyboard.press("Enter")
     assert page.input_value(CARD) == "signup_completed"
     assert ev.errors == []
@@ -216,4 +222,81 @@ def test_the_page_hears_a_pick(new_page, base_url):
     page.wait_for_timeout(200)
     assert page.input_value(f"{card} .event-card-name") == "invoice_failed"
     assert page.is_visible(plus)
+    assert ev.errors == []
+
+
+def test_alt_arrow_up_closes_the_list(new_page, base_url):
+    ev = _events(new_page, base_url)
+    page = ev.page
+    box = field(page, CARD)
+    box.focus()
+    page.keyboard.press("Alt+ArrowDown")
+    assert box.get_attribute("aria-expanded") == "true"
+    page.keyboard.press("Alt+ArrowUp")
+    assert box.get_attribute("aria-expanded") == "false"
+    assert page.input_value(CARD) == "signup_completed"
+    assert ev.errors == []
+
+
+def test_the_count_line_is_a_live_region_that_is_always_there(new_page, base_url):
+    ev = _events(new_page, base_url)
+    page = ev.page
+    where = """(sel) => { const c = document.querySelector(sel + ' + .fc-combo .fc-combo-count');
+      return {role: c.getAttribute('role'), inPanel: !!c.closest('.fc-combo-pop'), hiddenAbove: !!c.closest('[hidden]')}; }"""
+    assert page.evaluate(where, CARD) == {"role": "status", "inPanel": False, "hiddenAbove": False}
+    field(page, CARD).click()
+    page.keyboard.type("report")
+    assert _count(page, CARD) == "5 of 30 events"
+    page.keyboard.press("Escape")
+    assert page.evaluate(where, CARD) == {"role": "status", "inPanel": False, "hiddenAbove": False}
+    assert ev.errors == []
+
+
+def test_a_group_is_a_group_named_by_its_heading(new_page, base_url):
+    ev = _events(new_page, base_url)
+    page = ev.page
+    # A list with groups, as the Measure-style lists have; the page enhances it as it does any filter column.
+    page.evaluate("""() => {
+      const host = document.createElement('div'); host.id = 'grouped';
+      host.innerHTML = '<select class="filter-column" aria-label="Column"><option value="">Choose a column</option>'
+        + '<optgroup label="Text"><option>plan</option><option>country</option></optgroup>'
+        + '<optgroup label="Numbers"><option>amount</option><option>seats</option></optgroup></select>';
+      document.querySelector('.event-card .event-card-filters').appendChild(host); }""")
+    sel = "#grouped .filter-column"
+    page.wait_for_selector(f"{sel} + .fc-combo .fc-combo-input")
+    field(page, sel).click()
+    groups = page.locator(f"{sel} + .fc-combo [role=group]")
+    assert groups.count() == 2
+    for i, name in enumerate(["Text", "Numbers"]):
+        g = groups.nth(i)
+        assert page.locator("#" + g.get_attribute("aria-labelledby")).inner_text() == name
+        assert g.locator("[role=option]").count() == 2
+    page.keyboard.type("am")
+    assert groups.count() == 1
+    assert page.locator("#" + groups.first.get_attribute("aria-labelledby")).inner_text() == "Numbers"
+    page.keyboard.press("Enter")
+    assert page.input_value(sel) == "amount"
+    assert ev.errors == []
+
+
+def test_of_under_a_property_measure_is_picked_by_typing(new_page, base_url):
+    cols = [*COLUMNS, {"name": "amount", "type": "FLOAT64"}, {"name": "seat_total", "type": "INT64"}]
+    ev = _events(new_page, base_url, columns=cols,
+                 series=[{"event": "signup_completed", "measure": "sum", "of_column": "amount"}])
+    page = ev.page
+    page.route("**/api/columns", lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps({"ok": True, "columns": cols})))
+    of = ".event-card .series-of-column"
+    assert field(page, of).input_value().startswith("amount")
+    pick(page, of, "seat_total")
+    assert field(page, of).input_value().startswith("seat_total")
+    assert ev.errors == []
+
+
+def test_a_click_on_a_focused_field_starts_a_fresh_search(new_page, base_url):
+    """Add filter hands the new column field focus; a click there then typing must search afresh."""
+    ev = _events(new_page, base_url)
+    page = ev.page
+    page.click(".event-card .add-card-filter")
+    pick(page, ".filter-line .filter-column", "region")
     assert ev.errors == []

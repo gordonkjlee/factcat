@@ -13,6 +13,10 @@ const FC_SELECT_INDEX = Object.getOwnPropertyDescriptor(HTMLSelectElement.protot
 function fcComboSpecial(opt) {
   return opt.value === "" || opt.value.startsWith("__");
 }
+// An empty row worded as a prompt ("Pick an event") is no choice: it goes once the person types.
+function fcComboPrompt(opt) {
+  return opt.value === "" && !opt.textContent.trim().startsWith("(");
+}
 // words: {one: "event", many: "events"}, what the list holds, for its count line.
 function fcCombobox(select, words) {
   if (select.fcCombo) return select.fcCombo;
@@ -23,7 +27,7 @@ function fcCombobox(select, words) {
     + ' aria-autocomplete="list" aria-expanded="false" autocomplete="off" spellcheck="false">'
     + '<svg class="fc-combo-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"'
     + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div>'
-    + '<div class="fc-combo-pop" hidden><ul role="listbox"></ul><p class="fc-combo-count" role="status"></p></div>';
+    + '<div class="fc-combo-pop" hidden><ul role="listbox"></ul></div><p class="fc-combo-count" role="status"></p>';
   const input = box.querySelector("input");
   const pop = box.querySelector(".fc-combo-pop");
   const list = box.querySelector("ul");
@@ -56,6 +60,7 @@ function fcCombobox(select, words) {
   let typed = false;
   let active = -1;
   let rows = [];
+  let groupSeq = 0;
   const shown = () => {
     const opt = select.options[FC_SELECT_INDEX.get.call(select)];
     return opt ? opt.textContent : "";
@@ -63,7 +68,8 @@ function fcCombobox(select, words) {
   function sync() {
     box.hidden = select.hidden;
     input.disabled = select.disabled;
-    if (!typed) input.value = shown();
+    // Writing the same text again would drop the selection a click or focus just made.
+    if (!typed && input.value !== shown()) input.value = shown();
     if (open && (select.hidden || select.disabled)) closeList();
     else if (open) render();
   }
@@ -108,8 +114,8 @@ function fcCombobox(select, words) {
     list.innerHTML = "";
     const parts = [];
     for (const child of select.children) {
-      if (child.tagName === "OPTION" && fcComboSpecial(child)) list.appendChild(optionRow(child, ""));
-      else parts.push(child);
+      if (child.tagName !== "OPTION" || !fcComboSpecial(child)) parts.push(child);
+      else if (!(query && fcComboPrompt(child))) list.appendChild(optionRow(child, ""));
     }
     let total = 0;
     let matched = 0;
@@ -127,12 +133,19 @@ function fcCombobox(select, words) {
       const kept = opts.filter(hit);
       if (!kept.length) continue;
       matched += kept.length;
-      const head = document.createElement("li");
+      const group = document.createElement("li");
+      group.setAttribute("role", "group");
+      const head = document.createElement("div");
       head.className = "fc-combo-group";
+      head.id = id + "-g" + (++groupSeq);
       head.setAttribute("role", "presentation");
       head.textContent = part.label;
-      list.appendChild(head);
-      kept.forEach((opt) => list.appendChild(optionRow(opt, query)));
+      group.setAttribute("aria-labelledby", head.id);
+      const members = document.createElement("ul");
+      members.setAttribute("role", "none");
+      kept.forEach((opt) => members.appendChild(optionRow(opt, query)));
+      group.append(head, members);
+      list.appendChild(group);
     }
     rows = [...list.querySelectorAll('[role="option"]')];
     const one = (words && words.one) || "item";
@@ -166,6 +179,7 @@ function fcCombobox(select, words) {
   }
   function closeList() {
     open = false;
+    count.textContent = "";
     pop.hidden = true;
     box.classList.remove("open");
     input.setAttribute("aria-expanded", "false");
@@ -193,6 +207,13 @@ function fcCombobox(select, words) {
     if (open) closeList();
     else openList();
   });
+  // A press in a field that already has focus would drop the caret after the shown name, so typing
+  // would append to it; keep the whole name selected instead, as a fresh focus does.
+  input.addEventListener("mousedown", (e) => {
+    if (typed || document.activeElement !== input) return;
+    e.preventDefault();
+    input.select();
+  });
   input.addEventListener("focus", () => input.select());
   input.addEventListener("input", () => {
     typed = true;
@@ -206,7 +227,10 @@ function fcCombobox(select, words) {
         openList();
         return;
       }
-      if (e.altKey) return;
+      if (e.altKey) {
+        if (e.key === "ArrowUp") closeList();
+        return;
+      }
       const step = e.key === "ArrowDown" ? 1 : -1;
       const from = active < 0 ? (step > 0 ? -1 : rows.length) : active;
       setActive(Math.min(rows.length - 1, Math.max(0, from + step)));

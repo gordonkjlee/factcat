@@ -8,8 +8,11 @@ def field(page, select: str):
     return page.locator(f"{select} + .fc-combo .fc-combo-input").first
 
 
-def pick(page, select: str, text: str) -> None:
+def pick(page, select: str, name: str) -> None:
+    """Type the exact name and press Enter; the select must then hold that name, not a near match."""
     box = field(page, select)
     box.click()
-    page.keyboard.type(text)
+    page.keyboard.type(name)
     page.keyboard.press("Enter")
+    got = page.locator(select).first.input_value()
+    assert got == name, f"typed {name!r} into {select}, picked {got!r}"

@@ -15,7 +15,7 @@
     .fc-combo.open .fc-combo-chev { transform: translateY(-50%) rotate(180deg); }
     /* In flow under the field: the query panel scrolls and would clip an overlay. */
     .fc-combo-pop {
-      margin: 0.15rem 0 0.25rem; border: 1px solid var(--fc-line); background: var(--fc-snow);
+      margin: 0.15rem 0 0; border: 1px solid var(--fc-line); border-bottom: 0; background: var(--fc-snow);
       box-shadow: 0 4px 14px rgba(28, 25, 23, .08);
     }
     .fc-combo-pop[hidden] { display: none; }
@@ -28,10 +28,11 @@
     .fc-combo-pop li[aria-disabled="true"] { color: var(--fc-slate); cursor: not-allowed; }
     .fc-combo-pop li.active { background: var(--fc-paper); box-shadow: inset 2px 0 0 var(--fc-ochre); }
     .fc-combo-pop li strong { font-weight: 700; }
-    .fc-combo-pop li.fc-combo-group { padding: 0.4rem 0.5rem 0.1rem; font-size: 0.68rem; font-weight: 600; color: var(--fc-slate); }
-    .fc-combo-count {
-      margin: 0; padding: 0.25rem 0.5rem; border-top: 1px solid var(--fc-line);
-      font-size: 0.7rem; color: var(--fc-slate);
+    .fc-combo-pop ul[role="none"] { padding: 0; max-height: none; overflow: visible; }
+    .fc-combo-pop .fc-combo-group { padding: 0.4rem 0.5rem 0.1rem; font-size: 0.68rem; font-weight: 600; color: var(--fc-slate); }
+    /* The count is a live region, so it stays in the page; it has a box only while the list is open. */
+    .fc-combo-count { margin: 0; padding: 0; font-size: 0.7rem; color: var(--fc-slate); }
+    .fc-combo.open .fc-combo-count {
+      margin: 0 0 0.25rem; padding: 0.25rem 0.5rem; border: 1px solid var(--fc-line);
+      background: var(--fc-snow); box-shadow: 0 4px 14px rgba(28, 25, 23, .08);
     }
-    /* A row holding an open list keeps its other controls level with the field, not centred on the list. */
-    :has(> .fc-combo.open) { align-items: flex-start; }
