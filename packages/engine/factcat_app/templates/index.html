@@ -868,13 +868,9 @@ function normalizeBreakdownSlot(s) {
   };
 }
 const VALUE_ATS = ["event", "range_start", "range_end", "first_record", "latest_record"];
-function idColumn() {
-  return (document.getElementById("entity").value || "").trim();
-}
+// The server's one answer (entity_words): a label is a word in a sentence, an id column keeps its spelling.
 function entityWord() {
-  const el = document.getElementById("entity_label");
-  // A blank label falls back to the mapped id column: their word, never a guessed "user".
-  return ((el && el.value) || "").trim().toLowerCase() || idColumn();
+  return ENTITY_WORDS.labelled ? ENTITY_WORDS.one.toLowerCase() : ENTITY_WORDS.one;
 }
 // The sentences are the server's (FILTER_UI.explain); the page fills in the
 // entity, the event name and N only.
@@ -1265,6 +1261,7 @@ function paintColumns(columns) {
   document.querySelectorAll(".filter-line").forEach(syncFilterLine);
 }
 const FILTER_UI = {{ filter_ui|tojson }};
+const ENTITY_WORDS = {{ entity_words(config)|tojson }};
 {% include "components/vocab/vocab.js" %}
 {% include "components/number-format/number-format.js" %}
 {% include "components/partial-days/partial-days.js" %}
@@ -1339,9 +1336,8 @@ function readSeriesBd(host) {
   };
 }
 function applyMeasureLabels(sel) {
-  const labelled = (document.getElementById("entity_label").value || "").trim();
-  const w = labelled || idColumn();
-  const p = labelled ? ((document.getElementById("entity_label_plural").value || "").trim() || (w + "s")) : idColumn();
+  const w = ENTITY_WORDS.one;
+  const p = ENTITY_WORDS.many;
   const sql = FILTER_UI.vocab === "sql";
   for (const o of sel.options) {
     if (o.value === "total") { o.textContent = t("volume"); o.title = explainText("title_total"); }
@@ -1358,7 +1354,7 @@ function applyMeasureLabels(sel) {
     else if (o.value === "median") { o.textContent = t("property_median"); o.title = "Median of a numeric column"; }
     else if (/^active_/.test(o.value)) {
       // Spelled out in both wordings (no single SQL aggregate names a window).
-      o.textContent = t(o.value).replace("{plural}", labelled ? p.toLowerCase() : p);
+      o.textContent = t(o.value).replace("{plural}", pluralWord());
     }
     else if (o.value === "distinct") {
       o.textContent = sql ? t("property_distinct") : t("property_distinct").replace("{singular}", w);
@@ -2147,8 +2143,7 @@ function setChartFootnotes(notes) {
   el.hidden = !el.textContent;
 }
 function pluralWord() {
-  const labelled = (document.getElementById("entity_label").value || "").trim();
-  return (labelled && (document.getElementById("entity_label_plural").value || "").trim().toLowerCase()) || idColumn();
+  return ENTITY_WORDS.labelled ? ENTITY_WORDS.many.toLowerCase() : ENTITY_WORDS.many;
 }
 function syncExact() {
   const series = (typeof collectSeries === "function") ? collectSeries() : [];

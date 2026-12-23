@@ -6,6 +6,7 @@ import copy
 import errno
 import json
 import os
+import re
 import shutil
 import stat
 import threading
@@ -314,15 +315,21 @@ def entity_plural(singular: str) -> str:
     return raw + "s"
 
 
+def with_article(word: str) -> str:
+    """"a" or "an" before a word, by its first letters, any case."""
+    return ("an " if re.match(r"(?:[aeio]|u(?![sn]i|s|r))", word, re.I) else "a ") + word
+
+
 def entity_words(cfg: dict[str, Any]) -> dict[str, Any]:
     """What every screen calls the entity: the caller's label, else the
     mapped id column's own name, never a guessed word such as users."""
     label = str(cfg.get("entity_label") or "").strip()
     if label:
         many = str(cfg.get("entity_label_plural") or "").strip() or entity_plural(label)
-        return {"one": label, "many": many, "heading": many[:1].upper() + many[1:], "labelled": True}
+        return {"one": label, "many": many, "heading": many[:1].upper() + many[1:], "labelled": True,
+                "an_one": with_article(label.lower())}
     column = str(cfg.get("entity") or "").strip()
-    return {"one": column, "many": column, "heading": column, "labelled": False}
+    return {"one": column, "many": column, "heading": column, "labelled": False, "an_one": with_article(column)}
 
 
 def config_path() -> Path:

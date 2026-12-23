@@ -150,6 +150,8 @@ const FUNNEL_COPY = {{ funnel_copy|tojson }};
 const ENTITY_LABELLED = {{ ((config.entity_label or "")|trim|length > 0)|tojson }};
 // A label is a word in a sentence; an id column keeps its own spelling.
 const ENTITIES_WORD = ENTITY_LABELLED ? ENTITIES.toLowerCase() : ENTITIES;
+// An id column is one name, not a plural: "Every account_id that did ...", "An account_id that started ...".
+const ENTITY_AN = {{ entity_words(config).an_one|tojson }};
 const STEP_CAP = 10;
 const saved = Object.assign(savedRangeKeys({{ (config.funnel_range or {})|tojson }}), {
   steps: {{ (config.funnel_steps or [])|tojson }},
@@ -834,17 +836,18 @@ function captionFor(body, data) {
   const when = from === to
     ? "on " + dayLabel(from, today)
     : "between " + dayLabel(from, today) + " and " + dayLabel(to, today);
-  const head = ENTITIES + " that did step 1 " + when + ", then ";
+  const head = (ENTITY_LABELLED ? ENTITIES : "Every " + ENTITIES) + " that did step 1 " + when + ", then ";
+  const late = ENTITY_LABELLED ? ENTITIES : ENTITY_AN.charAt(0).toUpperCase() + ENTITY_AN.slice(1);
   if (body.funnel_no_limit) {
     return head + "each later step at any time after it. "
-      + ENTITIES + " that started recently may still convert.";
+      + late + " that started recently may still convert.";
   }
   const n = Number(body.funnel_window_days);
   const days = n + (n === 1 ? " day" : " days");
   const rule = head + "each later step within " + days + " of it (24-hour days).";
   // The server decides whether a window is still open.
   if (!data.provisional) return rule;
-  return rule + " " + ENTITIES + " that started in the last " + days + " may still convert.";
+  return rule + " " + late + " that started in the last " + days + " may still convert.";
 }
 
 // --- Layout: the query panel and the panes, under this screen's keys ----

@@ -39,7 +39,7 @@ from factcat.dialects import (
     json_value_sql,
     splice_placeholders,
 )
-from factcat_app.config import DEFAULTS, WAREHOUSE_KINDS, entity_words
+from factcat_app.config import DEFAULTS, WAREHOUSE_KINDS, entity_words, with_article
 import sqlglot
 from sqlglot import exp
 from .filters import (
@@ -4061,8 +4061,7 @@ def retention_entity_one(form: dict[str, Any]) -> str:
         word = _singular(retention_entities(form).lower())
     else:
         word = retention_entities(form)
-    article = "an" if re.match(r"(?:[aeio]|u(?![sn]i|s|r))", word) else "a"
-    return f"{article} {word}"
+    return with_article(word)
 
 
 def _retention_whole(

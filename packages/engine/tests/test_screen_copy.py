@@ -222,7 +222,9 @@ def test_a_blank_label_never_reads_as_a_guessed_word():
 
     assert entity_words({"entity": "account_id", "entity_label": ""}) == {
         "one": "account_id", "many": "account_id", "heading": "account_id", "labelled": False,
+        "an_one": "an account_id",
     }
+    assert entity_words({"entity": "user_id"})["an_one"] == "a user_id"
     assert entity_words({"entity": "ACCOUNT_ID", "entity_label_plural": "Users"})["many"] == "ACCOUNT_ID"
     assert entity_words({"entity": "x", "entity_label": "Kid"})["many"] == "Kids"
     # An id column keeps its own spelling in Active copy too, as the page writes it.

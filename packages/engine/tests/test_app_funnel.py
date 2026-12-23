@@ -800,7 +800,7 @@ def _caption_under_node(data: dict, browser_today: str = "1999-01-01") -> subpro
         "  constructor(...args) { if (args.length) super(...args); else super(NOW); }\n"
         "  static now() { return NOW; }\n"
         "};\n"
-        'const ENTITIES = "Accounts";\n'
+        'const ENTITIES = "Accounts";\nconst ENTITY_LABELLED = true;\nconst ENTITY_AN = "an account";\n'
         f"{functions}\n"
         f"process.stdout.write(captionFor({{funnel_window_days: 7}}, {json.dumps(data)}));"
     )
