@@ -717,9 +717,9 @@ SEPARATOR = """() => { const sep = document.getElementById("col-divider");
 def test_the_panel_edge_is_a_bare_separator_with_its_buttons_beside_it(new_page, base_url, screen, side):
     """The separator holds no buttons, its value is the panel's width, and Tab
     goes separator, fold, then the width buttons. Mutations: put the handle back
-    inside ``#col-divider``; stop setting ``aria-valuenow`` when folded; drop
-    ``syncDividerValue()`` from ``setConfigWidth``; tab the width buttons before
-    the fold -> red."""
+    inside ``#col-divider``; drop its ``aria-controls``; stop setting
+    ``aria-valuenow`` when folded; drop ``syncDividerValue()`` from
+    ``setConfigWidth``; take the fold button out of the Tab order -> red."""
     prefix = "" if screen == "events" else screen + "_"
     s = _open(new_page, base_url, screen, layout_config_side=side, **{prefix + "layout_config_px": 320})
     page = s.page
