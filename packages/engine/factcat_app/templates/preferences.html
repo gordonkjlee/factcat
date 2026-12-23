@@ -4,6 +4,7 @@
     <script src="/static/save.js"></script>
 {% endblock %}
 {% block extra_css %}
+{% include "components/mascot/mascot.css" %}
     .prefs-page {
       flex: 1;
       min-height: 0;
@@ -128,7 +129,6 @@
       width: 8rem;
       height: 8rem;
       object-fit: contain;
-      border-radius: 0.4rem;
     }
     .vocab-card span {
       font-size: 0.78rem;
@@ -166,11 +166,11 @@
   <p class="vocab-lede">Factcat will tailor its wording for you.</p>
   <div class="vocab-cards" role="radiogroup" aria-label="Wording">
     <button type="button" class="vocab-card" data-vocab="plain" aria-pressed="{{ 'true' if prefs.vocab != 'sql' else 'false' }}">
-      <img src="/static/cat-business.jpg" alt="" width="256" height="256">
+      <img class="cat-disc" src="/static/cat-business.jpg" alt="" width="256" height="256">
       <span>I'm a business user</span>
     </button>
     <button type="button" class="vocab-card" data-vocab="sql" aria-pressed="{{ 'true' if prefs.vocab == 'sql' else 'false' }}">
-      <img src="/static/cat-analyst.jpg" alt="" width="256" height="256">
+      <img class="cat-disc" src="/static/cat-analyst.jpg" alt="" width="256" height="256">
       <span>I'm an analyst familiar with SQL</span>
     </button>
   </div>
