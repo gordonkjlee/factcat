@@ -3261,17 +3261,13 @@ def test_every_page_states_the_build_it_came_from(monkeypatch, tmp_path):
         assert "/api/build" in html, page
 
 
-def test_the_cap_override_is_offered_while_an_estimate_is_in_flight(monkeypatch, tmp_path):
-    """Until the answer lands we do not know the query is under the cap, and
-    someone who knows it is not should be able to pre-authorise rather than
-    wait for a refusal round trip. The tickbox used to appear only on an
-    over-cap verdict; the pending state now feeds the same single writer.
-    Mutation: drop estimatePending from syncCostGate."""
+def test_the_estimate_pending_state_has_one_writer(monkeypatch, tmp_path):
+    """Pending is set when an estimate is sent and cleared when the latest one
+    settles or is cancelled. Whether the cap override shows while pending is
+    a browser case (test_estimate_after_run)."""
     monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
     client = TestClient(app)
     events = client.get("/events").text
-    gate = events.split("function syncCostGate")[1][:600]
-    assert "estimatePending" in gate, "the gate does not consider a pending estimate"
     assert events.count("function setEstimatePending") == 1
     assert "setEstimatePending(true)" in events
     assert "if (gen === estimateGen) setEstimatePending(false);" in events

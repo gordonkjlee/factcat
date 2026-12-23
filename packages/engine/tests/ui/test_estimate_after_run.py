@@ -8,7 +8,9 @@ a chip that kept the old figure reads the old range's bytes.
 Mutations that must fail: drop the re-ask after a run in any screen's submit
 handler (``test_a_change_then_run_at_once_still_prices_the_changed_form``);
 drop its cap-refusal check (``!(capBlock && capBlock.key === key)``)
-(``test_a_run_the_cap_refused_stays_blocked``).
+(``test_a_run_the_cap_refused_stays_blocked``); show ``#cap-override`` while
+``estimatePending`` in any screen's ``syncCostGate``
+(``test_run_over_the_limit_waits_for_a_figure_over_it``).
 """
 
 from __future__ import annotations
@@ -113,5 +115,28 @@ def test_a_run_the_cap_refused_stays_blocked(new_page, base_url, screen):
     page.wait_for_timeout(1500)
     assert "Estimating…" not in page.evaluate("() => window.__chip")
     assert page.inner_text("#run-estimate").startswith("~20\u00a0GB")
+    assert page.is_disabled("#run")
+    assert errors == []
+
+
+@pytest.mark.parametrize("screen", ["events", "funnel", "retention"])
+def test_run_over_the_limit_waits_for_a_figure_over_it(new_page, base_url, screen):
+    """Beside "Estimating…" the tickbox reads as a verdict nobody has reached."""
+    page, errors = _open(new_page, base_url, screen, under_cap=True)
+    held = []
+    page.unroute("**/api/estimate" if screen == "events" else f"**/api/{screen}/estimate")
+    page.route("**/api/estimate" if screen == "events" else f"**/api/{screen}/estimate",
+               lambda r: held.append(r))
+    page.select_option("#range_choice", "last:90:day")
+    page.wait_for_function("document.getElementById('run-estimate').textContent === 'Estimating…'")
+    page.wait_for_timeout(300)
+    assert held, "the estimate was not sent"
+    assert page.is_hidden("#cap-override")
+    assert page.is_enabled("#run")
+
+    held[-1].fulfill(status=200, content_type="application/json", body=json.dumps(
+        {"ok": True, "bytes": 20 * GIB, "cap": 10 * GIB, "over_cap": True}))
+    page.wait_for_function("() => !document.getElementById('cap-override').hidden")
+    assert page.is_visible("#cap-override")
     assert page.is_disabled("#run")
     assert errors == []
