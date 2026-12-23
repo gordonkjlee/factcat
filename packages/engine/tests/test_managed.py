@@ -529,7 +529,7 @@ def test_a_snowflake_index_from_before_the_instant_changed_is_rebuilt():
     config_fingerprint."""
     form = _form("snowflake")
     before = _registry(form)
-    del before["fp"]["instant"]
+    before["fp"].pop("instant", None)
     plan = build_plan({**form, "managed_tables": before}, _Run(), now=NOW, allow_probe=True)
     assert plan.columns[0].action == "rebuild"
     assert "instant" not in config_fingerprint(_form())
