@@ -14,7 +14,7 @@ Mutations that must fail:
 - a lower row's colours left below the list's fold -> test_a_lower_rows_colours_open_in_view
 - arrows that choose as they move -> test_arrowing_across_colours_moves_no_other_line
 - a focus ring wider than the gap between colours less a neighbour's own outward paint (an outline or outer shadow), or the palette's padding -> test_a_focused_colours_ring_clears_its_neighbours
-- a focus ring that touches the swatch, or whose inner band is close to the ring or the swatch -> test_the_focus_ring_stands_apart_from_every_colour
+- a focus ring that touches the swatch, or whose inner band is see-through or not the menu's background -> test_the_focus_ring_stands_apart_from_every_colour
 """
 
 from __future__ import annotations
@@ -347,13 +347,15 @@ def test_a_focused_colours_ring_clears_its_neighbours(new_page, base_url):
 _BANDS = r"""() => {
   const el = document.activeElement, cs = getComputedStyle(el);
   const rgb = (c) => c.match(/[\d.]+/g).slice(0, 3).map(Number);
+  const opaque = (c) => c.startsWith("rgb(");
   let edge = rgb(cs.backgroundColor), inset = false, reach = 0;
   const bands = [];
   for (const m of cs.boxShadow.matchAll(/(rgba?\([^)]*\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+([\d.]+)px\s+(-?[\d.]+)px(\s+inset)?/g)) {
     if (m[6]) { if (!inset) edge = rgb(m[1]); inset = true; }
-    else if (+m[5] > reach) { bands.push({colour: rgb(m[1]), width: +m[5] - reach}); reach = +m[5]; }
+    else if (+m[5] > reach) { bands.push({colour: rgb(m[1]), width: +m[5] - reach, solid: opaque(m[1]) && !+m[2] && !+m[3] && !+m[4]}); reach = +m[5]; }
   }
-  return {c: el.dataset.c, checked: el.getAttribute("aria-checked"), edge, bands};
+  return {c: el.dataset.c, checked: el.getAttribute("aria-checked"), edge, bands,
+          menu: rgb(getComputedStyle(el.closest(".format-body")).backgroundColor)};
 }"""
 
 
@@ -388,6 +390,8 @@ def test_the_focus_ring_stands_apart_from_every_colour(new_page, base_url, theme
     for s in seen:
         assert len(s["bands"]) >= 2, s
         inner, ring = s["bands"][0], s["bands"][-1]
+        # See-through, shifted or blurred, a band lets the ochre behind it touch the colour.
+        assert all(b["solid"] for b in s["bands"]) and inner["colour"] == s["menu"], s
         assert inner["width"] >= 2 and ring["width"] >= 2, s
         assert _contrast(ring["colour"], inner["colour"]) >= 3, s
         # The palette's lightest blue is a little over 2:1 on the light menu itself.
