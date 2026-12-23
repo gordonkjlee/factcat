@@ -12,6 +12,7 @@ Mutations that must fail:
 - the count line inside the hidden panel -> test_the_count_line_is_a_live_region_that_is_always_there
 - group headings as loose rows -> test_a_group_is_a_group_named_by_its_heading
 - a click on a focused field leaves the shown name to be typed after -> test_a_click_on_a_focused_field_starts_a_fresh_search
+- the first key after a pick typed into the picked name -> test_a_second_search_straight_after_a_pick_starts_afresh
 """
 
 from __future__ import annotations
@@ -299,4 +300,13 @@ def test_a_click_on_a_focused_field_starts_a_fresh_search(new_page, base_url):
     page = ev.page
     page.click(".event-card .add-card-filter")
     pick(page, ".filter-line .filter-column", "region")
+    assert ev.errors == []
+
+
+def test_a_second_search_straight_after_a_pick_starts_afresh(new_page, base_url):
+    """After Enter the field keeps focus; a click and typing there must search, not edit the name."""
+    ev = _events(new_page, base_url)
+    page = ev.page
+    pick(page, CARD, "report_shared")
+    pick(page, CARD, "member_opened")
     assert ev.errors == []

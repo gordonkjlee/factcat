@@ -5,6 +5,7 @@
 {% endblock %}
 {% block extra_css %}
 {% include "components/mascot/mascot.css" %}
+{% include "components/combobox/combobox.css" %}
     .prefs-page {
       flex: 1;
       min-height: 0;
@@ -261,6 +262,9 @@
 </div>
 <script>
 const form = document.getElementById("f");
+{% include "components/combobox/combobox.js" %}
+// Hundreds of zones take typing; the short lists here stay native.
+fcComboboxes(form, [["#reporting_timezone", { one: "time zone", many: "time zones" }]]);
 const vocabEl = document.getElementById("vocab");
 const themeEl = document.getElementById("theme");
 const themeBtn = document.getElementById("theme-btn");
