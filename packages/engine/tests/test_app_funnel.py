@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
@@ -29,6 +28,7 @@ from factcat_app.query import (
     funnel_spec_from_form,
     funnel_sql_from_form,
 )
+from tests._node import require_node
 
 
 def _form(**extra):
@@ -802,17 +802,11 @@ def _caption_under_node(data: dict, browser_today: str = "1999-01-01") -> subpro
         f"process.stdout.write(captionFor({{funnel_window_days: 7}}, {json.dumps(data)}));"
     )
     return subprocess.run(
-        [shutil.which("node"), "-e", script],
+        [require_node(), "-e", script],
         capture_output=True, text=True, encoding="utf-8",
     )
 
 
-_NEEDS_NODE = pytest.mark.skipif(
-    shutil.which("node") is None, reason="node runs the page's own functions"
-)
-
-
-@_NEEDS_NODE
 def test_page_captions_the_last_day_the_server_sent():
     """Mutation that must fail: fall back to the browser's today when
     ``range_last`` is missing."""
@@ -831,7 +825,6 @@ def test_page_captions_the_last_day_the_server_sent():
 _MAY = "may still convert"
 
 
-@_NEEDS_NODE
 @pytest.mark.parametrize("provisional", [True, False])
 def test_page_says_may_still_convert_only_when_the_server_does(provisional):
     """Mutation that must fail: decide from the range's last day and today."""
@@ -927,7 +920,6 @@ def test_run_sends_provisional_from_its_one_clock_reading(monkeypatch):
     assert client.post("/api/funnel/run", json=_closed_on("2026-11-10", 7)).json()["provisional"] is False
 
 
-@_NEEDS_NODE
 @pytest.mark.parametrize(
     ("asked_on", "browser_today", "when"),
     [
@@ -943,7 +935,6 @@ def test_page_prints_the_year_against_the_servers_day(asked_on, browser_today, w
     assert f"{when};" in got.stdout, got.stdout
 
 
-@_NEEDS_NODE
 def test_page_does_not_caption_without_the_servers_day():
     got = _caption_under_node({"range_first": "2026-11-12", "range_last": "2026-11-18"})
     assert got.returncode != 0 and got.stdout == ""
