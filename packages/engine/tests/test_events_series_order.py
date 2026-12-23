@@ -323,7 +323,7 @@ def test_saved_cards_reload_as_saved(monkeypatch, tmp_path):
 )
 def test_a_card_keeps_its_colour_when_another_comes_back_empty(order, rows, want):
     source = _page_source()
-    assert "SERIES_COLORS[slots[i] % SERIES_COLORS.length]" in _js_function(source, "drawChart")
+    assert "lineColor(name, slots[i])" in _js_function(source, "drawChart")
     script = "\n".join(
         [
             "let tableRows = [];",

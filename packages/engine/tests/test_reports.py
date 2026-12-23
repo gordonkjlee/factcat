@@ -1467,3 +1467,18 @@ def test_a_chart_saved_before_the_legend_settings_has_the_default_legend():
     hidden = {**old, "chart_legend": "hide"}
     assert not reports.same_form("events", old, hidden)
     assert reports.same_form("events", hidden, {**hidden, "chart_legend_position": "bottom", "chart_legend_order": "za"})
+
+
+def test_only_a_picked_colour_marks_a_report_changed():
+    """A run remembers colours by itself; that is not a change. A pick is.
+
+    Mutation: compare the whole colour map in the essence -> red.
+    """
+    old = dict(LEGACY)
+    auto = {"team": {"c": 2, "seen": "2026-12-23T10:00:00Z"}, "free": {"c": 1, "seen": "2026-12-23T10:00:00Z"}}
+    assert reports.same_form("events", old, {**old, "chart_series_colors": auto})
+    picked = {**auto, "team": {"c": 7, "picked": True, "auto": 2, "seen": "2026-12-23T10:00:00Z"}}
+    assert not reports.same_form("events", old, {**old, "chart_series_colors": picked})
+    assert reports.same_form("events", {**old, "chart_series_colors": picked},
+                             {**old, "chart_series_colors": {**picked, "pro": {"c": 4, "seen": "x"}}})
+    assert reports.same_form("events", old, {**old, "chart_series_colors": "not a map"})

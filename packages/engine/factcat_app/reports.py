@@ -350,6 +350,7 @@ def _events_essence(form: dict[str, Any]) -> dict[str, Any]:
                   form.get("chart_axis_format") or form.get("chart_value_format"), form.get("chart_grid"),
                   form.get("chart_y_scale") or "linear"],
         "legend": _legend(form),
+        "colours": _picked_colours(form),
         "labels": _on(form.get("chart_labels")),
         "top_n": form.get("top_n"),
         "other": _on(form.get("include_other")),
@@ -363,6 +364,15 @@ def _legend(form: dict[str, Any]) -> list[Any]:
     if show == "hide":
         return [show]
     return [show, form.get("chart_legend_position") or "top", form.get("chart_legend_order") or "largest"]
+
+
+def _picked_colours(form: dict[str, Any]) -> dict[str, Any]:
+    """Only a colour someone chose: the ones a run remembers by itself are not a change."""
+    raw = form.get("chart_series_colors")
+    if not isinstance(raw, dict):
+        return {}
+    return {str(name): entry.get("c") for name, entry in raw.items()
+            if isinstance(entry, dict) and entry.get("picked")}
 
 
 def _when(form: dict[str, Any], grain: str) -> dict[str, Any]:

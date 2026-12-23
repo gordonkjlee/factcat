@@ -947,6 +947,9 @@ CONTROLS = [
     ("show other", lambda p: p.uncheck("#include_other")),
     ("break down each series", lambda p: p.check("#breakdown_by_series")),
     ("time grain", lambda p: p.select_option("#grain", "week")),
+    # The list of lines exists only once a chart is drawn, so this step runs first.
+    ("line colour", lambda p: (p.click("#run"), p.wait_for_selector("#line-colour-list li", state="attached"), p.click("#format-pop > summary"),
+                               p.click("#line-colour-list li button.line-colour"), p.click('#line-colour-list .palette-swatch[data-c="5"]'))),
 ]
 
 
@@ -984,7 +987,7 @@ def test_every_kind_of_control_on_events_marks_the_report_changed(new_page, base
         page.click("#report-save")
         _wait_state(page, "Saved ")
     assert broken == [] and missed == [], (broken, missed)
-    assert ev.run_calls == [] and ev.errors == []
+    assert len(ev.run_calls) == 1 and ev.errors == []
 
 
 def test_save_as_new_is_named_as_the_copy_and_ready_to_rename(new_page, base_url):
