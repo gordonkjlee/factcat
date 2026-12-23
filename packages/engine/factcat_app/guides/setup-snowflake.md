@@ -84,7 +84,7 @@ Must be an **event time**, not a calendar DATE and not a TIME-of-day.
 
 | Type | What Snowflake stores | Factcat |
 |---|---|---|
-| `TIMESTAMP_TZ` | UTC + the **offset** from the value (not the IANA name) | Instant. Reporting timezone is whose midnight is a day. |
+| `TIMESTAMP_TZ` | UTC + the **offset** from the value (not the IANA name) | Instant: each value's own offset is kept, whatever the session `TIMEZONE`. Reporting timezone is whose midnight is a day. |
 | `TIMESTAMP_LTZ` | UTC. Session `TIMEZONE` decides how it displays, and any cast between it and a wall clock | Instant. Same. |
 | `TIMESTAMP_NTZ` / `DATETIME` | Wall-clock numbers, **no zone** | Pick the zone those numbers are in (shown under Timestamp). |
 | Bare `TIMESTAMP` | Alias; default mapping is NTZ | Treat as NTZ. |
@@ -92,7 +92,9 @@ Must be an **event time**, not a calendar DATE and not a TIME-of-day.
 
 `CONVERT_TIMEZONE` with two arguments is for instants (TZ/LTZ). NTZ
 needs three arguments (source zone, target zone, value). We do not rely
-on the session `TIMEZONE` for NTZ. TIMESTAMP_TZ, TIMESTAMP_LTZ, and Unix
+on the session `TIMEZONE` for NTZ. Every kind becomes the same instant
+before a report counts it, so a chart, a funnel and a retention table come
+out the same in any session `TIMEZONE`. TIMESTAMP_TZ, TIMESTAMP_LTZ, and Unix
 epochs do not show a timezone picker.
 
 **Reporting timezone** is whose midnight is a “day”, and whose Monday is
