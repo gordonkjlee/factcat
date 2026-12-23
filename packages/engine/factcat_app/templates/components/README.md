@@ -17,7 +17,7 @@ and uploads it in the `ui-screenshots` artifact.
 
 | Component | For | Page supplies | Used by |
 |---|---|---|---|
-| [mascot](mascot/) | The chart's empty state: one cat whose pose follows the query state, in a cream disc (`.cat-disc`) on either theme | `setChartEmpty(kind)`, `#chart-empty`, `#waiting-cat`, `#empty-copy` | index.html (Events), funnel.html, retention.html; reports.html (mascot.css only) |
+| [mascot](mascot/) | The chart's empty state: one cat whose pose follows the query state, in a cream disc (`.cat-disc`) on either theme | `setChartEmpty(kind)`, `#chart-empty`, `#waiting-cat`, `#empty-copy` | index.html (Events), funnel.html, retention.html; preferences.html and reports.html (mascot.css only) |
 | [estimate-chip](estimate-chip/) | Bytes a run would scan, with a gauge against the job cap | `#run-estimate-wrap`, `#run-estimate`, `#run-estimate-bar`, `#run-estimate-fill`, `#bytes_cap_gb` | index.html (Events), funnel.html, retention.html |
 | [mapping-fields](mapping-fields/) | Hidden inputs carrying the Setup mapping and Preferences into a report's form | route context `config`, `prefs` | index.html (Events), funnel.html, retention.html |
 | [mapping-checks](mapping-checks/) | Write-destination and location readiness per warehouse kind | the mapping-fields inputs | index.html (Events), funnel.html, retention.html |
@@ -32,6 +32,7 @@ and uploads it in the `ui-screenshots` artifact.
 | [report-pane](report-pane/) | A result pane: chevron and head-click collapse, copy and download, the chart's height divider, the SQL pane | `setPaneOpen(name, open, persist)`, `syncRowDivider()`, `exportFootnotes()` (the lines the PNG draws under the chart), `chart`, `titleEl` (from chart-title), `setError`, `{% set pane %}`, `{% set pane_label %}` | index.html (Events), funnel.html, retention.html |
 | [cfg-section](cfg-section/) | A titled section of the query panel with a static head and its actions | none | index.html (Events), funnel.html, retention.html |
 | [event-card](event-card/) | The card a series, step or condition sits in, and the labelled add control under the cards | `{% set add_id %}`, `{% set add_label %}` for the add control; the card shell styles add the number, order arrows and SQL condition a step or retention card has | index.html (Events), funnel.html, retention.html |
+| [partial-days](partial-days/) | The days a cut-short period covers, written short for a tooltip or footnote (`daysText`); the server sends the span | none | index.html (Events) |
 | [volume-pane](volume-pane/) | Event volume: rows per charted event per period, under the chart | the Events run machinery (`payload`, `estimateKey`, `syncCostGate`, …; full list in the contract) | index.html (Events) |
 | [info-tip](info-tip/) | A help (i) beside a control's label, opening a toggletip in flow under the control; one open at a time, Esc closes | `appendMarked`; the page fills a tip's text on `info-tip-open` | index.html (Events) |
 | [chart-subtitle](chart-subtitle/) | The line under a chart's title: the server's clauses for what was counted, at most two lines | `FILTER_UI`, `#chart-subtitle`; clauses from `chart_subtitle` in the run response | index.html (Events), funnel.html, retention.html |

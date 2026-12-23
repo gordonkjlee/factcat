@@ -220,7 +220,7 @@ def test_week_part_follows_the_week_start(kind, needle, sqlglot_warnings):
     assert needle in sql, sql
 
 
-SF_INSTANT = "CONVERT_TIMEZONE('EUROPE/BERLIN', OCCURRED_AT)"
+SF_INSTANT = "CAST(CONVERT_TIMEZONE('EUROPE/BERLIN', OCCURRED_AT) AS TIMESTAMP_NTZ)"
 
 
 @pytest.mark.parametrize(
@@ -491,4 +491,7 @@ def test_a_snowflake_instant_column_takes_its_date_parts_in_utc(sqlglot_warnings
            "op": "is", "value": "Monday"}
     sql = _flat(events_sql_from_form(_form("snowflake", filters=[row])))
     assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
-    assert "(DAYOFWEEKISO(CAST(CONVERT_TIMEZONE('UTC', RENEWED_AT) AS DATE)) - 1) = 0" in sql, sql
+    assert (
+        "(DAYOFWEEKISO(CAST(CAST(CONVERT_TIMEZONE('UTC', RENEWED_AT) AS TIMESTAMP_NTZ) AS DATE)) - 1) = 0"
+        in sql
+    ), sql

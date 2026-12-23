@@ -1255,6 +1255,7 @@ def test_without_a_comparison_the_run_is_what_it_was(api):
         "sql": sent,
         "active_note": None,
         "rows": [dict(row, incomplete=False) for row in PLAIN_ROWS],
+        "partial_days": {},
         "series_order": [],
         "series_names": [],
         "subtitle": [],

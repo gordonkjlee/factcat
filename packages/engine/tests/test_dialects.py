@@ -29,6 +29,7 @@ from factcat._emit import GRID_RELATION, transpile_with_grid
 from factcat.events import shared_top_labels_sql
 from factcat.dialects import (
     as_instant,
+    instant_revision,
     create_or_replace_relation,
     set_relation_comment,
     hour_trunc,
@@ -485,10 +486,17 @@ def test_retention_elapsed_clock_uses_a_unit_every_dialect_accepts(dialect):
         assert "MICROSECOND" not in sql and "NANOSECOND" not in sql
 
 
-def test_snowflake_elapsed_days_keep_the_operands_and_count_milliseconds():
-    """Pins Snowflake's shape: no operand cast, a millisecond DATEDIFF."""
+def test_snowflake_elapsed_days_read_each_operand_through_an_epoch():
+    """DATEDIFF meets a DATE and a zoned timestamp at the session zone's
+    midnight (seen on a live account), so each operand goes through an epoch
+    and a DATE is midnight UTC, as on BigQuery.
+    Mutation: drop the Snowflake branch of ``elapsed_operand`` -> red."""
     sql = "".join(retention_sql(RETENTION, dialect="snowflake").split()).upper()
-    assert "DATEDIFF(MILLISECOND,C.COHORT_TS,B.FC_EVENT_TS)" in sql
+    operand = "TO_TIMESTAMP_NTZ(DATE_PART(EPOCH_MILLISECOND,DATEADD(MILLISECOND,0,{})),3)"
+    assert (
+        f"DATEDIFF(MILLISECOND,{operand.format('C.COHORT_TS')},"
+        f"{operand.format('B.FC_EVENT_TS')})"
+    ) in sql
 
 
 def test_postgres_elapsed_days_subtract_epochs_with_no_naive_cast():
@@ -1349,3 +1357,52 @@ def test_generated_sql_carries_no_maintainer_comments(dialect):
         funnel_sql(FUNNEL, dialect=dialect),
     ):
         assert "--" not in sql and "/*" not in sql
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        ("instant", "CONVERT_TIMEZONE('UTC', occurred_at)"),
+        ("utc", "CONVERT_TIMEZONE('UTC', TO_TIMESTAMP_TZ(DATE_PART(EPOCH_NANOSECOND, "
+                "CAST(occurred_at AS TIMESTAMP_NTZ)), 9))"),
+        ("", "CONVERT_TIMEZONE('UTC', TO_TIMESTAMP_TZ(DATE_PART(EPOCH_NANOSECOND, "
+             "CAST(occurred_at AS TIMESTAMP_NTZ)), 9))"),
+        ("America/New_York", "CONVERT_TIMEZONE('UTC', TO_TIMESTAMP_TZ(DATE_PART("
+                             "EPOCH_NANOSECOND, CONVERT_TIMEZONE('America/New_York', 'UTC', "
+                             "occurred_at)), 9))"),
+        ("unix_ms", "CONVERT_TIMEZONE('UTC', TO_TIMESTAMP_TZ(occurred_at, 3))"),
+    ],
+)
+def test_snowflake_as_instant_is_a_timestamp_tz_at_utc(kind, expected):
+    """A cast to Snowflake's TIMESTAMP is NTZ and drops a TIMESTAMP_TZ's
+    offset; every later conversion then reads the wall clock in the session's
+    zone. Each kind stays an instant, and a wall clock gets there through an
+    epoch, so no step reads the session's TIMEZONE. Proven live in two session
+    zones (tests/live/test_live_snowflake.py, every reader of the event time).
+
+    Mutation: return CAST(expr AS TIMESTAMP) for the instant kind -> red."""
+    assert as_instant("occurred_at", "snowflake", kind) == expected
+
+
+def test_snowflake_hour_bounds_on_a_utc_wall_clock_are_wall_clocks():
+    """Snowflake compares TIMESTAMP_NTZ with TIMESTAMP_TZ by reading the NTZ in
+    the session's zone, so a bound on a UTC wall-clock column must be NTZ too;
+    and the three-argument CONVERT_TIMEZONE refuses a TIMESTAMP_TZ outright."""
+    ago = splice_placeholders("factcat_hours_ago(24, 'Europe/Berlin', 'utc')", "snowflake")
+    assert ago == (
+        "DATEADD('hour', -24, CAST(CONVERT_TIMEZONE('UTC', CURRENT_TIMESTAMP()) "
+        "AS TIMESTAMP_NTZ))"
+    )
+    start = splice_placeholders("factcat_current_hour_start('Europe/Berlin', 'utc')", "snowflake")
+    assert start == (
+        "CAST(CONVERT_TIMEZONE('UTC', DATE_TRUNC('HOUR', "
+        "CONVERT_TIMEZONE('Europe/Berlin', CURRENT_TIMESTAMP()))) AS TIMESTAMP_NTZ)"
+    )
+
+
+def test_only_snowflake_names_a_new_instant():
+    """A managed table recorded the old instant type; the fingerprint names
+    the new one so that table is rebuilt, and only on the warehouse whose
+    type changed."""
+    assert instant_revision("snowflake") == "timestamp_tz"
+    assert instant_revision("bigquery") is None

@@ -436,9 +436,20 @@ _EXPLAIN_COMMON: dict[str, Any] = {
     # The export's own: on screen the partial point's tooltip says it.
     "foot_partial": "The last point is still in progress, up to today.",
     "foot_partial_hour": "The last point is still in progress, up to this hour.",
+    # A past period the range cuts short; {days} is the days it covers.
+    "foot_partial_days": "The {period} of {at} covers only {days}.",
     # The chart's y scale: what the current choice does, and what a log scale left out.
     "desc_scale_linear": "",
     "desc_scale_log10": "Each labelled line is ten times the one below. Values at 0 or below are left out.",
+    "desc_scale_asinh": "Like a log scale, but 0 and negative values still have a place (asinh).",
+    # The chart's legend and the order of its lines: what a choice does, where its name does not say it.
+    "desc_legend_auto": "The legend shows when the chart has more than one line or compares an earlier period.",
+    "desc_legend_show": "",
+    "desc_legend_hide": "",
+    "desc_order_largest": "Lines with the biggest total come first.",
+    "desc_order_smallest": "",
+    "desc_order_az": "",
+    "desc_order_za": "",
     "note_scale_left_one": "1 {unit} at 0 or below is left out, because a log scale has no place for it. To show it, choose Scale \u201cLog, keeps zero\u201d under Format.",
     "note_scale_left": "{n} {units} at 0 or below are left out, because a log scale has no place for them. To show them, choose Scale \u201cLog, keeps zero\u201d under Format.",
     # Events' Measure choices, on hover. The page fills {entities} and {entity}.
