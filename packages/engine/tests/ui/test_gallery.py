@@ -327,6 +327,24 @@ def _event_card(g, theme, shot):
     _no_errors(errors)
 
 
+@case("combobox")
+def _combobox(g, theme, shot):
+    names = ["report_created", "report_deleted", "report_shared", "signup_completed", "invoice_paid"]
+    ev = _events_page(g, theme, {**MAPPING, "event_names": names})
+    page = ev.page
+    field = ".event-card .event-card-name + .fc-combo .fc-combo-input"
+    shot(page, "closed", "The event field, closed", ".event-card-head")
+    page.click(field)
+    shot(page, "open", "Open: every event, the current one in bold, a count under the list", ".event-card-head")
+    page.keyboard.type("report")
+    shot(page, "typed", "Typing narrows the list; the match is bold and Enter picks the first", ".event-card-head")
+    page.keyboard.press("Control+A")
+    page.keyboard.type("xyz")
+    shot(page, "none", "Nothing matches: the list says so and the value stays", ".event-card-head")
+    page.keyboard.press("Escape")
+    _no_errors(ev.errors)
+
+
 @case("volume-pane")
 def _volume_pane(g, theme, shot):
     ev = _events_page(g, theme, {**MAPPING, "pane_volume_open": True})

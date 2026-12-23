@@ -47,6 +47,7 @@ from factcat_app import prefs as prefs_mod
 from factcat_app import reports
 from factcat_app.config import load, save
 
+from .combo import pick
 from .test_volume_pane import MAPPING, _open, _run_answer, _volume_answer
 
 pytestmark = pytest.mark.ui
@@ -932,13 +933,13 @@ CONTROLS = [
     ("chart title", lambda p: (p.fill("#chart-title", "Typed"), p.press("#chart-title", "Tab"))),
     ("reset title", lambda p: p.click("#reset-title")),
     ("measure", lambda p: p.select_option(".event-card .series-measure", "total")),
-    ("event", lambda p: p.select_option(".event-card .event-card-name", "invoice_paid")),
-    ("add filter", lambda p: (p.click(".event-card .add-card-filter"), p.select_option(".filter-line .filter-column", "plan"), p.fill(".filter-line .filter-value", "pro"), p.press(".filter-line .filter-value", "Tab"))),
+    ("event", lambda p: pick(p, ".event-card .event-card-name", "invoice_paid")),
+    ("add filter", lambda p: (p.click(".event-card .add-card-filter"), pick(p, ".filter-line .filter-column", "plan"), p.fill(".filter-line .filter-value", "pro"), p.press(".filter-line .filter-value", "Tab"))),
     ("filter value", lambda p: (p.fill(".filter-line .filter-value", "team"), p.press(".filter-line .filter-value", "Tab"))),
     ("filter operator", lambda p: p.select_option(".filter-line .filter-op", index=1)),
     ("add series", lambda p: p.click("#add-event")),
     ("remove series", lambda p: p.click(".event-card:last-child .event-card-remove")),
-    ("break down by", lambda p: p.select_option("#breakdown_column", "plan")),
+    ("break down by", lambda p: pick(p, "#breakdown_column", "plan")),
     ("value at", lambda p: p.select_option('.breakdown-slot[data-slot="0"] .bd-value-at', "range_end")),
     ("top N", lambda p: (p.fill("#top_n", "5"), p.press("#top_n", "Tab"))),
     ("show other", lambda p: p.uncheck("#include_other")),

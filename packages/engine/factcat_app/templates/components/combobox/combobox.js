@@ -1,0 +1,253 @@
+{#- A long list you can type into: the text narrows it to the names that contain it, in any case, with
+    the match in bold. It sits over a real select that stays in the page, hidden, so the select's name,
+    value, change events and the saved form are unchanged; typed text is never a value. WAI-ARIA
+    combobox with a listbox, opened in flow under the field.
+    Requires: none
+    Provides: fcCombobox, fcComboboxes, .fc-combo
+    Used by: index.html
+-#}
+let fcComboSeq = 0;
+const FC_SELECT_VALUE = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+const FC_SELECT_INDEX = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "selectedIndex");
+// A row that is a mode, not a name ((none), (any event), SQL expression…) always shows, first.
+function fcComboSpecial(opt) {
+  return opt.value === "" || opt.value.startsWith("__");
+}
+// words: {one: "event", many: "events"}, what the list holds, for its count line.
+function fcCombobox(select, words) {
+  if (select.fcCombo) return select.fcCombo;
+  const id = "fc-combo-" + (++fcComboSeq);
+  const box = document.createElement("div");
+  box.className = "fc-combo";
+  box.innerHTML = '<div class="fc-combo-field"><input type="text" class="fc-combo-input" role="combobox"'
+    + ' aria-autocomplete="list" aria-expanded="false" autocomplete="off" spellcheck="false">'
+    + '<svg class="fc-combo-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"'
+    + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div>'
+    + '<div class="fc-combo-pop" hidden><ul role="listbox"></ul><p class="fc-combo-count" role="status"></p></div>';
+  const input = box.querySelector("input");
+  const pop = box.querySelector(".fc-combo-pop");
+  const list = box.querySelector("ul");
+  const count = box.querySelector(".fc-combo-count");
+  input.id = id + "-input";
+  list.id = id + "-list";
+  input.setAttribute("aria-controls", list.id);
+  const label = select.id ? document.querySelector('label[for="' + CSS.escape(select.id) + '"]') : null;
+  if (label) {
+    if (!label.id) label.id = id + "-label";
+    input.setAttribute("aria-labelledby", label.id);
+    list.setAttribute("aria-labelledby", label.id);
+    // The label points at the hidden select; a click on its words lands in the field.
+    label.addEventListener("click", (e) => {
+      if (e.target.closest("button, a, input, select")) return;
+      e.preventDefault();
+      input.focus();
+    });
+  } else {
+    const name = select.getAttribute("aria-label") || "";
+    input.setAttribute("aria-label", name);
+    list.setAttribute("aria-label", name);
+  }
+  const wasFocused = document.activeElement === select;
+  select.after(box);
+  select.classList.add("fc-combo-native");
+  select.tabIndex = -1;
+
+  let open = false;
+  let typed = false;
+  let active = -1;
+  let rows = [];
+  const shown = () => {
+    const opt = select.options[FC_SELECT_INDEX.get.call(select)];
+    return opt ? opt.textContent : "";
+  };
+  function sync() {
+    box.hidden = select.hidden;
+    input.disabled = select.disabled;
+    if (!typed) input.value = shown();
+    if (open && (select.hidden || select.disabled)) closeList();
+    else if (open) render();
+  }
+  // Pages set the value from script, which fires nothing: the field follows every way in.
+  Object.defineProperty(select, "value", {
+    configurable: true,
+    get() { return FC_SELECT_VALUE.get.call(this); },
+    set(v) { FC_SELECT_VALUE.set.call(this, v); sync(); },
+  });
+  Object.defineProperty(select, "selectedIndex", {
+    configurable: true,
+    get() { return FC_SELECT_INDEX.get.call(this); },
+    set(v) { FC_SELECT_INDEX.set.call(this, v); sync(); },
+  });
+  select.focus = (opts) => input.focus(opts);
+  new MutationObserver(sync).observe(select, {
+    childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "disabled"],
+  });
+
+  function optionRow(opt, query) {
+    const li = document.createElement("li");
+    li.id = id + "-o" + opt.index;
+    li.setAttribute("role", "option");
+    li.dataset.index = String(opt.index);
+    li.setAttribute("aria-selected", String(opt.index === FC_SELECT_INDEX.get.call(select)));
+    if (opt.disabled) li.setAttribute("aria-disabled", "true");
+    const text = opt.textContent;
+    const at = query ? text.toLowerCase().indexOf(query) : -1;
+    if (at < 0) {
+      li.textContent = text;
+    } else {
+      const strong = document.createElement("strong");
+      strong.textContent = text.slice(at, at + query.length);
+      li.append(text.slice(0, at), strong, text.slice(at + query.length));
+    }
+    return li;
+  }
+  function render() {
+    const raw = typed ? input.value.trim() : "";
+    const query = raw.toLowerCase();
+    const hit = (opt) => !query || opt.textContent.toLowerCase().includes(query);
+    list.innerHTML = "";
+    const parts = [];
+    for (const child of select.children) {
+      if (child.tagName === "OPTION" && fcComboSpecial(child)) list.appendChild(optionRow(child, ""));
+      else parts.push(child);
+    }
+    let total = 0;
+    let matched = 0;
+    for (const part of parts) {
+      if (part.tagName === "OPTION") {
+        total += 1;
+        if (hit(part)) {
+          matched += 1;
+          list.appendChild(optionRow(part, query));
+        }
+        continue;
+      }
+      const opts = [...part.children].filter((o) => o.tagName === "OPTION");
+      total += opts.length;
+      const kept = opts.filter(hit);
+      if (!kept.length) continue;
+      matched += kept.length;
+      const head = document.createElement("li");
+      head.className = "fc-combo-group";
+      head.setAttribute("role", "presentation");
+      head.textContent = part.label;
+      list.appendChild(head);
+      kept.forEach((opt) => list.appendChild(optionRow(opt, query)));
+    }
+    rows = [...list.querySelectorAll('[role="option"]')];
+    const one = (words && words.one) || "item";
+    const many = (words && words.many) || "items";
+    if (query && !matched) count.textContent = "No " + one + " contains \u201c" + raw + "\u201d.";
+    else if (query) count.textContent = matched + " of " + total + " " + (total === 1 ? one : many);
+    else count.textContent = total + " " + (total === 1 ? one : many);
+    // Typing puts the first matching name under Enter; opening puts the current value there.
+    const current = rows.findIndex((li) => li.getAttribute("aria-selected") === "true");
+    const firstHit = rows.findIndex((li) => !fcComboSpecial(select.options[Number(li.dataset.index)]));
+    setActive(query ? firstHit : current);
+  }
+  function setActive(i) {
+    rows.forEach((li) => li.classList.remove("active"));
+    active = i >= 0 && i < rows.length ? i : -1;
+    if (active < 0) {
+      input.removeAttribute("aria-activedescendant");
+      return;
+    }
+    rows[active].classList.add("active");
+    input.setAttribute("aria-activedescendant", rows[active].id);
+    rows[active].scrollIntoView({ block: "nearest" });
+  }
+  function openList() {
+    if (open || select.hidden || select.disabled) return;
+    open = true;
+    pop.hidden = false;
+    box.classList.add("open");
+    input.setAttribute("aria-expanded", "true");
+    render();
+  }
+  function closeList() {
+    open = false;
+    pop.hidden = true;
+    box.classList.remove("open");
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  }
+  // Leaving without a pick puts the field back to the value it holds.
+  function restore() {
+    typed = false;
+    input.value = shown();
+  }
+  function pick(index) {
+    const opt = select.options[index];
+    if (!opt || opt.disabled) return;
+    const changed = FC_SELECT_INDEX.get.call(select) !== index;
+    FC_SELECT_INDEX.set.call(select, index);
+    closeList();
+    restore();
+    if (changed) {
+      select.dispatchEvent(new Event("input", { bubbles: true }));
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }
+  input.addEventListener("click", () => {
+    if (typed) return;
+    if (open) closeList();
+    else openList();
+  });
+  input.addEventListener("focus", () => input.select());
+  input.addEventListener("input", () => {
+    typed = true;
+    if (open) render();
+    else openList();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) {
+        openList();
+        return;
+      }
+      if (e.altKey) return;
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      const from = active < 0 ? (step > 0 ? -1 : rows.length) : active;
+      setActive(Math.min(rows.length - 1, Math.max(0, from + step)));
+    } else if (e.key === "Enter") {
+      // Never the form's: Enter in a text field would submit it and run the query.
+      e.preventDefault();
+      if (open && active >= 0) pick(Number(rows[active].dataset.index));
+    } else if (e.key === "Escape") {
+      if (!open && !typed) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeList();
+      restore();
+    } else if (e.key === "Tab") {
+      closeList();
+      restore();
+    }
+  });
+  input.addEventListener("blur", () => {
+    closeList();
+    restore();
+  });
+  // A press on the list must not take focus from the field, or the blur closes it under the click.
+  list.addEventListener("mousedown", (e) => e.preventDefault());
+  list.addEventListener("click", (e) => {
+    const li = e.target.closest('[role="option"]');
+    if (li) pick(Number(li.dataset.index));
+  });
+  sync();
+  if (wasFocused) input.focus();
+  select.fcCombo = { input, box, open: openList, close: closeList };
+  return select.fcCombo;
+}
+// Every select under root that matches one of [selector, words], now and as cards are added.
+function fcComboboxes(root, specs) {
+  const enhance = (node) => specs.forEach(([selector, words]) => {
+    if (node.matches(selector)) fcCombobox(node, words);
+    node.querySelectorAll(selector).forEach((sel) => fcCombobox(sel, words));
+  });
+  enhance(root);
+  new MutationObserver((changes) => changes.forEach((m) => m.addedNodes.forEach((n) => {
+    if (n.nodeType === 1) enhance(n);
+  }))).observe(root, { childList: true, subtree: true });
+}

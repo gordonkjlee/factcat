@@ -5,6 +5,7 @@ option unless something caps it.
 
 Mutations that must fail:
 - no width cap on the query panel's controls -> test_a_long_name_stays_inside_the_query_panel
+- an open list's names kept on one line -> test_an_open_list_of_long_names_wraps_inside_the_panel
 - a value pill wider than its box -> same test, at the narrowest panel
 - no shared control height in the toolbar -> test_the_toolbar_controls_share_a_centre_line
 - an even split of the axis for counts -> test_small_counts_get_whole_axis_ticks
@@ -81,6 +82,25 @@ def test_a_long_name_stays_inside_the_query_panel(new_page, base_url, screen, pa
     found = page.evaluate(PANEL)
     assert found["count"] >= 6 and found["long"] >= 1
     assert found["past"] == []
+
+
+def test_an_open_list_of_long_names_wraps_inside_the_panel(new_page, base_url):
+    page = _open(new_page, base_url, "events", WIDE)
+    page.evaluate("() => document.getElementById('f').style.setProperty('--fc-config-col', '256px')")
+    page.click(".event-card .event-card-name + .fc-combo .fc-combo-input")
+    got = page.evaluate("""() => {
+      const panel = document.querySelector('.filters');
+      const edge = panel.getBoundingClientRect().left + panel.clientWidth - parseFloat(getComputedStyle(panel).paddingRight);
+      const pop = document.querySelector('.event-card .fc-combo-pop');
+      const rows = [...pop.querySelectorAll('[role=option]')];
+      const long = rows.find((li) => li.textContent.length >= 60);
+      return {pop: pop.getBoundingClientRect().right - edge, wide: rows.filter((li) => li.scrollWidth > li.clientWidth).length,
+              lines: long ? long.getBoundingClientRect().height / parseFloat(getComputedStyle(long).lineHeight) : 0};
+    }""")
+    assert len(EVENT) >= 60
+    assert got["pop"] <= 0.5, got
+    assert got["wide"] == 0, got
+    assert got["lines"] >= 2, got
 
 
 @pytest.mark.parametrize("dates", ["preset", "custom"])

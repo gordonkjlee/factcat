@@ -34,6 +34,7 @@ and uploads it in the `ui-screenshots` artifact.
 | [event-card](event-card/) | The card a series, step or condition sits in, and the labelled add control under the cards | `{% set add_id %}`, `{% set add_label %}` for the add control; the card shell styles add the number, order arrows and SQL condition a step or retention card has | index.html (Events), funnel.html, retention.html |
 | [volume-pane](volume-pane/) | Event volume: rows per charted event per period, under the chart | the Events run machinery (`payload`, `estimateKey`, `syncCostGate`, …; full list in the contract) | index.html (Events) |
 | [info-tip](info-tip/) | A help (i) beside a control's label, opening a toggletip in flow under the control; one open at a time, Esc closes | `appendMarked`; the page fills a tip's text on `info-tip-open` | index.html (Events) |
+| [combobox](combobox/) | A long list you can type into (event names, columns): the text narrows the list to the names that contain it, a count line says how many, and the real select stays in the page, hidden, so its name, value and change events are unchanged. WAI-ARIA combobox, opened in flow under the field | `fcComboboxes(root, [[selector, {one, many}], …])` once; nothing else | index.html (Events) |
 | [chart-subtitle](chart-subtitle/) | The line under a chart's title: the server's clauses for what was counted, at most two lines | `FILTER_UI`, `#chart-subtitle`; clauses from `chart_subtitle` in the run response | index.html (Events), funnel.html, retention.html |
 
 ## Shared scripts
