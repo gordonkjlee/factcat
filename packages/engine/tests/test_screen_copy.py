@@ -186,7 +186,7 @@ def test_the_plain_ticks_and_empty_states_are_on_the_pages(tmp_path):
     funnel = client.get("/funnel").text
     assert 'else copy.textContent = "Press Run to see the funnel.";' in funnel
     assert "const ENTITY_LABELLED = true;" in funnel
-    assert 'FUNNEL_COPY.empty_named.replace("{entities}", ENTITIES.toLowerCase()) : FUNNEL_COPY.empty' in funnel
+    assert 'FUNNEL_COPY.empty_named.replace("{entities}", ENTITIES.toLowerCase()) : FUNNEL_COPY.empty;' in funnel
     assert FUNNEL_COPY["empty_named"] == "No {entities} did step 1 in these dates."
     assert FUNNEL_COPY["empty"] == "Nobody did step 1 in these dates."
     retention = client.get("/retention").text
