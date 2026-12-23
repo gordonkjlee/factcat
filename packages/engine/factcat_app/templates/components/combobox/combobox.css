@@ -2,7 +2,11 @@
     .fc-combo { min-width: 0; max-width: 100%; }
     .fc-combo[hidden] { display: none !important; }
     .fc-combo-field { position: relative; }
-    .fc-combo-input { width: 100%; padding-right: 1.6rem; text-overflow: ellipsis; cursor: pointer; }
+    /* A select draws a pixel more above and below its text than a text field: the field matches it. */
+    .fc-combo-input {
+      width: 100%; padding: calc(0.4rem + 1px) 1.6rem calc(0.4rem + 1px) 0.5rem;
+      text-overflow: ellipsis; cursor: pointer;
+    }
     .fc-combo-input:focus { cursor: text; }
     .fc-combo-chev {
       position: absolute; right: 0.45rem; top: 50%; width: 0.75rem; height: 0.75rem;
