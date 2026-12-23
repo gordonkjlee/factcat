@@ -119,8 +119,9 @@ def test_a_date_key_explains_an_estimate_that_did_not_drop(new_page, base_url):
         relation={"kind": "view", "partition": None, "clustering": [], "bases": []},
         probe={"status": "ok", "verdict": "no_prune"},
         date_cluster={"key": "occurred_at", "pos": 1}))
-    assert said["date"] == ("Date filters didn't reduce the scan. Queries still run. Date filters skip blocks "
-                            "when the query runs (clustered on occurred_at). The estimate won't show it.")
+    assert said["date"] == ("Date filters did not make the estimate smaller. Charts still work. Date filters read "
+                            "less when the query runs, through clustering on occurred_at. The estimate before a "
+                            "run cannot show this.")
 
 
 def test_maintenance_off_is_said_under_the_event_name_tick(new_page, base_url):
@@ -128,8 +129,7 @@ def test_maintenance_off_is_said_under_the_event_name_tick(new_page, base_url):
         relation={"kind": "table", "partition": None, "clustering": ["event_name"]},
         cluster={"status": "ok", "leading": "event_name", "fields": ["event_name"], "entity": "account_id",
                  "entity_pos": 0, "auto_off": True}))
-    assert said["event"].endswith("Automatic clustering is off, so new rows are not re-sorted and this "
-                                  "pruning weakens as data arrives.")
+    assert said["event"].endswith("Automatic clustering is off, so this saving shrinks as new events arrive.")
 
 
 def test_no_key_never_claims_a_key(new_page, base_url):
