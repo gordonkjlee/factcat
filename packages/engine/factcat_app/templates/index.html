@@ -109,12 +109,16 @@
       gap: 0.45rem;
     }
     .breakdown-slot-row select,
-    .series-bd-slot:not(:first-child) .series-bd-row select {
+    .series-bd-slot:not(:first-child) .series-bd-row select,
+    .breakdown-slot-row > .fc-combo,
+    .series-bd-slot:not(:first-child) .series-bd-row > .fc-combo {
       flex: 1;
       min-width: 0;
       width: auto;
       margin: 0;
     }
+    .breakdown-slot-row:has(> .fc-combo.open),
+    .series-bd-slot:not(:first-child) .series-bd-row:has(> .fc-combo.open) { align-items: flex-start; }
     .breakdown-slot-row .linkish,
     .series-bd-slot:not(:first-child) .series-bd-row .linkish {
       margin: 0;
@@ -177,6 +181,7 @@
 {% include "components/cfg-section/cfg-section.css" %}
 {% include "components/event-card/event-card.css" %}
 {% include "components/filter-row/filter-row.css" %}
+{% include "components/combobox/combobox.css" %}
     .event-group-members .event-card {
       background: var(--fc-snow); margin: 0;
     }
@@ -1266,6 +1271,16 @@ function filterEventTime() {
   return form.event_time && form.event_time.value;
 }
 {% include "components/filter-row/filter-row.js" %}
+{% include "components/combobox/combobox.js" %}
+// Long lists from the warehouse take typing; short fixed ones (grain, measure, operators) stay native.
+const EVENT_WORDS = { one: "event", many: "events" };
+const COLUMN_WORDS = { one: "column", many: "columns" };
+fcComboboxes(document.getElementById("f"), [
+  [".event-card-name", EVENT_WORDS],
+  ["#breakdown_column, .bd-column, .series-bd-column", COLUMN_WORDS],
+  ["#of_column, .series-of-column", COLUMN_WORDS],
+  [".filter-column", COLUMN_WORDS],
+]);
 const PLUS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 function plusBtn(aria, cls) {
   const extra = cls ? " " + cls : "";

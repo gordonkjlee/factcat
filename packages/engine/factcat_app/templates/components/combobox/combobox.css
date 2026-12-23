@@ -1,0 +1,38 @@
+    .fc-combo-native { display: none !important; }
+    .fc-combo { min-width: 0; max-width: 100%; }
+    .fc-combo[hidden] { display: none !important; }
+    .fc-combo-field { position: relative; }
+    /* A select draws a pixel more above and below its text than a text field: the field matches it. */
+    .fc-combo-input {
+      width: 100%; padding: calc(0.4rem + 1px) 1.6rem calc(0.4rem + 1px) 0.5rem;
+      text-overflow: ellipsis; cursor: pointer;
+    }
+    .fc-combo-input:focus { cursor: text; }
+    .fc-combo-chev {
+      position: absolute; right: 0.45rem; top: 50%; width: 0.75rem; height: 0.75rem;
+      transform: translateY(-50%); color: var(--fc-ink); pointer-events: none;
+    }
+    .fc-combo.open .fc-combo-chev { transform: translateY(-50%) rotate(180deg); }
+    /* In flow under the field: the query panel scrolls and would clip an overlay. */
+    .fc-combo-pop {
+      margin: 0.15rem 0 0; border: 1px solid var(--fc-line); border-bottom: 0; background: var(--fc-snow);
+      box-shadow: 0 4px 14px rgba(28, 25, 23, .08);
+    }
+    .fc-combo-pop[hidden] { display: none; }
+    .fc-combo-pop ul { list-style: none; margin: 0; padding: 0.2rem 0; max-height: 15rem; overflow-y: auto; }
+    .fc-combo-pop li[role="option"] {
+      padding: 0.3rem 0.5rem; font-size: 0.8rem; line-height: 1.3; color: var(--fc-ink);
+      cursor: pointer; overflow-wrap: anywhere;
+    }
+    .fc-combo-pop li[aria-selected="true"] { font-weight: 600; }
+    .fc-combo-pop li[aria-disabled="true"] { color: var(--fc-slate); cursor: not-allowed; }
+    .fc-combo-pop li.active { background: var(--fc-paper); box-shadow: inset 2px 0 0 var(--fc-ochre); }
+    .fc-combo-pop li strong { font-weight: 700; }
+    .fc-combo-pop ul[role="none"] { padding: 0; max-height: none; overflow: visible; }
+    .fc-combo-pop .fc-combo-group { padding: 0.4rem 0.5rem 0.1rem; font-size: 0.68rem; font-weight: 600; color: var(--fc-slate); }
+    /* The count is a live region, so it stays in the page; it has a box only while the list is open. */
+    .fc-combo-count { margin: 0; padding: 0; font-size: 0.7rem; color: var(--fc-slate); }
+    .fc-combo.open .fc-combo-count {
+      margin: 0 0 0.25rem; padding: 0.25rem 0.5rem; border: 1px solid var(--fc-line);
+      background: var(--fc-snow); box-shadow: 0 4px 14px rgba(28, 25, 23, .08);
+    }

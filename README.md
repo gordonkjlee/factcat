@@ -645,7 +645,10 @@ for the analyst), weekday/month display, day-of-month pad, hour
 style (12-hour or 24-hour first, then a short list of complete formats) are
 **Preferences**; number filters
 use those separators, and the SQL pane stays warehouse SQL (period decimal, no
-grouping). Catalog dropdowns are alphabetical.
+grouping). Catalog dropdowns are alphabetical. On Events, the event, Break
+down by, Of and filter column lists take typing: the list narrows to the names
+that contain what you type, in any case, and Enter picks the highlighted one.
+Typing never runs a query and never becomes a name on its own.
 Entity lists string and integer columns; timestamp lists TIMESTAMP /
 DATETIME.
 
