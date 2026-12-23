@@ -39,8 +39,9 @@ ENTITY_TYPES = frozenset(
         "BYTEINT",
     }
 )
-# Instants: UTC storage (LTZ) or UTC + offset (TZ). Session TIMEZONE is
-# display only. TIMESTAMP_NTZ / DATETIME are wall-clock with no zone.
+# Instants: UTC storage (LTZ) or UTC + offset (TZ). Session TIMEZONE is not
+# display only: any cast between a wall clock and an instant reads it, so
+# generated SQL must not. TIMESTAMP_NTZ / DATETIME are wall-clock with no zone.
 INSTANT_TIME_TYPES = frozenset({"TIMESTAMP_TZ", "TIMESTAMP_LTZ"})
 WALLCLOCK_TIME_TYPES = frozenset({"TIMESTAMP_NTZ", "TIMESTAMP", "DATETIME"})
 TIME_TYPES = INSTANT_TIME_TYPES | WALLCLOCK_TIME_TYPES
@@ -769,7 +770,7 @@ def table_stats(
         )
         cur = ctx.cursor()
         cur.execute(
-            f"SHOW TABLES LIKE '{_sql_like(table)}' IN SCHEMA "
+            f"SHOW TABLES LIKE {_sql_like(table)} IN SCHEMA "
             f"{_quote_ident(database)}.{_quote_ident(schema)}"
         )
         rows = [

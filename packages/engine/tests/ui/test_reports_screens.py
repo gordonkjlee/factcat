@@ -299,7 +299,7 @@ RETENTION_CONTROLS = [
     ("chart title", lambda p: (p.fill("#chart-title", "Typed"), p.press("#chart-title", "Tab"))),
     ("reset title", lambda p: p.click("#reset-title")),
     ("start event", lambda p: p.select_option("#card-start .card-pick", "workspace_created")),
-    ("entry time", lambda p: p.select_option("#entry-time", "signed_up_at")),
+    ("entry time", lambda p: (p.click("#entry-time-open"), p.select_option("#entry-time", "signed_up_at"))),
     ("start filter", lambda p: (p.click("#card-start .add-card-filter"), p.select_option("#card-start .filter-line .filter-column", "plan"), p.fill("#card-start .filter-line .filter-value", "pro"), p.press("#card-start .filter-line .filter-value", "Tab"))),
     ("retained event", lambda p: p.select_option("#card-return .card-pick", "invoice_paid")),
     ("retained as SQL", lambda p: (p.click("#card-return .card-mode"), p.fill("#card-return .card-sql", "offset_days > 0"), p.press("#card-return .card-sql", "Tab"))),

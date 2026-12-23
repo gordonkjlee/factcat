@@ -85,7 +85,7 @@ Must be an **event time**, not a calendar DATE and not a TIME-of-day.
 | Type | What Snowflake stores | Factcat |
 |---|---|---|
 | `TIMESTAMP_TZ` | UTC + the **offset** from the value (not the IANA name) | Instant. Reporting timezone is whose midnight is a day. |
-| `TIMESTAMP_LTZ` | UTC. Session `TIMEZONE` is display only | Instant. Same. |
+| `TIMESTAMP_LTZ` | UTC. Session `TIMEZONE` decides how it displays, and any cast between it and a wall clock | Instant. Same. |
 | `TIMESTAMP_NTZ` / `DATETIME` | Wall-clock numbers, **no zone** | Pick the zone those numbers are in (shown under Timestamp). |
 | Bare `TIMESTAMP` | Alias; default mapping is NTZ | Treat as NTZ. |
 | `NUMBER` / `INT` / `BIGINT` | Unix epoch | Instant. Unit (seconds / ms / µs) is inferred from a sample of values. |

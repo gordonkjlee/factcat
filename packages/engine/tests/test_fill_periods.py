@@ -489,12 +489,11 @@ def test_a_gap_sorts_last_in_the_table_either_way():
     """A filled gap is no value, not 0: sorting by value puts it after every
     real number, ascending and descending. Mutation: drop the null check in
     rankedTableRows and the gaps mix in with the zeros."""
-    import shutil
     import subprocess
 
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node is not installed")
+    from tests._node import require_node
+
+    node = require_node()
     source = (APP_TEMPLATES / "index.html").read_text(encoding="utf-8")
     script = "\n".join(
         [
