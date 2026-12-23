@@ -727,7 +727,8 @@ def test_the_panel_edge_is_a_bare_separator_with_its_buttons_beside_it(new_page,
     seen = page.evaluate(SEPARATOR)
     assert seen["children"] == 0 and seen["focusable"] == 0 and seen["insideSeparator"] == 0, seen
     assert seen["controlsPanel"], seen
-    assert (seen["min"], seen["max"], seen["now"], seen["text"]) == ("0", seen["cap"], seen["share"], None), seen
+    assert (seen["min"], seen["max"], seen["now"]) == ("0", seen["cap"], seen["share"]), seen
+    assert seen["text"] == seen["share"] + "% of the window", seen
     assert seen["width"] == 320 and seen["now"] == "22", seen
     # Every way the width changes moves the value with it: arrow, drag, a width button, fold.
     page.focus("#col-divider")
@@ -751,7 +752,7 @@ def test_the_panel_edge_is_a_bare_separator_with_its_buttons_beside_it(new_page,
     assert (seen["now"], seen["text"]) == ("0", "Folded"), seen
     page.evaluate("document.getElementById('config-default').click()")
     seen = page.evaluate(SEPARATOR)
-    assert seen["now"] == seen["share"] and seen["text"] is None, seen
+    assert seen["now"] == seen["share"] and seen["text"] == seen["share"] + "% of the window", seen
     # The Tab key, pressed for real, walks the edge in order.
     page.focus("#col-divider")
     order = [page.evaluate("document.activeElement.id")]
@@ -759,6 +760,32 @@ def test_the_panel_edge_is_a_bare_separator_with_its_buttons_beside_it(new_page,
         page.keyboard.press("Tab")
         order.append(page.evaluate("document.activeElement.id"))
     assert order == EDGE_TAB_ORDER, order
+    assert s.errors == []
+
+
+CAPTURED_CURSOR = """() => { const t = window.__captured; return t ? getComputedStyle(t).cursor : "no capture"; }"""
+
+
+@pytest.mark.parametrize("handle", ("#col-divider", "#config-toggle"))
+@pytest.mark.parametrize("side", ("left", "right"))
+def test_a_drag_shows_the_resize_cursor_from_the_strip_and_the_fold_button(new_page, base_url, side, handle):
+    """A captured pointer wears the capturing element's cursor, so whatever
+    takes the capture must say col-resize. Mutation: drop
+    ``.col-edge.dragging { cursor: col-resize }`` -> red."""
+    s = _open(new_page, base_url, "events", layout_config_side=side, layout_config_px=320)
+    page = s.page
+    page.evaluate("document.addEventListener('gotpointercapture', (e) => { window.__captured = e.target; }, true)")
+    b = page.locator(handle).bounding_box()
+    x, y = b["x"] + b["width"] / 2, b["y"] + (40 if handle == "#col-divider" else b["height"] / 2)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    sign = 1 if side == "left" else -1
+    for step in range(1, 5):
+        page.mouse.move(x + sign * 10 * step, y)
+    # Past the floor, the pointer leaves the edge and only the capture decides the cursor.
+    page.mouse.move(x - sign * 300, y)
+    assert page.evaluate(CAPTURED_CURSOR) == "col-resize"
+    page.mouse.up()
     assert s.errors == []
 
 

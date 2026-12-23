@@ -139,8 +139,7 @@ function syncDividerValue() {
   colDivider.setAttribute("aria-valuemax", pct(configColMax()));
   const shown = shownConfigPx();
   colDivider.setAttribute("aria-valuenow", pct(shown));
-  if (shown) colDivider.removeAttribute("aria-valuetext");
-  else colDivider.setAttribute("aria-valuetext", "Folded");
+  colDivider.setAttribute("aria-valuetext", shown ? pct(shown) + "% of the window" : "Folded");
 }
 colDivider.addEventListener("keydown", (e) => {
   if (e.target !== colDivider) return;

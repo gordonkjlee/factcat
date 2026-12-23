@@ -29,6 +29,8 @@
       min-height: 0;
     }
     .col-divider { position: absolute; inset: 0; cursor: col-resize; }
+    /* A captured pointer shows the capturing element's cursor, and the drag captures on the edge. */
+    .col-edge.dragging { cursor: col-resize; }
     /* Shrinks with the edge, so the toggle inside it is squeezed and centred exactly as a direct child would be. */
     .col-handle { display: flex; justify-content: center; min-width: 0; }
     .col-divider::before {
