@@ -195,3 +195,37 @@ def test_the_plain_ticks_and_empty_states_are_on_the_pages(tmp_path):
         assert "No rows yet" not in page
     _mapped(tmp_path, entity_label="")
     assert "const ENTITY_LABELLED = false;" in TestClient(app).get("/funnel").text
+
+
+@pytest.mark.parametrize("label", ["", "  "])
+def test_a_blank_entity_label_names_the_id_column_on_every_screen(tmp_path, label):
+    """Mutation: put back `entity_label_plural or "Users"` on Events, or
+    "Entities" in entity_words' heading -> red."""
+    _mapped(tmp_path, entity_label=label, entity_label_plural="")
+    client = TestClient(app)
+    events = client.get("/events").text
+    assert re.search(r'<option value="uniques"[^>]*>Unique workspace_id</option>', events)
+    assert re.search(r'<option value="average"[^>]*>Average per workspace_id</option>', events)
+    assert ">Weekly active workspace_id</option>" in events
+    for page in ("/funnel", "/retention"):
+        html = client.get(page).text
+        assert ">workspace_id</th>" in html, page
+        assert "Entities" not in html, page
+    for html in (events, client.get("/funnel").text, client.get("/retention").text):
+        assert "Unique Users" not in html and ">Users<" not in html
+        assert 'id="entity_label_plural" value="Users"' not in html
+
+
+def test_a_blank_label_never_reads_as_a_guessed_word():
+    """Mutation: let entity_words fall back to a fixed word -> red."""
+    from factcat_app.config import entity_words
+
+    assert entity_words({"entity": "account_id", "entity_label": ""}) == {
+        "one": "account_id", "many": "account_id", "heading": "account_id", "labelled": False,
+    }
+    assert entity_words({"entity": "ACCOUNT_ID", "entity_label_plural": "Users"})["many"] == "ACCOUNT_ID"
+    assert entity_words({"entity": "x", "entity_label": "Kid"})["many"] == "Kids"
+    # An id column keeps its own spelling in Active copy too, as the page writes it.
+    from factcat_app.query import active_grain_reason
+
+    assert active_grain_reason({"entity": "ACCOUNT_ID"}).startswith("Active ACCOUNT_ID are")

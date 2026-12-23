@@ -314,6 +314,17 @@ def entity_plural(singular: str) -> str:
     return raw + "s"
 
 
+def entity_words(cfg: dict[str, Any]) -> dict[str, Any]:
+    """What every screen calls the entity: the caller's label, else the
+    mapped id column's own name, never a guessed word such as users."""
+    label = str(cfg.get("entity_label") or "").strip()
+    if label:
+        many = str(cfg.get("entity_label_plural") or "").strip() or entity_plural(label)
+        return {"one": label, "many": many, "heading": many[:1].upper() + many[1:], "labelled": True}
+    column = str(cfg.get("entity") or "").strip()
+    return {"one": column, "many": column, "heading": column, "labelled": False}
+
+
 def config_path() -> Path:
     raw = os.environ.get(CONFIG_ENV, ".factcat.json")
     return Path(raw).expanduser().resolve()
@@ -416,7 +427,8 @@ def load() -> dict[str, Any]:
             raise ValueError("config must be a JSON object")
         data = _merge(loaded)
     if "entity_label_plural" not in loaded:
-        data["entity_label_plural"] = entity_plural(str(data.get("entity_label") or "User"))
+        label = str(data.get("entity_label") or "").strip()
+        data["entity_label_plural"] = entity_plural(label) if label else ""
     slots = data.get("breakdowns")
     filled = isinstance(slots, list) and any(
         isinstance(item, dict)

@@ -96,7 +96,7 @@
 {% endblock %}
 {% block body %}
 <main class="workspace">
-  {% set fc_entities = ((config.entity_label_plural or "Entities") if config.entity_label else "Entities") %}{% set fc_entities = fc_entities[:1]|upper ~ fc_entities[1:] %}
+  {% set fc_entities = entity_words(config).heading %}
   {% set src = config.retention_source or {} %}
   {% set other = (src.mode == "table") %}
   <form id="f" class="workspace-form{% if config.retention_layout_config_collapsed %} config-collapsed{% endif %}{% if config.layout_config_side == 'right' %} dock-right{% endif %}"{% if config.retention_layout_config_px %} style="--fc-config-col: {{ config.retention_layout_config_px }}px"{% endif %}>
@@ -148,7 +148,7 @@
         </div>
         <div class="src-field">
           <label for="src-label">Call them</label>
-          <input id="src-label" type="text" autocomplete="off" placeholder="Entities" value="{{ src.entity_label_plural or '' }}">
+          <input id="src-label" type="text" autocomplete="off" placeholder="{{ src.entity or '' }}" value="{{ src.entity_label_plural or '' }}">
         </div>
       </div>
       <div id="src-tz-wrap" hidden>
@@ -331,7 +331,8 @@ const JSON_TYPES = new Set({{ json_types|tojson }});
 const SUPPORTS_JSON_VALUE = {{ supports_json_value|tojson }};
 const TYPE_SETS = {{ type_sets|tojson }};
 const SETUP_ENTITIES = {{ fc_entities|tojson }};
-const SETUP_ENTITY = {{ (config.entity_label or "")|tojson }};
+{%- set fc_words = entity_words(config) %}
+const SETUP_ENTITY = {{ ((fc_words.one | lower) if fc_words.labelled else fc_words.one)|tojson }};
 const SETUP_EVENT_TIME = {{ (config.event_time or "")|tojson }};
 const TABLE_PARTS = {{ table_steps.parts|tojson }};
 const TABLE_PART_IDS = new Set(TABLE_PARTS.map((step) => step.id));
@@ -406,7 +407,8 @@ function hasEventList() {
 }
 function entitiesWord() {
   if (!otherTable()) return SETUP_ENTITIES;
-  const raw = (source.entity_label_plural || "").trim() || "Entities";
+  const raw = (source.entity_label_plural || "").trim();
+  if (!raw) return (source.entity || "").trim();
   return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 let entryOpened = false;
@@ -421,10 +423,10 @@ function anEntityOne(word) {
   return (/^(?:[aeio]|u(?![sn]i|s|r))/i.test(word) ? "an " : "a ") + word;
 }
 function entityOne() {
-  const raw = otherTable() ? entitiesWord() : (SETUP_ENTITY || "");
-  if (!raw || raw === "Entities") return "entity";
-  const word = raw.toLowerCase();
-  return otherTable() ? singularToOne(word) : word;
+  if (!otherTable()) return SETUP_ENTITY;
+  // An unlabelled table is named by its id column, as it is spelled.
+  if (!(source.entity_label_plural || "").trim()) return entitiesWord();
+  return singularToOne(entitiesWord().toLowerCase());
 }
 // Filters read the table the cards read: another table's own columns, never Setup's.
 function filterColumns() {
@@ -513,6 +515,7 @@ function syncSourceChrome() {
   document.getElementById("source-mode-setup").checked = !other;
   document.getElementById("source-mode-table").checked = other;
   document.getElementById("table-entities").textContent = entitiesWord();
+  document.getElementById("src-label").placeholder = (source.entity || "").trim();
   syncSourceTimeKind();
 }
 function sourceBody(extra) {
@@ -642,7 +645,7 @@ function bindSource() {
       loadAfter(step.id);
     });
   });
-  on("src-entity", (v) => { source.entity = v; });
+  on("src-entity", (v) => { source.entity = v; syncSourceChrome(); });
   on("src-time", (v) => pickTimestamp(v));
   on("src-entry", (v) => { source.entry_time = v; });
   on("src-tz", (v) => { source.event_time_tz = v === "UTC" ? "utc" : v; });

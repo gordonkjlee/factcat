@@ -457,9 +457,9 @@ def test_funnel_page_renders_with_the_rail_entry(tmp_path):
     assert events.index('href="/events"') < events.index('href="/funnel"')
 
 
-def test_entity_word_falls_back_to_entities(tmp_path):
+def test_entity_word_falls_back_to_the_id_column(tmp_path):
     _mapped(tmp_path, entity_label="")
-    assert ">Entities</th>" in TestClient(app).get("/funnel").text
+    assert ">account_id</th>" in TestClient(app).get("/funnel").text
 
 
 def test_no_event_column_says_steps_are_sql(tmp_path):

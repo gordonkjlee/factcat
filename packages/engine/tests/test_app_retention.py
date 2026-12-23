@@ -348,12 +348,14 @@ def test_an_epoch_timestamp_cannot_pair_with_a_date_entry():
 
 
 def test_entities_word_is_the_sources_own_label():
-    from factcat_app.query import retention_entities
+    from factcat_app.query import retention_entities, retention_entity_one
 
     assert retention_entities(_form()) == "Accounts"
     assert retention_entities(_other()) == "Subscriptions"
-    assert retention_entities(_other(retention_source={**PAYMENTS_SOURCE, "entity_label_plural": ""})) == "Entities"
-    assert retention_entities(_form(entity_label="")) == "Entities"
+    # No label: the id column's own name, as it is spelled.
+    assert retention_entities(_other(retention_source={**PAYMENTS_SOURCE, "entity_label_plural": ""})) == "subscription_id"
+    assert retention_entities(_form(entity_label="")) == "account_id"
+    assert retention_entity_one(_form(entity_label="")) == "an account_id"
 
 
 # --- values on DuckDB ---------------------------------------------------------

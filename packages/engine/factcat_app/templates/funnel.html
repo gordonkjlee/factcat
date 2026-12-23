@@ -42,7 +42,7 @@
 {% endblock %}
 {% block body %}
 <main class="workspace">
-  {% set fc_entities = ((config.entity_label_plural or "Entities") if config.entity_label else "Entities") %}{% set fc_entities = fc_entities[:1]|upper ~ fc_entities[1:] %}
+  {% set fc_entities = entity_words(config).heading %}
   <form id="f" class="workspace-form{% if config.funnel_layout_config_collapsed %} config-collapsed{% endif %}{% if config.layout_config_side == 'right' %} dock-right{% endif %}"{% if config.funnel_layout_config_px %} style="--fc-config-col: {{ config.funnel_layout_config_px }}px"{% endif %}>
   <div id="query-panel" class="filters">
     <h1>Funnel</h1>
@@ -148,6 +148,8 @@ const SUPPORTS_JSON_VALUE = {{ supports_json_value|tojson }};
 const ENTITIES = {{ fc_entities|tojson }};
 const FUNNEL_COPY = {{ funnel_copy|tojson }};
 const ENTITY_LABELLED = {{ ((config.entity_label or "")|trim|length > 0)|tojson }};
+// A label is a word in a sentence; an id column keeps its own spelling.
+const ENTITIES_WORD = ENTITY_LABELLED ? ENTITIES.toLowerCase() : ENTITIES;
 const STEP_CAP = 10;
 const saved = Object.assign(savedRangeKeys({{ (config.funnel_range or {})|tojson }}), {
   steps: {{ (config.funnel_steps or [])|tojson }},
@@ -686,7 +688,7 @@ function drawChart(rows) {
   const snow = cssToken("--fc-snow", "#FFFCF7");
   const paper = cssToken("--fc-paper", "#F4EFE6");
   const ochre = cssToken("--fc-ochre", "#C4841D");
-  const word = ENTITIES.toLowerCase();
+  const word = ENTITIES_WORD;
   chart = new Chart(canvas.getContext("2d"), {
     type: "bar",
     data: {

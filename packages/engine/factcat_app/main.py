@@ -63,6 +63,7 @@ from .config import (
     TITLE_KEYS,
     WriteRefused,
     config_path,
+    entity_words,
     load,
     mapping_ready,
     merged_with,
@@ -733,6 +734,7 @@ def source_line(cfg: dict, whose: str = "") -> str:
 
 
 templates.env.globals["source_line"] = source_line
+templates.env.globals["entity_words"] = entity_words
 
 
 def _client_error(exc: BaseException, sql: str | None = None) -> str:

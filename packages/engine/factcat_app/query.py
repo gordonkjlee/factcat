@@ -39,7 +39,7 @@ from factcat.dialects import (
     json_value_sql,
     splice_placeholders,
 )
-from factcat_app.config import DEFAULTS, WAREHOUSE_KINDS
+from factcat_app.config import DEFAULTS, WAREHOUSE_KINDS, entity_words
 import sqlglot
 from sqlglot import exp
 from .filters import (
@@ -2608,7 +2608,8 @@ ACTIVE_GRAIN_SNAP_NOTE = (
 
 def _active_plural(form: dict[str, Any]) -> str:
     """The entity's plural label as Active users copy spells it."""
-    return str(form.get("entity_label_plural") or "").strip().lower() or "users"
+    words = entity_words(form)
+    return words["many"].lower() if words["labelled"] else words["many"]
 
 
 def active_grain_reason(form: dict[str, Any]) -> str:
@@ -2630,8 +2631,9 @@ def _active_window_days(
 
 
 def active_name(window_days: int, plural: str = "users") -> str:
-    """Spelled-out label of an Active users series: "Weekly active users (7 days)"."""
-    plural = plural.strip().lower() or "users"
+    """Spelled-out label of an Active users series: "Weekly active users (7 days)".
+    ``plural`` is spelled as shown: a label lower-cased, an id column as it is."""
+    plural = plural.strip() or "users"
     head = ACTIVE_NAMES.get(window_days, "Active")
     days = f"{window_days} day" + ("" if window_days == 1 else "s")
     return f"{head} {plural} ({days})"
@@ -3062,7 +3064,7 @@ def _arm_names(
     if _unit_is_active(form, unit):
         # Two cards on one event differ only by window; the name keeps
         # their lines apart.
-        plural = str(form.get("entity_label_plural") or "users")
+        plural = _active_plural(form)
         tail = f" · {active_name(_active_window_days(form, unit), plural)}"
         plain += tail
         sql.append({"text": tail})
@@ -4028,13 +4030,13 @@ def retention_ensure_epoch(form: dict[str, Any]) -> dict[str, Any]:
 
 def retention_entities(form: dict[str, Any]) -> str:
     """What the screen calls its entities: Setup's plural label on Setup's
-    table, the source's own label on another table, else Entities."""
+    table, the source's own label on another table, else that id column."""
     src = retention_source(form)
     if src["mode"] == "setup":
-        raw = str(form.get("entity_label_plural") or "") if form.get("entity_label") else ""
-    else:
-        raw = str(src.get("entity_label_plural") or "")
-    raw = raw.strip() or "Entities"
+        return entity_words(form)["heading"]
+    raw = str(src.get("entity_label_plural") or "").strip()
+    if not raw:
+        return str(src.get("entity") or "").strip()
     return raw[:1].upper() + raw[1:]
 
 
@@ -4052,10 +4054,13 @@ def _singular(word: str) -> str:
 def retention_entity_one(form: dict[str, Any]) -> str:
     """One of them, in a sentence: Setup's singular label, or another table's plural less its s."""
     src = retention_source(form)
-    if src["mode"] == "setup" and str(form.get("entity_label") or "").strip():
-        word = str(form.get("entity_label")).strip().lower()
-    else:
+    if src["mode"] == "setup":
+        words = entity_words(form)
+        word = words["one"].lower() if words["labelled"] else words["one"]
+    elif str(src.get("entity_label_plural") or "").strip():
         word = _singular(retention_entities(form).lower())
+    else:
+        word = retention_entities(form)
     article = "an" if re.match(r"(?:[aeio]|u(?![sn]i|s|r))", word) else "a"
     return f"{article} {word}"
 
