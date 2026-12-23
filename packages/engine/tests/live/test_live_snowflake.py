@@ -13,6 +13,8 @@ from __future__ import annotations
 import json
 import os
 import uuid
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pytest
@@ -22,7 +24,14 @@ from factcat.dialects import splice_placeholders
 from factcat.warehouses import is_missing_relation
 from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection, list_columns, table_stats
 from factcat_app.layout import job_access_from_form, write_access_from_form
-from factcat_app.query import _filters_from_form, connection_from_form, events_sql_from_form
+from factcat_app.query import (
+    _filters_from_form,
+    connection_from_form,
+    events_sql_from_form,
+    funnel_sql_from_form,
+    retention_sql_from_form,
+    volume_sql_from_form,
+)
 
 CONFIG_ENV = "FACTCAT_SF_LIVE_CONFIG"
 
@@ -398,3 +407,218 @@ def test_a_filter_on_another_instant_column_is_read_in_utc(adapter, typ, session
     finally:
         ctx.close()
     assert got == ["2026-05-18 14:30", "2026-05-18 23:30"], sql
+
+
+# One history, written in each event-time kind Snowflake maps. Each row is
+# (entity, event, the instant in UTC, the offset a TIMESTAMP_TZ row is written
+# at). The reporting zone is Europe/Berlin (UTC+2 in May); the comment is each
+# row's Berlin time. Several rows sit within an hour of a Berlin midnight or of
+# the funnel's 24 hours, so reading a value in the session's zone, or dropping
+# a written offset, moves it.
+ZONED_EVENTS = [
+    ("u9", "a", "2026-05-16 21:59", "+00:00"),  # Sat 16th 23:59, before the range
+    ("u1", "a", "2026-05-17 21:30", "+00:00"),  # Sun 17th 23:30
+    ("u2", "a", "2026-05-17 22:30", "+02:00"),  # Mon 18th 00:30
+    ("u1", "b", "2026-05-18 21:00", "+02:00"),  # Mon 18th 23:00, 23h30 after u1's a
+    ("u2", "b", "2026-05-18 21:29", "-07:00"),  # Mon 18th 23:29, 22h59 after u2's a
+    ("u3", "a", "2026-05-18 22:30", "+09:00"),  # Tue 19th 00:30
+    ("u3", "b", "2026-05-19 23:00", "+00:00"),  # Wed 20th 01:00, 24h30 after u3's a
+    ("u9", "b", "2026-05-20 22:00", "+00:00"),  # Thu 21st 00:00, after the range
+]
+
+
+
+def _zoned_literal(kind: str, utc: str, offset: str) -> str:
+    at = datetime.fromisoformat(utc).replace(tzinfo=timezone.utc)
+    if kind in ("tz", "ltz"):
+        sign = 1 if offset[0] == "+" else -1
+        shift = sign * timedelta(hours=int(offset[1:3]), minutes=int(offset[4:6]))
+        return f"'{(at + shift).strftime('%Y-%m-%d %H:%M:%S')} {offset}'"
+    if kind == "ntz_utc":
+        return f"'{at.strftime('%Y-%m-%d %H:%M:%S')}'"
+    if kind == "ntz_new_york":
+        local = at.astimezone(ZoneInfo("America/New_York"))
+        return f"'{local.strftime('%Y-%m-%d %H:%M:%S')}'"
+    return str(int(at.timestamp() * 1000))
+
+
+ZONED_KINDS = {
+    "tz": ("TIMESTAMP_TZ", {"event_time_tz": "instant"}),
+    "ltz": ("TIMESTAMP_LTZ", {"event_time_tz": "instant"}),
+    "ntz_utc": ("TIMESTAMP_NTZ", {"event_time_tz": "utc"}),
+    "ntz_new_york": ("TIMESTAMP_NTZ", {"event_time_tz": "America/New_York"}),
+    "epoch_ms": ("NUMBER(18,0)", {"event_time_tz": "utc", "event_time_epoch": "milliseconds"}),
+}
+
+RANGE = {"range_mode": "custom", "custom_kind": "absolute", "range_unit": "day",
+         "start_date": "2026-05-17", "end_date": "2026-05-20"}
+
+
+def _d(day: int) -> date:
+    return date(2026, 5, day)
+
+
+def _h(day: int, hour: int) -> datetime:
+    return datetime(2026, 5, day, hour)
+
+
+def _series(rows: list[dict], key: str = "bucket") -> dict:
+    return {r[key]: int(r["value"]) for r in rows}
+
+
+def _summed(rows: list[dict]) -> dict:
+    """The volume panel's rows per (bucket, event), summed per bucket."""
+    out: dict = {}
+    for r in rows:
+        out[r["bucket"]] = out.get(r["bucket"], 0) + int(r["value"])
+    return out
+
+
+def _retained(rows: list[dict]) -> set:
+    return {(r["cohort"], int(r["period_index"]), int(r["cohort_size"]))
+            for r in rows if int(r["retained_entities"] or 0)}
+
+
+# (form extras, how the rows are read, what Berlin says) - counted by hand
+# from ZONED_EVENTS, never from a run.
+ZONED_CONSUMERS = {
+    "day": ({"grain": "day"}, _series, {_d(17): 1, _d(18): 3, _d(19): 1, _d(20): 1}),
+    # A custom range widens to whole weeks, so both u9 rows are in.
+    "week": ({"grain": "week"}, _series, {_d(11): 2, _d(18): 6}),
+    "hour": ({"grain": "hour"}, _series, {
+        _h(17, 23): 1, _h(18, 0): 1, _h(18, 23): 2, _h(19, 0): 1, _h(20, 1): 1}),
+    "hour_of_day": ({"grain": "hour_of_day"}, _series, {0: 2, 1: 1, 23: 3}),
+    "volume": ({"grain": "day"}, _summed, {_d(17): 1, _d(18): 3, _d(19): 1, _d(20): 1}),
+    # Distinct entities with an a in the seven days to each day: the lookback
+    # reaches u9's a on the 16th.
+    "active": ({"grain": "day", "series": [{"event": "a", "measure": "active", "window_days": 7}]},
+               _series, {_d(17): 2, _d(18): 3, _d(19): 4, _d(20): 4}),
+    # The earlier window is the 13th to the 16th: u9's a only.
+    "compare": ({"grain": "day", "compare": "previous"},
+                lambda rows: {(int(r["fc_cmp"]), r["bucket"]): int(r["value"]) for r in rows},
+                {(0, _d(17)): 1, (0, _d(18)): 3, (0, _d(19)): 1, (0, _d(20)): 1, (1, _d(16)): 1}),
+    # u1 (23h30) and u2 (22h59) finish inside one day; u3 (24h30) does not.
+    # Dropping the written offsets would move u1 to 25h30 and leave one.
+    "funnel": ({"funnel_steps": [{"event": "a"}, {"event": "b"}], "funnel_window_days": 1,
+                "funnel_range": RANGE},
+               lambda rows: [int(r["entities"]) for r in sorted(rows, key=lambda r: r["step_index"])],
+               [3, 2]),
+    # Cohorts are Berlin days of each entity's first a; the period clock is
+    # elapsed 24-hour spans from it.
+    "retention": ({"retention_start": {"mode": "event", "event": "a"},
+                   "retention_return": {"mode": "event", "event": "b"},
+                   "retention_period_days": 1, "retention_n_periods": 3,
+                   "retention_cohort_bucket": "day", "retention_range": RANGE},
+                  _retained, {(_d(17), 0, 1), (_d(18), 0, 1), (_d(19), 1, 1)}),
+}
+
+
+def _consumer_sql(name: str, form: dict) -> str:
+    if name == "funnel":
+        return funnel_sql_from_form(form)
+    if name == "retention":
+        return retention_sql_from_form(form)
+    if name == "volume":
+        return volume_sql_from_form(form)
+    return events_sql_from_form(form)
+
+
+@pytest.fixture(scope="module")
+def zoned_tables(adapter, live_config):
+    """One connection holding a temporary table per kind in the write
+    destination; they go with the session, and are dropped first anyway."""
+    database = str(live_config.get("write_database") or "").strip()
+    schema = str(live_config.get("write_schema") or "").strip()
+    if not (database and schema):
+        pytest.skip(f"{CONFIG_ENV} has no write destination")
+    from snowflake.connector import DictCursor
+
+    tag = uuid.uuid4().hex[:8].upper()
+    ctx = _open_connection(**adapter._connect_kwargs())
+    names: dict[str, str] = {}
+    cur = ctx.cursor(DictCursor)
+    try:
+        cur.execute("ALTER SESSION SET TIMEZONE = 'UTC'")
+        for kind, (typ, _mapping) in ZONED_KINDS.items():
+            name = f"{database}.{schema}.FC_ZONE_PROBE_{tag}_{kind.upper()}"
+            cur.execute(f"CREATE TEMPORARY TABLE {name} (u STRING, ev STRING, ts {typ})")
+            values = ", ".join(
+                f"('{u}', '{ev}', {_zoned_literal(kind, at, off)})"
+                for u, ev, at, off in ZONED_EVENTS
+            )
+            cur.execute(
+                f"INSERT INTO {name} SELECT column1, column2, column3::{typ} FROM VALUES {values}"
+            )
+            names[kind] = name
+        yield cur, names
+    finally:
+        for name in names.values():
+            cur.execute(f"DROP TABLE IF EXISTS {name}")
+        cur.close()
+        ctx.close()
+
+
+@pytest.mark.parametrize("session_zone", ["America/Los_Angeles", "Asia/Tokyo"])
+@pytest.mark.parametrize("consumer", list(ZONED_CONSUMERS))
+@pytest.mark.parametrize("kind", list(ZONED_KINDS))
+def test_every_reader_of_the_event_time_counts_in_the_reporting_zone(
+    zoned_tables, kind, consumer, session_zone
+):
+    """Every report on every event-time kind, run on the same rows in two
+    session zones, against counts made by hand in Berlin. A value read in the
+    session's zone, or a TIMESTAMP_TZ whose offset is dropped, moves a row
+    across a midnight or out of the funnel's day."""
+    cur, names = zoned_tables
+    _typ, mapping = ZONED_KINDS[kind]
+    extras, read, expected = ZONED_CONSUMERS[consumer]
+    form = {"kind": "snowflake", "table": names[kind], "entity": "u", "event_time": "ts",
+            "event_column": "ev", "event_values": ["a", "b"], "measure": "total",
+            "reporting_timezone": "Europe/Berlin", **mapping, **RANGE, **extras}
+    sql = _consumer_sql(consumer, form)
+    cur.execute(f"ALTER SESSION SET TIMEZONE = '{session_zone}'")
+    cur.execute(sql)
+    rows = [{k.lower(): v for k, v in r.items()} for r in cur.fetchall()]
+    assert read(rows) == expected, sql
+
+
+@pytest.mark.parametrize("session_zone", ["America/Los_Angeles", "Asia/Tokyo"])
+@pytest.mark.parametrize("kind", list(ZONED_KINDS))
+def test_a_range_in_hours_keeps_the_same_rows_in_every_session_zone(
+    zoned_tables, kind, session_zone
+):
+    """"Last 2 hours" without the hour in progress: its bounds are now minus
+    two hours and the start of this hour, compared with the column as stored.
+    Rows written relative to the start of this UTC hour (Berlin's hours start
+    with UTC's): 30 minutes before it is kept; 3 hours before it, and one
+    minute into it, are not."""
+    cur, names = zoned_tables
+    typ, mapping = ZONED_KINDS[kind]
+    top = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    rows = [("kept", top - timedelta(minutes=30)), ("early", top - timedelta(hours=3)),
+            ("current", top + timedelta(minutes=1))]
+    name = f"{names[kind]}_HOURS"
+    cur.execute("ALTER SESSION SET TIMEZONE = 'UTC'")
+    cur.execute(f"CREATE TEMPORARY TABLE {name} (u STRING, ev STRING, ts {typ})")
+    try:
+        values = ", ".join(
+            f"('{u}', 'a', {_zoned_literal(kind, at.strftime('%Y-%m-%d %H:%M'), '+05:30')})"
+            for u, at in rows
+        )
+        cur.execute(f"INSERT INTO {name} SELECT column1, column2, column3::{typ} FROM VALUES {values}")
+        form = {"kind": "snowflake", "table": name, "entity": "u", "event_time": "ts",
+                "event_column": "ev", "event_values": ["a"], "measure": "uniques",
+                "reporting_timezone": "Europe/Berlin", "grain": "hour", "range_mode": "last",
+                "range_n": 2, "range_unit": "hour", "include_current": False, **mapping}
+        sql = events_sql_from_form(form)
+        cur.execute(f"ALTER SESSION SET TIMEZONE = '{session_zone}'")
+        cur.execute(sql)
+        got = {r["BUCKET"]: int(r["VALUE"]) for r in cur.fetchall()}
+    finally:
+        cur.execute(f"DROP TABLE IF EXISTS {name}")
+    assert sum(got.values()) == 1, sql
+    assert list(got) == [_berlin_hour(top - timedelta(minutes=30))], sql
+
+
+def _berlin_hour(at: datetime) -> datetime:
+    local = at.astimezone(ZoneInfo("Europe/Berlin")).replace(tzinfo=None)
+    return local.replace(minute=0, second=0, microsecond=0)

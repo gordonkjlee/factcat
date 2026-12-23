@@ -52,6 +52,7 @@ from typing import Any, Callable
 
 from factcat.dialects import (
     create_table_as,
+    instant_revision,
     splice_placeholders,
 )
 from factcat._emit import transpile
@@ -163,7 +164,7 @@ def _dest_name(form: dict[str, Any]) -> str:
 
 def config_fingerprint(form: dict[str, Any]) -> dict[str, Any]:
     """What a rebuild depends on. A change here rebuilds every column."""
-    return {
+    fp = {
         "v": REGISTRY_VERSION,
         "table": str(form.get("table") or "").strip(),
         "entity": str(form.get("entity") or "").strip(),
@@ -176,6 +177,12 @@ def config_fingerprint(form: dict[str, Any]) -> dict[str, Any]:
         # round-trips through a table comment.
         "dest": _dest_name(form),
     }
+    # The recorded instants take the type of `as_instant`; a table holding
+    # the old type would be compared with the new one in the session's zone.
+    revision = instant_revision(form_kind(form))
+    if revision:
+        fp["instant"] = revision
+    return fp
 
 
 def column_key(expr: str, label: str) -> str:
