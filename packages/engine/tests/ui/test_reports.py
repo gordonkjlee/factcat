@@ -1,7 +1,9 @@
 """Saved reports in a real browser: the strip on Events and the Reports page.
 
-The warehouse is never asked, and no test here runs a query: Save, Open and
-Revert are the app's own file. The reports file is each test's own.
+The warehouse is never asked: Save, Open and Revert are the app's own file,
+and the one Run (the walk's last step, because a line's colour can only be
+picked once a chart is drawn) is answered by hand. The reports file is each
+test's own.
 
 Mutations that must fail:
 
