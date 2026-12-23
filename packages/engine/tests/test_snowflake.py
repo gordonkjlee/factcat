@@ -436,3 +436,20 @@ def test_automatic_clustering_is_unknown_unless_snowflake_says_on_or_off():
     assert auto("OFF") is False
     assert auto(None) is None
     assert auto("") is None
+
+
+def test_table_stats_quotes_its_like_pattern_once(snowflake_stack):
+    """`_sql_like` already returns a quoted literal; quoting it again sent
+    LIKE ''EVENTS'', a syntax error on a live account.
+
+    Mutation: wrap the pattern in quotes again -> red.
+    """
+    from factcat.warehouses.snowflake import table_stats
+
+    snowflake_stack.cur.description = [("name",), ("kind",), ("rows",), ("bytes",), ("comment",)]
+    snowflake_stack.cur.fetchall.return_value = [("EVENTS", "TABLE", 3, 1024, "")]
+    got = table_stats(account="xy12345", user="ANALYST", database="ANALYTICS",
+                      schema="MARTS", table="EVENTS", private_key_path=snowflake_stack.key)
+    sql = snowflake_stack.cur.execute.call_args[0][0]
+    assert "LIKE 'EVENTS' IN SCHEMA" in sql, sql
+    assert got["rows"] == 3 and got["bytes"] == 1024

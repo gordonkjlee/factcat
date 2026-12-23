@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from pathlib import Path
 
 import pytest
 
-from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection
 from factcat._emit import transpile
 from factcat.dialects import splice_placeholders
+from factcat.warehouses import is_missing_relation
+from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection, list_columns, table_stats
 from factcat_app.layout import job_access_from_form, write_access_from_form
 from factcat_app.query import _filters_from_form, connection_from_form, events_sql_from_form
 
@@ -146,6 +148,41 @@ def test_cross_adapter_shapes_run_on_an_empty_table(adapter, live_config, index)
     form = _shapes(live_config)[index]
     result = adapter.run(events_sql_from_form(form))
     assert result.rows == []
+
+
+def test_table_stats_reads_a_table_and_names_a_missing_one(live_config):
+    """Setup's managed-tables list sizes each table with SHOW TABLES; a table
+    that is not there must read as missing, not as a failed read."""
+    conn = {**connection_from_form(live_config)}
+    database, schema, table = str(live_config["table"]).split(".")
+    conn.update(database=database, schema=schema)
+    got = table_stats(**conn, table=table)
+    assert got["name"] == table and got["kind"] == "table"
+    assert got["rows"] == 0
+    with pytest.raises(Exception) as missing:
+        table_stats(**conn, table="FC_NO_SUCH_TABLE")
+    assert is_missing_relation(missing.value), str(missing.value)
+
+
+def test_a_name_with_underscores_is_found_by_its_like_pattern(adapter, live_config):
+    """Factcat's own tables (fc_event_names, fc_column_index) have underscores,
+    which the LIKE pattern escapes; the escape must still match the name on
+    Snowflake. Reads a scratch table in the write destination, then drops it."""
+    database = str(live_config.get("write_database") or "").strip()
+    schema = str(live_config.get("write_schema") or "").strip()
+    if not (database and schema):
+        pytest.skip(f"{CONFIG_ENV} has no write destination")
+    name = f"FC_TS_PROBE_{uuid.uuid4().hex[:8].upper()}"
+    fq = f'"{database}"."{schema}"."{name}"'
+    conn = {**connection_from_form(live_config), "database": database, "schema": schema}
+    adapter.run(f"CREATE TABLE {fq} (event_name STRING)")
+    try:
+        stats = table_stats(**conn, table=name.lower())
+        relation = list_columns(**conn, table=name)["relation"]
+    finally:
+        adapter.run(f"DROP TABLE IF EXISTS {fq}")
+    assert stats["kind"] == "table" and stats["rows"] == 0
+    assert relation["name"] == name and relation["kind"] == "table"
 
 
 # (time kind, column type, filter, stored values, the kept rows in UTC). The
