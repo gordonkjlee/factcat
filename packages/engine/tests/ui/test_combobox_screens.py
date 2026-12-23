@@ -100,7 +100,7 @@ def test_a_funnel_step_and_its_filter_column_take_typing(new_page, base_url):
     page.click(".step:first-child .add-card-filter")
     pick(page, ".step:first-child .filter-line .filter-column", "billing_plan")
     assert s.saved("funnel_steps", lambda steps: steps[0]["event"] == "report_created"
-                   and steps[0]["filters"][0]["column"] == "billing_plan")
+                   and steps[0]["filters"] and steps[0]["filters"][0]["column"] == "billing_plan", tries=150)
     s.open()
     assert field(page, step).input_value() == "report_created"
     assert page.input_value(step) == "report_created"
@@ -196,7 +196,9 @@ def test_another_tables_fields_fit_the_narrowest_panel(new_page, base_url):
     s = _screen(new_page, base_url, "retention", retention_source=WALLCLOCK_SOURCE)
     page = s.page
     page.evaluate("() => document.getElementById('f').style.setProperty('--fc-config-col', '256px')")
-    page.wait_for_timeout(200)
+    # Under load the source lists may still be painting: wait for every field, not a fixed pause.
+    page.wait_for_function("() => [...document.querySelectorAll('#source-box .fc-combo')].filter((b) => !b.hidden"
+                           " && b.getBoundingClientRect().width).length === 6")
     got = page.evaluate("""() => { const panel = document.querySelector(".filters");
       const edge = panel.getBoundingClientRect().left + panel.clientWidth - parseFloat(getComputedStyle(panel).paddingRight);
       return {edge, fields: [...document.querySelectorAll("#source-box .fc-combo")].filter((b) => !b.hidden)
