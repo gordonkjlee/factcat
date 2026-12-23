@@ -3,6 +3,7 @@
 {% block extra_head %}
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="/static/catalog.js"></script>
+  <script src="/static/marked.js"></script>
   <script src="/static/save.js"></script>
   <script src="/static/reports.js"></script>
 {% endblock %}
@@ -107,7 +108,7 @@
     </div>
     {% endif %}
     <p class="summary" id="source-setup-line"{% if other or not mapping_ready %} hidden{% endif %}>
-      <span>Setup's table: {{ config.table }} · {{ config.entity_label or "Entity" }} ({{ config.entity }}) · {{ config.event_time }}</span>
+      <span>{{ source_line(config, "Setup's table") }}</span>
       <button type="button" id="source-other" class="linkish">Another table…</button>
     </p>
 
@@ -188,14 +189,16 @@
 
     <section class="cfg-section" id="return-band" aria-labelledby="card-return-title">
       <div class="cfg-section-head">
-        <span class="cfg-section-title" id="card-return-title">Comes back when it</span>
+        {%- set ret_sql = (config.retention_return or {}).get("mode") == "sql" %}
+        {#- syncCards() swaps these two by the card's mode; the words are the server's (retention_copy). #}
+        <span class="cfg-section-title" id="card-return-title">{{ retention_copy.retained_sql if ret_sql else retention_copy.retained_event }}</span>
       </div>
       <div class="cfg-section-body">
       <section class="event-card" id="card-return">
         <div class="event-card-head">
           <span class="card-n" aria-hidden="true">2</span>
           <select class="card-pick event-card-name" aria-label="Comes back when"></select>
-          <input class="card-sql" autocomplete="off" spellcheck="false" placeholder="status = 'collected' AND within_period_offset <= 5" aria-label="Comes back when, SQL condition">
+          <input class="card-sql" autocomplete="off" spellcheck="false" placeholder="status = 'collected' AND within_period_offset <= 5" aria-label="{{ retention_copy.retained_sql }}, SQL condition">
         </div>
         <div class="card-filters event-card-filters"></div>
       </section>
@@ -234,14 +237,14 @@
         <span class="toolbar-cluster"><span>0 to</span><input id="n_periods" type="number" min="1" max="60" step="1"></span>
       </div>
       <div class="toolbar-field">
-        <label id="retained-mode-label">Comes back</label>
+        <label id="retained-mode-label">{{ retention_copy.mode_sql if ret_sql else retention_copy.mode_event }}</label>
         <span class="seg" role="group" aria-labelledby="retained-mode-label">
           <button type="button" id="mode-on" aria-pressed="true">In that period</button>
           <button type="button" id="mode-after" aria-pressed="false">Or later</button>
         </span>
       </div>
       <div class="toolbar-field">
-        <label for="cohort_bucket">Group cohorts by</label>
+        <label for="cohort_bucket">One row per</label>
         <select id="cohort_bucket">
           <option value="day">Day</option>
           <option value="week">Week</option>
@@ -334,6 +337,7 @@ const TABLE_PARTS = {{ table_steps.parts|tojson }};
 const TABLE_PART_IDS = new Set(TABLE_PARTS.map((step) => step.id));
 const COLUMNS_STEP = {{ table_steps.columns|tojson }};
 const RETENTION_SCOPE = {{ retention_scope|tojson }};
+const RETENTION_COPY = {{ retention_copy|tojson }};
 const PERIOD_PRESETS = [1, 7, 14, 30, 35];
 const AUTO_GROUPING = {1: "day", 7: "week", 30: "month"};
 const saved = Object.assign(savedRangeKeys({{ (config.retention_range or {})|tojson }}), {
@@ -374,7 +378,9 @@ if (!source.lists || typeof source.lists !== "object") source.lists = {};
 if (!Array.isArray(source.columns)) source.columns = [];
 
 function setError(text) {
-  document.getElementById("error").textContent = text || "";
+  const el = document.getElementById("error");
+  el.textContent = "";
+  appendMarked(el, text);
 }
 {% include "components/vocab/vocab.js" %}
 {% include "components/number-format/number-format.js" %}
@@ -386,19 +392,9 @@ function fmtPct(p) {
   if (p == null) return "–";
   return Number(p).toFixed(1).replace(".", decimalChar()) + "%";
 }
-// Server copy marks SQL with backticks; render it as code, never as literal backticks.
 function setMarked(el, text) {
   el.textContent = "";
-  String(text || "").split(/(`[^`]+`)/g).forEach((part) => {
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-      const code = document.createElement("code");
-      code.className = "fc-sql";
-      code.textContent = part.slice(1, -1);
-      el.appendChild(code);
-    } else if (part) {
-      el.appendChild(document.createTextNode(part));
-    }
-  });
+  appendMarked(el, text);
 }
 
 // --- Source -----------------------------------------------------------
@@ -819,6 +815,8 @@ function syncCards() {
   // For SQL writers only: shown while the "comes back" card is a SQL condition.
   const returnHint = document.getElementById("return-hint");
   const sqlReturn = returnEl.dataset.mode === "sql";
+  document.getElementById("card-return-title").textContent = sqlReturn ? RETENTION_COPY.retained_sql : RETENTION_COPY.retained_event;
+  document.getElementById("retained-mode-label").textContent = sqlReturn ? RETENTION_COPY.mode_sql : RETENTION_COPY.mode_event;
   returnHint.hidden = !sqlReturn;
   if (sqlReturn) {
     const names = hasEventList() ? [] : (filterColumns() || []).map((c) => c && c.name).filter(Boolean);
@@ -885,7 +883,7 @@ function payload() {
   return d;
 }
 function formIncomplete(body) {
-  if (!MAPPING_READY) return "Mapping is incomplete. Open Setup.";
+  if (!MAPPING_READY) return SETUP_UNFINISHED;
   if (otherTable() && !(body.retention_source.table && body.retention_source.entity && body.retention_source.event_time)) {
     return "Pick a table, an entity and a timestamp under Another table.";
   }
@@ -1101,7 +1099,7 @@ if (HAS_EVENT_COLUMN) {
     },
     loadingFor: [document.getElementById("event_value")],
     statusFor: document.getElementById("event-names-status"),
-    statusText: () => (writeDestReady() ? "Loading event names from the cache…" : "Loading event names…"),
+    statusText: () => (writeDestReady() ? EVENT_NAMES_LOADING_SAVED : "Loading event names…"),
     refreshButtons: [document.getElementById("refresh-events")],
     loadIfEmpty: true,
     async load(opts) {
@@ -1117,7 +1115,7 @@ if (HAS_EVENT_COLUMN) {
         event_name_cache: eventNameCacheMeta,
       });
       if (!data.ok) {
-        setError(data.error || "Could not refresh events");
+        setError(data.error || EVENT_NAMES_REFRESH_FAILED);
         return null;
       }
       if (data.kind) {
@@ -1154,10 +1152,10 @@ function setChartEmpty(kind) {
   empty.classList.toggle("fail", kind === "fail");
   document.getElementById("waiting-cat").hidden = false;
   if (kind === "running") setRunningCopy(copy);
-  else if (kind === "fail") copy.textContent = failCopy || "Query failed.";
+  else if (kind === "fail") copy.textContent = failCopy || NO_ANSWER;
   else if (kind === "empty") setMarked(copy, "Nothing to `cat`.");
   else if (!MAPPING_READY) copy.textContent = "Map a table on Setup before Retention can run.";
-  else copy.textContent = cardsIncomplete() || "No rows yet. The cat is waiting.";
+  else copy.textContent = cardsIncomplete() || "Press Run to see the chart.";
   if (kind === catKind) return;
   catKind = kind;
   if (kind === "running") startRunCat();
@@ -1620,18 +1618,13 @@ form.addEventListener("submit", async (e) => {
     const data = await res.json();
     if (data.sql) showSql(data.sql);
     if (!data.ok) {
-      let msg = data.error || res.statusText || "Query failed.";
+      let msg = data.error || res.statusText || NO_ANSWER;
       if (data.over_cap) {
         capBlock = {key: estimateKey(body), bytes: data.bytes, cap: data.cap};
         const ours = !document.getElementById("override_cap").checked;
-        if (data.bytes != null) {
-          paintEstimate(data.bytes, data.cap, true);
-          msg = "Query failed: " + bytesLabel(data.bytes)
-            + (data.cap != null && ours ? " (over the " + bytesLabel(data.cap) + " cap)." : " (over the byte limit).");
-        } else {
-          msg = "Query failed: over the byte limit.";
-        }
-        if (!ours) msg += " Factcat's cap is off — this is your BigQuery project's own limit.";
+        if (data.bytes != null) paintEstimate(data.bytes, data.cap, true);
+        // Our limit is already off when the box is ticked, so the limit that refused this is theirs.
+        msg = overCapCopy(data.bytes, ours ? data.cap : null, !ours);
       }
       failCopy = msg;
       lastRun = null;
@@ -1664,7 +1657,7 @@ form.addEventListener("submit", async (e) => {
       ? [{text: " Only the most recent cohorts are shown: the result reached the " + fmtInt(data.limit) + "-row limit."}]
       : []));
   } catch (err) {
-    failCopy = "Query failed.";
+    failCopy = NO_ANSWER;
     setChartEmpty("fail");
   } finally {
     stopRunButtonDots();

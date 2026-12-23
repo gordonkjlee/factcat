@@ -112,8 +112,17 @@ def test_connect_kwargs_set_statement_timeout(snowflake_stack):
 
 def test_missing_key_file_is_adapter_error(tmp_path):
     adapter = _adapter(private_key_path=str(tmp_path / "missing.p8"))
-    with pytest.raises(AdapterError, match="not found"):
+    with pytest.raises(AdapterError, match="not found") as exc:
         adapter.run("SELECT 1")
+    # Only a missing Google login is worded by the app as "no login"; this keeps its own words.
+    assert exc.value.no_login is False
+
+
+def test_a_refused_connection_keeps_its_own_words(snowflake_stack):
+    snowflake_stack.connector.connect.side_effect = RuntimeError("Incorrect username or password was specified.")
+    with pytest.raises(AdapterError, match="Incorrect username") as exc:
+        _adapter(private_key_path=snowflake_stack.key).run("SELECT 1")
+    assert exc.value.no_login is False
 
 
 def test_connect_factory_uses_snowflake_fields(snowflake_stack):

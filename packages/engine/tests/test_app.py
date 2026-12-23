@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -86,7 +87,7 @@ def test_setup_renders(monkeypatch, tmp_path):
     assert "wide events table" in res.text
     assert "Reporting timezone" in res.text
     assert "Timestamp stored as" in res.text
-    assert "Entity id" in res.text
+    assert "Who did it (id column)" in res.text
     assert 'id="kind"' in res.text
     assert ">Snowflake<" in res.text
     assert 'id="private_key_path"' in res.text
@@ -109,11 +110,13 @@ def test_setup_renders(monkeypatch, tmp_path):
     assert "bindCatalog" in res.text
     assert "This grain is called" not in res.text
     assert "Entity name (singular)" not in res.text
-    assert ">Entity name<" in res.text
+    assert ">What to call them<" in res.text
+    assert ">Columns<" in res.text and ">Grain<" not in res.text
     assert "entity_label_other_wrap" in res.text
     assert "layout-checking" in res.text
     assert "Plural" in res.text
-    assert "Event name column" in res.text
+    assert "Event name (optional)" in res.text
+    assert "When it happened" in res.text
     # Week start and reporting timezone moved to Preferences: they change the
     # SQL, but they belong to whoever builds the report, not to the project.
     # The CONTROLS are gone, and so is any pointer sentence — Setup does not
@@ -161,9 +164,9 @@ def test_setup_renders(monkeypatch, tmp_path):
     assert "invalidateStep(step.id)" in res.text
     assert 'addEventListener("mousedown"' in res.text
     assert ">Analysis<" not in res.text
-    assert "Job scan cap" in res.text
+    assert "Most a query may read (GB)" in res.text
     assert 'id="bytes_cap_gb"' in res.text
-    assert "Look back for event names" in res.text
+    assert "Event names from the last" in res.text
     assert "Event name lookback" not in res.text
     assert 'id="catalog_lookback_days"' in res.text
     assert 'id="catalog-lookback-wrap"' in res.text
@@ -172,20 +175,21 @@ def test_setup_renders(monkeypatch, tmp_path):
     assert "Factcat-managed tables (optional)" not in res.text
     assert 'id="table-layout-hint"' in res.text
     assert 'id="table-cluster-layout"' in res.text
-    assert 'id="event-column-checking" class="layout-checking" hidden>Checking whether event-name filters prune…' in res.text
-    assert 'id="entity-checking" class="layout-checking" hidden>Checking whether entity filters prune…' in res.text
+    assert 'id="event-column-checking" class="layout-checking" hidden>Checking what event filters read…' in res.text
+    assert 'id="entity-checking" class="layout-checking" hidden>Checking what id filters read…' in res.text
     assert "Checking clustering…" not in res.text
-    assert "Queries still run; entity filters won't prune." in res.text
-    assert 'id="event-time-checking" class="layout-checking" hidden>Checking whether date filters prune…' in res.text
+    assert ", so filters on it do not make a query read less. Charts still work." in res.text
+    assert 'id="event-time-checking" class="layout-checking" hidden>Checking what date filters read…' in res.text
     assert "dateBusy && hasTime" in res.text
     assert "clusterBusy && hasEvent" in res.text
     assert "clusterBusy && hasEntity" in res.text
-    assert "Pruning is effective on event-name filters" in res.text
+    assert "Event filters read only the events they need" in res.text
+    assert "Pruning is effective" not in res.text
     assert "applyLayoutCache" in res.text
     assert "layout_cache" in res.text
     assert "hasCap" in res.text
     assert "CAPABILITIES_BY_KIND" in res.text
-    assert "Mapping still saves." in res.text
+    assert "so charts will not get faster. Everything else still saves." in res.text
     assert "Checking clustering on the tables this view reads" not in res.text
     assert "paintClusterPending" not in res.text
     assert 'id="event-column-layout"' in res.text
@@ -203,7 +207,7 @@ def test_setup_renders(monkeypatch, tmp_path):
     assert 'id="write_dataset"' in res.text
     assert 'id="write_database"' in res.text
     assert 'id="write_schema"' in res.text
-    assert "Result row limit" in res.text
+    assert "Most rows in a result" in res.text
     assert 'id="query_row_limit"' in res.text
     assert "Save and open Events" not in res.text
     assert "Events opens after this mapping is saved." not in res.text
@@ -473,7 +477,7 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert "Y-axis labels" not in res.text
     assert "Dotted point is the current" not in res.text
     assert "Faded bar is the current" not in res.text
-    assert '" — partial, " + through' in res.text
+    assert '" — partial, " + partialThrough(' in res.text
     assert "Few points at this grain." in res.text
     assert "setRunningCopy" in res.text
     assert "stepRunDots" in res.text
@@ -506,14 +510,14 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert '"#3D6F8A"' in res.text
     assert '"#8A8178"' in res.text
     assert '"#7c3aed"' not in res.text
-    assert 'name === "(other)" ? MUTED' in res.text
+    assert 'if (isOtherLine(name)) return MUTED;' in res.text
     assert " ".join(res.text.split()).count("labels: { color: furn.ink,") == 1
     assert "border: { color: furn.line }" in res.text
     assert "Show last" not in res.text
     assert "limit-note" in res.text
     assert "Load more" in res.text
     assert 'id="query_row_limit"' in res.text
-    assert "Override cap" in res.text
+    assert "Run over the limit" in res.text
     assert "bytes_cap_override_gb" not in res.text
     assert "GB this run" not in res.text
     assert "icon-btn" in res.text
@@ -542,7 +546,7 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert "Creating event-name cache" in res.text
     assert "Loading event names seen in the last " in res.text
     assert "Loading event names from all time" in res.text
-    assert "Event names as of the last refresh." in res.text
+    assert "This list is from the last refresh." in res.text
     assert 'id="refresh-events"' in res.text
     assert ">Refresh event names</button>" in res.text
     assert "Refresh list of events" not in res.text
@@ -570,7 +574,7 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert "pane-chart" in res.text
     assert "pane-table" in res.text
     assert "pane-sql" in res.text
-    assert "The cat is waiting." in res.text
+    assert "Press Run to see the chart." in res.text
     assert "Run to plot." not in res.text
     assert "Run to fill the table." in res.text
     assert "SQL updates as you change the form." in res.text
@@ -841,7 +845,7 @@ def test_run_returns_sql_when_warehouse_fails(monkeypatch, tmp_path):
 
 def test_client_error_drops_indented_select_star():
     assert _client_error(AdapterError("  SELECT * FROM (")) == (
-        "Query failed. See SQL below."
+        "The warehouse refused this query. The SQL is in the panel below."
     )
     assert "SELECT" not in _client_error(
         AdapterError("Unrecognized name: revenue at [8:3]\n  SELECT * FROM (\n  SELECT 1\n)")
@@ -854,7 +858,7 @@ def test_client_error_drops_indented_select_star():
     assert _client_error(
         AdapterError("SELECT * FROM (\n  SELECT 1\n)"),
         sql="SELECT * FROM (\n  SELECT 1\n)",
-    ) == "Query failed. See SQL below."
+    ) == "The warehouse refused this query. The SQL is in the panel below."
 
 
 def test_run_strips_sql_dump_from_warehouse_error(monkeypatch, tmp_path):
@@ -1441,7 +1445,7 @@ def test_chrome_uses_tokens_and_empty_state(monkeypatch, tmp_path):
     assert "startIdleCat" in events
     assert "img.hidden = false" in events
     assert "kind !== \"wait\" && kind !== \"empty\"" not in events
-    assert "The cat is waiting." in events
+    assert "Press Run to see the chart." in events
     assert "purrfect" not in events.lower()
     assert "Fc</a>" not in events
 
@@ -2183,7 +2187,7 @@ def test_preferences_renders(monkeypatch, tmp_path):
     assert 'id="sql-options-wrap"' in res.text
     assert "Not equal" in res.text
     assert "!=" in res.text
-    assert "Factcat will tailor its wording for you." in res.text
+    assert "Pick how Factcat words its screens." in res.text
     assert "/static/cat-business.jpg" in res.text
     assert "/static/cat-analyst.jpg" in res.text
     assert "Wording" in res.text
@@ -2224,6 +2228,17 @@ def test_preferences_renders(monkeypatch, tmp_path):
     assert 'body.pad_day = body.pad_day === "true"' in res.text
     assert "gate: () => syncNumExample()" in res.text
     assert '"data-vocab"' in res.text
+
+
+def test_the_costume_cats_sit_in_the_cream_disc(monkeypatch, tmp_path):
+    """Fails if either costume cat loses `.cat-disc`, or the page stops including mascot.css."""
+    monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
+    monkeypatch.setattr("factcat_app.main.bootstrap_project", lambda: "adc-project")
+    page = TestClient(app).get("/preferences").text
+    cats = re.findall(r'<img([^>]*)src="/static/cat-(business|analyst)\.jpg"', page)
+    assert [kind for _, kind in cats] == ["business", "analyst"]
+    assert all('class="cat-disc"' in attrs for attrs, _ in cats)
+    assert "img.cat-disc" in page and "#EEE8CD" in page
 
 
 def test_preferences_save_roundtrip(monkeypatch, tmp_path):
@@ -2621,7 +2636,7 @@ def test_run_builds_the_index_first_then_queries_through_it(monkeypatch, tmp_pat
     ]
     assert order == sorted(order), ups
     assert "fc_column_index" in body["sql"]
-    assert body.get("managed_note", "").startswith("Indexed `plan` \u00b7 later runs ~ ")
+    assert body.get("managed_note", "").startswith("Indexed `plan`. Later runs read about ")
     saved = json.loads((tmp_path / "cfg.json").read_text(encoding="utf-8"))
     assert "plan" in saved["managed_tables"]["columns"]
     assert saved["managed_last_sweep"]
@@ -2675,7 +2690,7 @@ def test_estimate_never_probes_or_writes(monkeypatch, tmp_path):
     # unprobed: the chip already covers a possible build; the line says "may"
     # unmeasured, so the estimate cannot promise a build - but it must not be
     # silent either: one short line saying the Run may also index the column
-    assert res.json()["managed_note"] == "May also index `plan`, which makes later runs cheaper"
+    assert res.json()["managed_note"] == "May also index `plan`, which makes later runs cheaper."
     assert "managed_build" not in res.json()
 
 
@@ -2693,8 +2708,8 @@ def test_estimate_prices_the_build_once_the_probe_is_cached(monkeypatch, tmp_pat
     body = res.json()
     assert body["managed_build"] == ["plan"]  # also feeds the running copy
     # the probe is cached, so the build is priced and the line carries figures
-    assert body["managed_note"].startswith("Also indexes `plan` · one-time ~ ")
-    assert "later runs ~ " in body["managed_note"]
+    assert body["managed_note"].startswith("Also indexes `plan`: about ")
+    assert " once, then about " in body["managed_note"] and body["managed_note"].endswith(" a run.")
     assert body["bytes"] == 2 * 1024 ** 3  # query + build, both dry-run
     assert all(c[1] for c in wh.calls)
 
@@ -3216,7 +3231,7 @@ def test_an_over_cap_estimate_still_says_the_index_would_help(monkeypatch, tmp_p
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["over_cap"] is True
-    assert body["managed_note"] == "May also index `plan`, which makes later runs cheaper"
+    assert body["managed_note"] == "May also index `plan`, which makes later runs cheaper."
 
 
 def test_every_page_states_the_build_it_came_from(monkeypatch, tmp_path):
@@ -3296,8 +3311,9 @@ def test_a_run_note_outranks_a_late_estimate_for_the_same_query(monkeypatch, tmp
     node = require_node()
     monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
     events = TestClient(app).get("/events").text
-    start = events.index("function appendMarked(")
-    owner = events[start:events.index("function runningPrefix(")]
+    start = events.index("var runNoteKey = null;")
+    marked = (Path(__file__).resolve().parents[1] / "factcat_app" / "static" / "marked.js").read_text(encoding="utf-8")
+    owner = marked + events[start:events.index("function runningPrefix(")]
     assert "function setRunNote(" in owner
 
     # The two writers name the fingerprint they answer for.
@@ -3498,38 +3514,39 @@ def test_the_autosave_flush_survives_the_navigation_that_triggers_it():
         assert ", init);" in src, page + ": save() never forwards the init to post()"
 
 
-def test_the_timestamp_hint_says_the_same_thing_server_side_and_in_js(monkeypatch, tmp_path):
-    """`syncEventTimeKind()` rewrites #event-time-tz-hint on load and on every
-    kind change, so whatever the server rendered there is gone before anyone
-    reads it. Copy edited on one side only is dead source - which is how a
-    pointer to Preferences came to be written into a sentence that could
-    never appear on screen. The server renders the same two branches; this
-    proves it for both kinds.
+def test_setup_hints_the_page_used_to_rewrite_have_one_definition(monkeypatch, tmp_path):
+    """The timestamp hints and the Snowflake sign-in hint were written twice,
+    once by the server and once by a sync function that replaced it on load,
+    so copy edited on one side was dead source. Now the script only shows or
+    hides them and every sentence is the template's.
 
-    Mutation: edit either string without the other.
+    Mutation: write any of these hints from the script again, or render the
+    sign-in hints without their hidden state.
     """
     import re
     from pathlib import Path
 
     app_dir = Path(__file__).resolve().parents[1] / "factcat_app"
     src = (app_dir / "templates" / "setup.html").read_text(encoding="utf-8")
-    js = re.search(
-        r'hint\.textContent = currentKind\(\) === "snowflake"\s*\?\s*"([^"]+)"\s*:\s*"([^"]+)"',
-        src,
-    )
-    assert js, "the JS branch moved; this guard needs updating with it"
-    owned = {"snowflake": js.group(1), "bigquery": js.group(2)}
+    script = src[src.index("<script"):]
+    for hint in ("event-time-tz-hint", "event-time-hint", "sf-auth-hint"):
+        assert not re.search(hint + r'[\w-]*"\)\.(?:textContent|innerHTML)\s*=', script), hint
+        assert not re.search(r"\bhint\.(?:textContent|innerHTML)\s*=", script)
 
     monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
     monkeypatch.setenv("FACTCAT_PREFS", str(tmp_path / "prefs.json"))
-    for kind, expected in owned.items():
-        (tmp_path / "cfg.json").write_text(json.dumps({"kind": kind}), encoding="utf-8")
+    tz = "This column's times carry no timezone, so pick the one they were recorded in."
+    for cfg, shown, hidden in (
+        ({"kind": "bigquery"}, "key", "browser"),
+        ({"kind": "snowflake", "snowflake_auth": "key_pair"}, "key", "browser"),
+        ({"kind": "snowflake", "snowflake_auth": "externalbrowser"}, "browser", "key"),
+    ):
+        (tmp_path / "cfg.json").write_text(json.dumps(cfg), encoding="utf-8")
         page = TestClient(app).get("/setup").text
         rendered = re.search(r'id="event-time-tz-hint">(.*?)</span>', page, re.S)
-        assert rendered, kind + ": the hint is not on the page"
-        assert rendered.group(1).strip() == expected, (
-            kind + ": the server copy and the JS copy have diverged; one is dead source"
-        )
+        assert rendered and rendered.group(1).strip() == tz, cfg
+        assert f'id="sf-auth-hint-{shown}">' in page, cfg
+        assert f'id="sf-auth-hint-{hidden}" hidden>' in page, cfg
 
 
 def test_registry_fixtures_are_relative_to_the_clock():

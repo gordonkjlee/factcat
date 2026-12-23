@@ -415,7 +415,7 @@ def test_caption_lists_every_window_and_the_as_of_rule():
     assert active_caption(form) == (
         "Daily active users (DAU), Monthly active users (MAU): each point counts "
         "distinct users active in that series' window (1 or 30 days) ending that day. "
-        "A month shows the value on its last day; the current month shows today's value."
+        "A month shows the value on its last day in the range; the current month shows today's value."
     )
 
 
@@ -485,7 +485,7 @@ def test_estimate_prices_the_lookback(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("grain", ["week", "month"])
 def test_caption_speaks_of_the_current_period_only_when_the_range_has_it(grain):
-    last_day = f"A {grain} shows the value on its last day"
+    last_day = f"A {grain} shows the value on its last day in the range"
     current = f"{last_day}; the current {grain} shows today's value."
     ranged = dict(kind="bigquery", grain=grain, range_unit=grain, range_n=4)
     assert active_caption(_form(**ranged, include_current=True)).endswith(current)
@@ -502,7 +502,7 @@ def test_caption_speaks_of_the_current_period_only_when_the_range_has_it(grain):
 
 def test_run_endpoint_caption_follows_the_include_toggle(monkeypatch, tmp_path):
     body, _ = _api_run(monkeypatch, tmp_path, [], include_current=False)
-    assert body["active_note"].endswith("A week shows the value on its last day.")
+    assert body["active_note"].endswith("A week shows the value on its last day in the range.")
     body, _ = _api_run(monkeypatch, tmp_path, [], include_current=True)
     assert body["active_note"].endswith("the current week shows today's value.")
 

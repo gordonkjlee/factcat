@@ -82,6 +82,14 @@ DEFAULTS: dict[str, Any] = {
     # linear | log10 | asinh: where values sit on the y axis; the numbers shown stay the real ones.
     "chart_y_scale": "linear",
     "chart_grid": "major",
+    # auto | show | hide; top | right | bottom; largest | smallest | az | za.
+    # The order sorts lines inside each card; cards keep the order they were built in.
+    "chart_legend": "auto",
+    "chart_legend_position": "top",
+    "chart_legend_order": "largest",
+    # Line name -> {"c": palette index, "seen": ISO time}, plus "picked" and its "auto" colour
+    # when someone chose one. Kept with the report so a name keeps its colour on every run.
+    "chart_series_colors": {},
     "chart_title": "",
     "chart_title_locked": False,
     "catalog_lookback_days": 90,
@@ -229,6 +237,10 @@ EVENTS_KEYS = (
     "chart_axis_format",
     "chart_y_scale",
     "chart_grid",
+    "chart_legend",
+    "chart_legend_position",
+    "chart_legend_order",
+    "chart_series_colors",
     "chart_title",
     "chart_title_locked",
     "breakdown_by_series",

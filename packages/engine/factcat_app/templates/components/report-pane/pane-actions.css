@@ -13,7 +13,9 @@
       display: flex; justify-content: space-between; align-items: center;
       gap: 0.6rem; margin: 0.4rem 0; font-weight: 400; font-size: 0.7rem;
     }
+    .format-body label[hidden] { display: none; }
     .format-body select { width: auto; font-size: 0.7rem; padding: 0.15rem 0.3rem; }
+    .format-body .format-rule { border: 0; border-top: 1px solid var(--fc-line); margin: 0.55rem 0 0.25rem; }
     /* Outranks .hint.control-desc, so a line that follows its choice is sized like the static ones. */
     .format-body .hint.format-note { margin: -0.2rem 0 0.4rem; font-size: 0.65rem; line-height: 1.35; }
     /* An empty line still lends its margins to the rows around it. */
@@ -74,3 +76,29 @@
       font-size: 0.75rem; color: var(--fc-alert);
     }
     #cap-override[hidden] { display: none !important; }
+    .format-body .format-head { margin: 0.4rem 0 0.25rem; font-size: 0.7rem; color: var(--fc-ink); }
+    .line-colour-list { list-style: none; margin: 0; padding: 0; max-height: 14rem; overflow-y: auto; }
+    .line-colour-list li { margin: 0; }
+    .format-body button.line-colour {
+      display: flex; align-items: center; gap: 0.45rem; width: 100%; margin: 0; padding: 0.25rem 0.2rem;
+      background: none; color: var(--fc-ink); border: 0; border-radius: 0.2rem;
+      font-size: 0.7rem; text-align: left; cursor: pointer;
+    }
+    .format-body button.line-colour:hover { background: var(--fc-paper); }
+    .line-colour .swatch { flex: none; width: 0.8rem; height: 0.8rem; border-radius: 0.15rem; }
+    .line-colour .line-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .line-colour .line-how { flex: none; color: var(--fc-slate); font-size: 0.65rem; }
+    .line-colour-list .palette { padding: 0.2rem 0.2rem 0.4rem; }
+    .line-colour-list .palette[hidden] { display: none; }
+    .line-colour-list .palette-colours { display: grid; grid-template-columns: repeat(10, 1fr); gap: 0.2rem; }
+    .format-body button.palette-swatch {
+      width: 100%; height: auto; aspect-ratio: 1; min-width: 0; margin: 0; padding: 0;
+      border: 0; border-radius: 0.15rem; cursor: pointer;
+    }
+    /* The current colour owns the outline (an ink ring and a snow gap); keyboard focus owns the outer shadow,
+       an ochre ring beyond it, so a focused current colour shows both. */
+    .format-body button.palette-swatch[aria-checked="true"] { outline: 2px solid var(--fc-ink); outline-offset: 1px; box-shadow: inset 0 0 0 2px var(--fc-snow); }
+    .format-body button.palette-swatch:focus-visible { outline: none; box-shadow: 0 0 0 5px var(--fc-ochre); }
+    .format-body button.palette-swatch[aria-checked="true"]:focus-visible { outline: 2px solid var(--fc-ink); box-shadow: inset 0 0 0 2px var(--fc-snow), 0 0 0 5px var(--fc-ochre); }
+    .line-colour-list button.palette-auto { display: inline-block; margin: 0.35rem 0 0; font-size: 0.65rem; }
+    .line-colour-list button.palette-auto[hidden] { display: none; }

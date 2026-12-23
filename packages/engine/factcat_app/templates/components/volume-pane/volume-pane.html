@@ -5,7 +5,7 @@
         </button>
         <h2>Event volume</h2>
         {#- syncVolumeHead() in volume-pane.js owns this text after load; keep the two in step. #}
-        <span id="volume-summary" class="volume-summary">{% if not config.pane_volume_open %}Not counted while closed{% endif %}</span>
+        <span id="volume-summary" class="volume-summary">{% if not config.pane_volume_open %}Not counted while this panel is closed.{% endif %}</span>
         <span class="pane-actions">
           <button type="button" id="copy-volume" class="icon-btn" disabled title="Copy event volume" aria-label="Copy event volume">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
@@ -26,7 +26,7 @@
       <div class="pane-body volume-body" id="volume-pane-body">
         <p id="volume-stale" class="stale-note" hidden></p>
         <p id="volume-empty" class="empty">Runs with the chart.</p>
-        <p id="volume-loading" class="volume-loading" hidden><span class="loading" role="img" aria-label="Counting rows per event"></span><span>Counting rows per event…</span></p>
+        <p id="volume-loading" class="volume-loading" hidden><span class="loading" role="img" aria-label="Counting events"></span><span>Counting events…</span></p>
         <div class="volume-status" role="status"><p id="volume-fail" class="callout" hidden></p></div>
         <p id="volume-caption" class="volume-caption" hidden></p>
         <div id="volume-canvas" class="volume-canvas" hidden><canvas id="volume-chart"></canvas></div>

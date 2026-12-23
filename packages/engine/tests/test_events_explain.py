@@ -307,7 +307,7 @@ def test_the_as_of_clause_names_the_moment_and_the_source():
     assert clause(value_at="first_record", fill_from_event="__charted__") == [
         "country as of first ever, filled from charted events"]
     assert clause(value_at="latest_record", fill_from_expr="plan IS NOT NULL") == [
-        "country as of latest ever, filled from rows matching plan IS NOT NULL"]
+        "country as of latest ever, filled from events matching plan IS NOT NULL"]
     form = {**FORM, "vocab": "sql", "series": _cards([]),
             "breakdowns": [{"breakdown_column": "country", "value_at": "first_record", "fill_from_expr": "a`b"}]}
     parts = chart_subtitle(form)[0]["parts"]

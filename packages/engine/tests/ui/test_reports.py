@@ -1,7 +1,9 @@
 """Saved reports in a real browser: the strip on Events and the Reports page.
 
-The warehouse is never asked, and no test here runs a query: Save, Open and
-Revert are the app's own file. The reports file is each test's own.
+The warehouse is never asked: Save, Open and Revert are the app's own file,
+and the one Run (the walk's last step, because a line's colour can only be
+picked once a chart is drawn) is answered by hand. The reports file is each
+test's own.
 
 Mutations that must fail:
 
@@ -47,6 +49,7 @@ from factcat_app import prefs as prefs_mod
 from factcat_app import reports
 from factcat_app.config import load, save
 
+from .combo import pick
 from .test_volume_pane import MAPPING, _open, _run_answer, _volume_answer
 
 pytestmark = pytest.mark.ui
@@ -929,21 +932,27 @@ CONTROLS = [
     ("y scale", lambda p: (p.click("#format-pop > summary"), p.select_option("#chart_y_scale", "asinh"))),
     ("data labels", lambda p: (p.click("#format-pop > summary"), p.check("#chart_labels"))),
     ("grid", lambda p: (p.click("#format-pop > summary"), p.select_option("#chart_grid", "minor"))),
+    ("legend position", lambda p: (p.click("#format-pop > summary"), p.select_option("#chart_legend_position", "right"))),
+    ("legend order", lambda p: (p.click("#format-pop > summary"), p.select_option("#chart_legend_order", "az"))),
+    ("legend", lambda p: (p.click("#format-pop > summary"), p.select_option("#chart_legend", "hide"))),
     ("chart title", lambda p: (p.fill("#chart-title", "Typed"), p.press("#chart-title", "Tab"))),
     ("reset title", lambda p: p.click("#reset-title")),
     ("measure", lambda p: p.select_option(".event-card .series-measure", "total")),
-    ("event", lambda p: p.select_option(".event-card .event-card-name", "invoice_paid")),
-    ("add filter", lambda p: (p.click(".event-card .add-card-filter"), p.select_option(".filter-line .filter-column", "plan"), p.fill(".filter-line .filter-value", "pro"), p.press(".filter-line .filter-value", "Tab"))),
+    ("event", lambda p: pick(p, ".event-card .event-card-name", "invoice_paid")),
+    ("add filter", lambda p: (p.click(".event-card .add-card-filter"), pick(p, ".filter-line .filter-column", "plan"), p.fill(".filter-line .filter-value", "pro"), p.press(".filter-line .filter-value", "Tab"))),
     ("filter value", lambda p: (p.fill(".filter-line .filter-value", "team"), p.press(".filter-line .filter-value", "Tab"))),
     ("filter operator", lambda p: p.select_option(".filter-line .filter-op", index=1)),
     ("add series", lambda p: p.click("#add-event")),
     ("remove series", lambda p: p.click(".event-card:last-child .event-card-remove")),
-    ("break down by", lambda p: p.select_option("#breakdown_column", "plan")),
+    ("break down by", lambda p: pick(p, "#breakdown_column", "plan")),
     ("value at", lambda p: p.select_option('.breakdown-slot[data-slot="0"] .bd-value-at', "range_end")),
     ("top N", lambda p: (p.fill("#top_n", "5"), p.press("#top_n", "Tab"))),
     ("show other", lambda p: p.uncheck("#include_other")),
     ("break down each series", lambda p: p.check("#breakdown_by_series")),
     ("time grain", lambda p: p.select_option("#grain", "week")),
+    # The list of lines exists only once a chart is drawn, so this step runs first.
+    ("line colour", lambda p: (p.click("#run"), p.wait_for_selector("#line-colour-list li", state="attached"), p.click("#format-pop > summary"),
+                               p.click("#line-colour-list li button.line-colour"), p.click('#line-colour-list .palette-swatch[data-c="5"]'))),
 ]
 
 
@@ -981,7 +990,7 @@ def test_every_kind_of_control_on_events_marks_the_report_changed(new_page, base
         page.click("#report-save")
         _wait_state(page, "Saved ")
     assert broken == [] and missed == [], (broken, missed)
-    assert ev.run_calls == [] and ev.errors == []
+    assert len(ev.run_calls) == 1 and ev.errors == []
 
 
 def test_save_as_new_is_named_as_the_copy_and_ready_to_rename(new_page, base_url):

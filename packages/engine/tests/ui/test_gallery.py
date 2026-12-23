@@ -127,7 +127,7 @@ def _estimate_chip(g, theme, shot):
         ("within-cap", "Within the cap", {"bytes": 1.2 * gb, "cap": 100 * gb, "over_cap": False}),
         ("warn", "A twentieth of the cap or more", {"bytes": 8 * gb, "cap": 100 * gb, "over_cap": False}),
         ("hot", "A quarter of the cap or more", {"bytes": 40 * gb, "cap": 100 * gb, "over_cap": False}),
-        ("over-cap", "Over the cap: Run waits for Override cap",
+        ("over-cap", "Over the limit: Run waits for Run over the limit",
          {"bytes": 150 * gb, "cap": 100 * gb, "over_cap": True}),
     ]
     for state, caption, body in states:
@@ -325,6 +325,24 @@ def _event_card(g, theme, shot):
     shot(page, "steps", "Funnel steps: number, order arrows, a SQL condition", ".step:nth-child(1)",
          ".step:nth-child(2)")
     _no_errors(errors)
+
+
+@case("combobox")
+def _combobox(g, theme, shot):
+    names = ["report_created", "report_deleted", "report_shared", "signup_completed", "invoice_paid"]
+    ev = _events_page(g, theme, {**MAPPING, "event_names": names})
+    page = ev.page
+    field = ".event-card .event-card-name + .fc-combo .fc-combo-input"
+    shot(page, "closed", "The event field, closed", ".event-card-head")
+    page.click(field)
+    shot(page, "open", "Open: every event, the current one in bold, a count under the list", ".event-card-head")
+    page.keyboard.type("report")
+    shot(page, "typed", "Typing narrows the list; the match is bold and Enter picks the first", ".event-card-head")
+    page.keyboard.press("Control+A")
+    page.keyboard.type("xyz")
+    shot(page, "none", "Nothing matches: the list says so and the value stays", ".event-card-head")
+    page.keyboard.press("Escape")
+    _no_errors(ev.errors)
 
 
 @case("volume-pane")

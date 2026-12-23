@@ -2,6 +2,7 @@
 {% block title %}Factcat — Setup{% endblock %}
 {% block extra_head %}
     <script src="/static/save.js"></script>
+    <script src="/static/marked.js"></script>
 {% endblock %}
 {% block extra_css %}
     .setup-page {
@@ -68,7 +69,7 @@
       border-radius: 0.75rem;
       background: var(--fc-ochre-wash);
     }
-    #extra-card[hidden] { display: none !important; }
+    #extra-card[hidden], #sf-auth-hint-key[hidden], #sf-auth-hint-browser[hidden], #lookback-cap-note[hidden] { display: none !important; }
     #extra-lede { flex: 1 1 14rem; font-size: 0.88rem; margin: 0; color: var(--fc-ink); }
     #extra-command {
       flex: 1 1 18rem;
@@ -111,7 +112,7 @@
     #managed-wrap[hidden] { display: none !important; }
     #managed-knobs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.5rem; }
     #managed-knobs > div { min-width: 0; }
-    #managed-knobs input[type=number] { width: 5rem; display: inline-block; }
+    #managed-knobs input[type=number], #catalog_lookback_days { width: 5rem; display: inline-block; }
     .mt-unit { font-size: 0.8rem; color: var(--fc-slate); margin-left: 0.35rem; }
     /* The Setup column is ~24rem: one stacked row per table, never a wide
        table (the first render overflowed the column). .mt owns the list,
@@ -166,12 +167,12 @@
   </select>
 
   <div id="bq-conn">
-    <label for="project">GCP project that runs the query (billing) <span id="job-access-loading-bq" class="loading" role="img" hidden aria-label="Checking whether this login can run queries"></span></label>
+    <label for="project">Project billed for queries <span id="job-access-loading-bq" class="loading" role="img" hidden aria-label="Checking whether this login can run queries"></span></label>
     <input id="project" name="project" autocomplete="off" value="{{ config.project }}">
-    <span class="hint">Pre-filled from ADC, <code>GOOGLE_CLOUD_PROJECT</code>, or <code>gcloud config get-value project</code> when we can read them. Dataset and table are not part of that.</span>
+    <span class="hint">Factcat fills this in from your Google login when it can. The table can live in another project, below.</span>
     <div id="job-access-live-bq" role="status"><div class="callout" id="job-access-hint-bq" hidden></div></div>
-    <label for="data_project">Project that holds the table (blank = same as billing)</label>
-    <input id="data_project" name="data_project" autocomplete="off" value="{{ config.data_project }}">
+    <label for="data_project">Project that holds the table</label>
+    <input id="data_project" name="data_project" autocomplete="off" value="{{ config.data_project }}" placeholder="Same as above">
     <input type="hidden" name="location" id="location" value="{{ config.location }}">
   </div>
   <div id="sf-conn" hidden>
@@ -185,7 +186,9 @@
       <option value="key_pair" {% if config.snowflake_auth != "externalbrowser" %}selected{% endif %}>Key-pair file</option>
       <option value="externalbrowser" {% if config.snowflake_auth == "externalbrowser" %}selected{% endif %}>Browser SSO</option>
     </select>
-    <span class="hint" id="sf-auth-hint">Key-pair JWT. Encrypted keys use env <code>SNOWFLAKE_PRIVATE_KEY_PASSPHRASE</code>. The passphrase is not saved in <code>.factcat.json</code>.</span>
+    {#- syncSnowflakeAuthUi() shows one of these two; neither text lives in the script. #}
+    <span class="hint" id="sf-auth-hint-key"{% if config.snowflake_auth == "externalbrowser" %} hidden{% endif %}>Signs in with a private key file. If the key has a passphrase, put it in the <code>SNOWFLAKE_PRIVATE_KEY_PASSPHRASE</code> environment variable. Factcat never saves it.</span>
+    <span class="hint" id="sf-auth-hint-browser"{% if config.snowflake_auth != "externalbrowser" %} hidden{% endif %}>Opens your browser to sign in the first time. The sign-in lasts about four hours if your account allows it. Factcat saves no password.</span>
     <div id="sf-key-wrap">
       <label for="private_key_path">Private key file</label>
       <input id="private_key_path" name="private_key_path" autocomplete="off" value="{{ config.private_key_path }}" placeholder="rsa_key.p8">
@@ -232,15 +235,15 @@
   <span class="hint" id="table-layout-hint"></span>
   <div id="table-cluster-layout"></div>
 
-  <h2>Grain</h2>
-  <label for="entity">Entity id <span id="entity-loading" class="loading" hidden aria-label="Loading"></span> <span id="entity-checking" class="layout-checking" hidden>Checking whether entity filters prune…</span> <button type="button" class="linkish catalog-refresh" data-catalog="_columns" hidden>Refresh</button></label>
+  <h2>Columns</h2>
+  <label for="entity">Who did it (id column) <span id="entity-loading" class="loading" hidden aria-label="Loading"></span> <span id="entity-checking" class="layout-checking" hidden>Checking what id filters read…</span> <button type="button" class="linkish catalog-refresh" data-catalog="_columns" hidden>Refresh</button></label>
   <select id="entity" name="entity" required disabled>
     <option value=""></option>
     {% if config.entity %}<option value="{{ config.entity }}" selected>{{ config.entity }}</option>{% endif %}
   </select>
-  <span class="hint">Stable id for this grain. Null means the event is not about that grain (dropped from uniques). Integer preferred; string is fine. Not unique on the events table.</span>
+  <span class="hint">The column that says who did each event, such as <code>user_id</code> or <code>workspace_id</code>. Events with no id are left out of unique counts.</span>
   <div id="entity-layout"></div>
-  <label for="entity_label_choice">Entity name</label>
+  <label for="entity_label_choice">What to call them</label>
   <select id="entity_label_choice">
     <option value="User">User</option>
     <option value="Customer">Customer</option>
@@ -248,7 +251,7 @@
     <option value="Subscription">Subscription</option>
     <option value="__other__">Other</option>
   </select>
-  <span class="hint">Display only (Unique Users, Average per User). Does not choose the id column.</span>
+  <span class="hint">Only changes the words on screen, such as “Unique workspaces”.</span>
   <div id="entity_label_other_wrap" hidden>
     <label for="entity_label_other">Singular (e.g. order)</label>
     <input id="entity_label_other" autocomplete="off">
@@ -256,12 +259,12 @@
     <input id="entity_label_plural" name="entity_label_plural" autocomplete="off" value="{{ config.entity_label_plural or 'Users' }}">
   </div>
   <input type="hidden" name="entity_label" id="entity_label" value="{{ config.entity_label or 'User' }}">
-  <label for="event_time">Timestamp <span id="event_time-loading" class="loading" hidden aria-label="Loading"></span> <span id="event-time-checking" class="layout-checking" hidden>Checking whether date filters prune…</span> <button type="button" class="linkish" id="event-time-check" hidden>Check whether date filters prune</button></label>
+  <label for="event_time">When it happened <span id="event_time-loading" class="loading" hidden aria-label="Loading"></span> <span id="event-time-checking" class="layout-checking" hidden>Checking what date filters read…</span> <button type="button" class="linkish" id="event-time-check" hidden>Check what date filters read</button></label>
   <select id="event_time" name="event_time" required disabled>
     <option value=""></option>
     {% if config.event_time %}<option value="{{ config.event_time }}" selected>{{ config.event_time }}</option>{% endif %}
   </select>
-  <span class="hint" id="event-time-hint">TIMESTAMP (UTC instant), DATETIME (civil time), or an integer Unix epoch. Not DATE.</span>
+  <span class="hint" id="event-time-hint">The column with each event's date and time. A plain date with no time of day will not work.</span>
   <div id="event-time-layout"></div>
   <input type="hidden" name="event_time_epoch" id="event_time_epoch" value="{{ config.event_time_epoch or '' }}">
   <div id="event-time-tz-wrap" hidden>
@@ -272,16 +275,14 @@
       {% endfor %}
     </select>
     <input type="hidden" name="event_time_tz" id="event_time_tz" value="{{ config.event_time_tz or 'utc' }}">
-    <!-- syncEventTimeKind() rewrites this on every kind change, so the server
-         copy renders the SAME two branches. Edit both, or the edit is dead source. -->
-    <span class="hint" id="event-time-tz-hint">{% if config.kind == "snowflake" %}TIMESTAMP_NTZ / DATETIME have no zone on the column. TIMESTAMP_TZ and TIMESTAMP_LTZ are instants and do not need this.{% else %}DATETIME has no zone on the column. TIMESTAMP is a UTC instant and does not need this.{% endif %}</span>
+    <span class="hint" id="event-time-tz-hint">This column's times carry no timezone, so pick the one they were recorded in.</span>
   </div>
-  <label for="event_column">Event name column (optional) <span id="event_column-loading" class="loading" hidden aria-label="Loading"></span> <span id="event-column-checking" class="layout-checking" hidden>Checking whether event-name filters prune…</span></label>
+  <label for="event_column">Event name (optional) <span id="event_column-loading" class="loading" hidden aria-label="Loading"></span> <span id="event-column-checking" class="layout-checking" hidden>Checking what event filters read…</span></label>
   <select id="event_column" name="event_column" disabled>
     <option value=""></option>
     {% if config.event_column %}<option value="{{ config.event_column }}" selected>{{ config.event_column }}</option>{% endif %}
   </select>
-  <span class="hint">String column of event names. Events <strong>Refresh list</strong> loads names from the lookback below.</span>
+  <span class="hint">The column that names each event. Its values fill the event pickers.</span>
   <div id="event-column-layout"></div>
   <!-- Week start and reporting timezone live on Preferences now (no pointer
        here - Setup does not narrate every page a setting isn't on). Read by
@@ -293,22 +294,24 @@
   <input type="hidden" id="reporting_timezone" value="{{ prefs.reporting_timezone or 'UTC' }}">
   <h2>Limits</h2>
   <div id="scan-cap-wrap">
-    <label for="bytes_cap_gb">Job scan cap (GB)</label>
+    <label for="bytes_cap_gb">Most a query may read (GB)</label>
     <input id="bytes_cap_gb" name="bytes_cap_gb" type="number" min="0" step="1" value="{{ config.bytes_cap_gb if config.bytes_cap_gb is not none else 10 }}">
-    <span class="hint">Factcat sets this on the BigQuery job (<code>maximum_bytes_billed</code>). 0 is unlimited. A report can override it for one run.</span>
+    <span class="hint">A query that would read more is stopped before it runs, so it costs nothing. 0 means no limit. Any chart can lift it for one run.</span>
   </div>
-  <label for="query_row_limit">Result row limit</label>
+  <label for="query_row_limit">Most rows in a result</label>
   <input id="query_row_limit" name="query_row_limit" type="number" min="1" step="1" value="{{ config.query_row_limit or 1000000 }}">
-  <span class="hint">Crash fuse in SQL after aggregation (most recent rows; any rows on a day-of-week or hour-of-day chart). A normal chart never hits this; grouping by a high-cardinality property might. It does not reduce bytes scanned. A report can raise it if results are truncated.</span>
+  <span class="hint">A safety limit. Ordinary charts stay far below it. Breaking down by a column with many values can reach it, and then the oldest rows are cut.</span>
   <div id="catalog-lookback-wrap">
-  <label for="catalog_lookback_days">Look back for event names</label>
-  <input id="catalog_lookback_days" name="catalog_lookback_days" type="number" min="0" step="1" value="{{ config.catalog_lookback_days if config.catalog_lookback_days is not none else 90 }}">
-  <span class="hint">How far back to scan the events table to fill the event picker. 0 is all time. This job does not use the scan cap.</span>
+  <label for="catalog_lookback_days">Event names from the last</label>
+  <input id="catalog_lookback_days" name="catalog_lookback_days" type="number" min="0" step="1" value="{{ config.catalog_lookback_days if config.catalog_lookback_days is not none else 90 }}"><span class="mt-unit">days</span>
+  <span class="hint">Days of events to read when listing event names. 0 means all time.</span>
+  {#- Shown where #scan-cap-wrap is: the limit it names exists only there. #}
+  <span class="hint" id="lookback-cap-note"{% if config.kind == "snowflake" %} hidden{% endif %}>This read is not stopped by Most a query may read.</span>
   </div>
 
   <h2>Factcat-managed tables (recommended)</h2>
   <div id="write-bq-wrap">
-    <span class="hint">Allow Factcat to create and maintain tables in this project and dataset for better performance.</span>
+    <span class="hint">Factcat can keep small helper tables here to make charts faster and cheaper. It never changes your own tables.</span>
     <span class="hint" id="write-access-hint-bq"></span>
     <label for="write_project">Project</label>
     <input id="write_project" name="write_project" autocomplete="off" value="{{ config.write_project }}" placeholder="GCP project id">
@@ -319,7 +322,7 @@
     </select>
   </div>
   <div id="write-sf-wrap" hidden>
-    <span class="hint">Allow Factcat to create and maintain tables in this database and schema for better performance.</span>
+    <span class="hint">Factcat can keep small helper tables here to make charts faster and cheaper. It never changes your own tables.</span>
     <span class="hint" id="write-access-hint-sf"></span>
     <label for="write_database">Database <span id="write_database-loading" class="loading" hidden aria-label="Loading"></span> <button type="button" class="linkish catalog-refresh" data-catalog="write_database" hidden>Refresh</button></label>
     <select id="write_database" name="write_database" disabled>
@@ -341,22 +344,22 @@
           <option value="auto"{% if (config.managed_mode or 'auto') == 'auto' %} selected{% endif %}>Automatic</option>
           <option value="off"{% if config.managed_mode == 'off' %} selected{% endif %}>Off</option>
         </select>
-        <span class="hint">Automatic indexes a sparse column the first time an expensive breakdown mode uses it, refreshes it when stale, and drops it when unused. Off stops using them: charts read the full history and scan more. Nothing is deleted while it is off, but the time still counts toward Drop unused after.</span>
+        <span class="hint">Automatic: when a breakdown would read a column's whole history, Factcat keeps a small index of it, keeps it current and drops it when no chart uses it. Off: charts read the whole history every time, which costs more. Nothing is deleted while it is off.</span>
       </div>
       <div>
         <label for="managed_drop_days">Drop unused after</label>
         <input id="managed_drop_days" name="managed_drop_days" type="number" min="1" step="1" value="{{ config.managed_drop_days if config.managed_drop_days is not none else 60 }}"><span class="mt-unit">days</span>
-        <span class="hint">A column no chart has used for this long is dropped during a chart run, at most once a day. Nothing runs in the background, and a column the current chart uses is never dropped.</span>
+        <span class="hint">An index no chart has used for this many days is dropped. Factcat checks when a chart runs, at most once a day.</span>
       </div>
       <div>
         <label for="managed_refresh_days">Refresh when older than</label>
         <input id="managed_refresh_days" name="managed_refresh_days" type="number" min="0" step="1" value="{{ config.managed_refresh_days if config.managed_refresh_days is not none else 7 }}"><span class="mt-unit">days</span>
-        <span class="hint">Runs always read the table plus everything newer, so results stay exact; this only decides when the newer rows get folded in.</span>
+        <span class="hint">Charts are always exact: they read the index plus anything newer. This decides how often newer events are added to it.</span>
       </div>
       <div>
-        <label for="managed_lookback_days">Late-arrival lookback</label>
+        <label for="managed_lookback_days">Late events</label>
         <input id="managed_lookback_days" name="managed_lookback_days" type="number" min="0" step="1" value="{{ config.managed_lookback_days if config.managed_lookback_days is not none else 3 }}"><span class="mt-unit">days</span>
-        <span class="hint">How late a row can arrive after its event time. A refresh re-reads this much before each bookmark.</span>
+        <span class="hint">How many days late an event can land in your table. Each refresh re-reads this many days.</span>
       </div>
     </div>
     <label>Tables Factcat keeps here <span id="managed-list-loading" class="loading" hidden aria-label="Loading"></span> <button type="button" class="linkish" id="managed-refresh-list">Refresh list</button></label>
@@ -368,9 +371,10 @@
   <div id="status" class="save-toast" role="status" aria-live="polite" hidden></div>
 
   <details id="bq-advanced">
-    <summary>Advanced: service-account JSON instead of ADC</summary>
-    <label for="credentials">Path to key file (leave blank to keep ADC)</label>
+    <summary>Sign in with a key file instead</summary>
+    <label for="credentials">Key file path</label>
     <input id="credentials" name="credentials" autocomplete="off" value="{{ config.credentials }}">
+    <span class="hint">Leave it blank to use your Google login.</span>
   </details>
 </form>
 <aside class="setup-docs" aria-label="Setup guide" id="setup-docs-pane">
@@ -466,8 +470,18 @@ form.addEventListener("input", forgetLoadedIdent, true);
 form.addEventListener("change", forgetLoadedIdent, true);
 
 function setError(text) {
-  document.getElementById("error").textContent = text || "";
-  if (text) showToast(text, "fail");
+  const el = document.getElementById("error");
+  el.textContent = "";
+  appendMarked(el, text);
+  if (text) showToast(unmarked(text), "fail");
+}
+// What did not happen, then the warehouse's or the server's reason when there is one.
+function withReason(lead, reason) {
+  return reason ? lead + " " + reason : lead;
+}
+function kindName(kind) {
+  const opt = document.querySelector('#kind option[value="' + kind + '"]');
+  return opt ? opt.textContent : kind;
 }
 function setStatus(text, saving) {
   if (saving) showToast(text || "Saving…", "saving");
@@ -492,7 +506,7 @@ function syncExtraCard() {
     return;
   }
   document.getElementById("extra-lede").textContent =
-    "This warehouse extra is not installed. Install factcat[" + kind + "] into this environment.";
+    "Factcat needs its " + kindName(kind) + " add-on to connect. Install it here:";
   document.getElementById("extra-command").textContent = EXTRA_COMMANDS[kind] || "";
 }
 function setLoading(sel, on) {
@@ -810,11 +824,9 @@ function syncKindUi(clearIdentity) {
   document.getElementById("sf-table").hidden = !snow;
   document.getElementById("bq-advanced").hidden = snow;
   document.getElementById("scan-cap-wrap").hidden = snow;
+  document.getElementById("lookback-cap-note").hidden = snow;
   document.getElementById("write-bq-wrap").hidden = snow;
   document.getElementById("write-sf-wrap").hidden = !snow;
-  document.getElementById("event-time-hint").textContent = snow
-    ? "TIMESTAMP_TZ and TIMESTAMP_LTZ are instants. TIMESTAMP_NTZ / DATETIME are wall-clock (no zone). Integers are Unix epoch. Not DATE or TIME."
-    : "TIMESTAMP (UTC instant), DATETIME (civil time), or an integer Unix epoch. Not DATE.";
   syncSnowflakeAuthUi();
   syncEventTimeKind();
   const pane = document.getElementById("setup-docs-pane");
@@ -878,7 +890,7 @@ async function loadStep(step) {
     if (gen !== gens[step.id]) return;
     if (!data.ok) {
       noteMissingExtra(data);
-      setError(data.error || "Could not load catalog");
+      setError(withReason("Could not list what is in the warehouse.", data.error));
       fetched[step.id] = false;
       failed[step.id] = true;
       return;
@@ -966,9 +978,8 @@ function bindCatalog() {
 function syncSnowflakeAuthUi() {
   const browser = document.getElementById("snowflake_auth").value === "externalbrowser";
   document.getElementById("sf-key-wrap").hidden = browser;
-  document.getElementById("sf-auth-hint").innerHTML = browser
-    ? "Opens a browser on first connect. The connector caches the SSO token in the OS keyring (about four hours if the account allows it). Nothing is stored in <code>.factcat.json</code>."
-    : "Key-pair JWT. Encrypted keys use env <code>SNOWFLAKE_PRIVATE_KEY_PASSPHRASE</code>. The passphrase is not saved in <code>.factcat.json</code>.";
+  document.getElementById("sf-auth-hint-key").hidden = browser;
+  document.getElementById("sf-auth-hint-browser").hidden = !browser;
 }
 function tableOption(row) {
   if (typeof row === "string") return row;
@@ -1040,7 +1051,7 @@ function paintTableHint() {
   el.textContent = relationHint(rel) || "";
 }
 function tickTitle(payload) {
-  return "Date filters on this column skip partitions outside the range (or the same through a view). A week still scans the whole month when partitions are monthly. Clustering is a second skip, inside each partition, when you filter a clustered column such as event name — this check does not measure that. BigQuery wants partitions around 10 GB so metadata stays cheap; month on a large events table is often the right size.";
+  return "Filtering by date reads only the partitions in range. With monthly partitions, a one-week chart still reads the whole month.";
 }
 function syncLayoutChecking() {
   const dateBusy = !!loading._date;
@@ -1093,7 +1104,7 @@ function paintEventTimeLayout() {
     mark.textContent = "✓";
     p.appendChild(mark);
     p.appendChild(document.createTextNode(
-      "Pruning is effective on this timestamp" + (grain ? " (" + grain + ")." : ".")
+      "Date filters read only the dates they need" + (grain ? " (" + grain + ")." : ".")
     ));
     box.appendChild(p);
     const avg = payload.partition_avg_bytes;
@@ -1103,13 +1114,13 @@ function paintEventTimeLayout() {
         const call = document.createElement("div");
         call.className = "callout";
         const t = document.createElement("p");
-        t.textContent = "Day partitions look small (avg " + fmtBytes(avg) + "). BigQuery wants ~10 GB each so metadata stays cheap — month, or clustering only, is the usual fix.";
+        t.textContent = "Day partitions here are small, about " + fmtBytes(avg) + " each. BigQuery works best near 10 GB each. Partitioning by month usually fixes it.";
         call.appendChild(t);
         box.appendChild(call);
       } else if (gb < 10) {
         const note = document.createElement("span");
         note.className = "hint";
-        note.textContent = "Average partition is " + fmtBytes(avg) + " (BigQuery’s rule of thumb is ~10 GB).";
+        note.textContent = "Partitions here average " + fmtBytes(avg) + ". BigQuery works best near 10 GB each.";
         box.appendChild(note);
       }
     }
@@ -1134,23 +1145,23 @@ function paintEventTimeLayout() {
       } else {
         t.appendChild(document.createTextNode("Not partitioned. "));
       }
-      t.appendChild(document.createTextNode("Date filters skip blocks through clustering instead (clustered on "));
+      t.appendChild(document.createTextNode("Date filters still read less, through clustering on "));
       t.appendChild(fcSql(dc.key));
-      t.appendChild(document.createTextNode("); the estimate won't show it."));
+      t.appendChild(document.createTextNode(". The estimate before a run cannot show this."));
     } else if (verdict === "mismatch" && part && part.field) {
       t.appendChild(document.createTextNode("Partitioned by "));
       t.appendChild(fcSql(part.field));
       t.appendChild(document.createTextNode(", not "));
       t.appendChild(fcSql(mapped));
-      t.appendChild(document.createTextNode(". Confirm this is the event-time column — date filters won't prune."));
+      t.appendChild(document.createTextNode(", so date filters read the whole table. Charts still work."));
     } else if (verdict === "ingestion") {
       t.appendChild(document.createTextNode("Partitioned by ingestion time, not "));
       t.appendChild(fcSql(mapped));
-      t.appendChild(document.createTextNode(". Date filters won't prune."));
+      t.appendChild(document.createTextNode(", so date filters read the whole table. Charts still work."));
     } else if (verdict === "no_prune") {
-      t.textContent = "Date filters didn't reduce the scan. Queries still run.";
+      t.textContent = "Date filters did not make the estimate smaller. Charts still work.";
     } else {
-      t.textContent = "Not partitioned. Queries still run; date filters won't prune.";
+      t.textContent = "Not partitioned, so date filters read the whole table. Charts still work.";
     }
     call.appendChild(t);
     box.appendChild(call);
@@ -1164,9 +1175,9 @@ function dateClusterHint(dc) {
   const p = document.createElement("span");
   p.className = "hint";
   const nth = dc.pos === 1 ? "" : dc.pos === 2 ? ", second key" : ", key " + dc.pos;
-  p.appendChild(document.createTextNode("Date filters skip blocks when the query runs (clustered on "));
+  p.appendChild(document.createTextNode("Date filters read less when the query runs, through clustering on "));
   p.appendChild(fcSql(dc.key));
-  p.appendChild(document.createTextNode(nth + "). The estimate won't show it."));
+  p.appendChild(document.createTextNode(nth + ". The estimate before a run cannot show this."));
   return p;
 }
 function clusterBoxes() {
@@ -1200,23 +1211,23 @@ function paintEntityCluster(cluster, box) {
     appendAdvice(box, (t) => {
       t.appendChild(document.createTextNode("Not clustered on "));
       t.appendChild(fcSql(entityCol));
-      t.appendChild(document.createTextNode(". Queries still run; entity filters won't prune."));
+      t.appendChild(document.createTextNode(", so filters on it do not make a query read less. Charts still work."));
     });
     return;
   }
   if (pos === 2) {
     appendPruneTick(
       box,
-      "Pruning is effective on entity filters (clustered after "
+      "Id filters read only the ids they need (clustered after "
         + (eventColumnEl.value || "event_name") + ").",
-      "Entity filters skip clustered blocks only with the keys before this column (leftmost prefix)."
+      "Filters on this column read less only when the query also filters the columns clustered before it."
     );
     return;
   }
   if (pos > 2) {
     appendAdvice(box, (t) => {
       t.appendChild(fcSql(entityCol));
-      t.appendChild(document.createTextNode(" is cluster key " + pos + ". Queries still run; entity filters won't prune without the keys before it."));
+      t.appendChild(document.createTextNode(" is cluster key " + pos + ", so filters on it read less only when the query also filters the keys before it. Charts still work."));
     });
   }
 }
@@ -1249,15 +1260,15 @@ function clusterOkText(cluster) {
   if (cluster.on && (layoutPayload.relation && layoutPayload.relation.kind !== "table")) {
     mech = cluster.on + " " + mech;
   }
-  return "Pruning is effective on event-name filters (" + mech + ").";
+  return "Event filters read only the events they need (" + mech + ").";
 }
 function paintClusterNote(cluster) {
   const boxes = clusterBoxes();
   clearClusterBoxes();
   const byPartition = layoutPayload && layoutPayload.entity_partition;
   if (byPartition && boxes.entity && entityEl.value) {
-    appendPruneTick(boxes.entity, "Pruning is effective on entity filters (partitioned by " + byPartition + ").",
-      "Filters on the entity read only the partitions they name.");
+    appendPruneTick(boxes.entity, "Id filters read only the ids they need (partitioned by " + byPartition + ").",
+      "Filters on this column read only the partitions they name.");
   }
   if (!cluster) return;
   const eventCol = eventColumnEl.value;
@@ -1268,8 +1279,8 @@ function paintClusterNote(cluster) {
     if (eventBox && eventCol) {
       appendPruneTick(
         eventBox,
-        "Pruning is effective on event-name filters.",
-        "A named event-name filter reduced the dry-run scan. That can be clustering, or a view dropping unused event tables. BigQuery often only applies cluster prune when the query runs, so a later estimate may still look large."
+        "Event filters read only the events they need.",
+        "Filtering one event made the estimate smaller. BigQuery often saves more when the query runs, so an estimate can still look large."
       );
     }
     paintEntityCluster(cluster, entityBox);
@@ -1279,7 +1290,7 @@ function paintClusterNote(cluster) {
     if (eventBox) {
       const p = document.createElement("span");
       p.className = "hint";
-      p.textContent = "Estimate didn't drop for an event-name filter. Clustering often only applies when the query runs.";
+      p.textContent = "Filtering one event did not make the estimate smaller. BigQuery often saves only once the query runs.";
       eventBox.appendChild(p);
     }
     paintEntityCluster(cluster, entityBox);
@@ -1290,12 +1301,12 @@ function paintClusterNote(cluster) {
       appendPruneTick(
         eventBox,
         clusterOkText(cluster),
-        "Event-name filters skip clustered blocks inside each scanned partition when this column is the leading key. A view may also drop unused event tables."
+        "Filtering by event reads less inside each partition, because this column leads the clustering."
       );
       if (cluster.auto_off) {
         const p = document.createElement("span");
         p.className = "hint";
-        p.textContent = "Automatic clustering is off, so new rows are not re-sorted and this pruning weakens as data arrives.";
+        p.textContent = "Automatic clustering is off, so this saving shrinks as new events arrive.";
         eventBox.appendChild(p);
       }
     }
@@ -1314,17 +1325,17 @@ function paintClusterNote(cluster) {
         t.appendChild(fcSql(cluster.leading));
         t.appendChild(document.createTextNode(" first, then "));
         t.appendChild(fcSql(eventCol));
-        t.appendChild(document.createTextNode(". Queries still run; event-name filters won't prune."));
+        t.appendChild(document.createTextNode(", so event filters do not make a query read less. Charts still work."));
       } else if (cluster.status === "not_leading" && cluster.leading) {
         t.appendChild(document.createTextNode("Not clustered on "));
         t.appendChild(fcSql(eventCol || "event_name"));
         t.appendChild(document.createTextNode(" (leading key is "));
         t.appendChild(fcSql(cluster.leading));
-        t.appendChild(document.createTextNode("). Queries still run; event-name filters won't prune."));
+        t.appendChild(document.createTextNode("), so event filters do not make a query read less. Charts still work."));
       } else if (eventCol) {
         t.appendChild(document.createTextNode("Not clustered on "));
         t.appendChild(fcSql(eventCol));
-        t.appendChild(document.createTextNode(". Queries still run; event-name filters won't prune."));
+        t.appendChild(document.createTextNode(", so event filters do not make a query read less. Charts still work."));
       } else {
         paintEntityCluster(cluster, entityBox);
         return;
@@ -1339,7 +1350,7 @@ function paintClusterNote(cluster) {
     if (eventBox) {
       const p = document.createElement("span");
       p.className = "hint";
-      p.textContent = "View over " + cluster.n + " tables. Event-name filters may prune by selecting a spoke; we do not expect event_name clustering on the view.";
+      p.textContent = "This view stacks " + cluster.n + " tables. Filtering by event can skip whole tables, so it does not need clustering.";
       eventBox.appendChild(p);
       if (tableBox) {
         const copy = document.createElement("span");
@@ -1363,7 +1374,7 @@ function paintClusterNote(cluster) {
   if (cluster.status === "no_key" && eventBox) {
     const p = document.createElement("span");
     p.className = "hint";
-    p.textContent = "No clustering key. Date filters often still prune if rows are loaded in time order. Event-name filters usually will not.";
+    p.textContent = "This table has no clustering key, so event filters usually do not make a query read less. Date filters often still do, because rows usually arrive in time order.";
     eventBox.appendChild(p);
     if (tableBox && mappedIsView()) {
       const copy = document.createElement("span");
@@ -1545,7 +1556,8 @@ async function requestWriteAccess() {
       : document.getElementById("write-access-hint-bq");
     if (!el) return;
     if (!data.ok) {
-      el.textContent = data.error || "Could not check write permissions.";
+      el.textContent = "";
+      appendMarked(el, data.error || "Could not check write permissions.");
       return;
     }
     if (data.status === "ok") {
@@ -1553,7 +1565,7 @@ async function requestWriteAccess() {
       el.textContent = "Can create tables and materialized views in " + (data.dest || "this destination") + ".";
     } else if (data.status === "denied") {
       el.className = "callout";
-      el.textContent = "This role cannot create tables in " + (data.dest || "this destination") + ". Mapping still saves.";
+      el.textContent = "This login cannot create tables in " + (data.dest || "this destination") + ", so charts will not get faster. Everything else still saves.";
     }
   } catch (err) {
     if (gen !== writeAccessGen) return;
@@ -1626,7 +1638,7 @@ function paintJobAccess(data) {
     ];
   } else if (data.status === "error") {
     parts = ["Could not check whether this login can run queries: "
-      + (data.error || "the check failed").replace(/[.\s]+$/, "")
+      + unmarked(data.error || "the check failed").replace(/[.\s]+$/, "")
       + ". Saving continues; the first chart will say if it cannot."];
   } else {
     return;
@@ -1754,7 +1766,6 @@ function syncEventTimeKind() {
   const typ = ((eventTimeEl.selectedOptions[0] && eventTimeEl.selectedOptions[0].dataset.type) || "").toUpperCase();
   const tzEl = document.getElementById("event_time_tz");
   const wrap = document.getElementById("event-time-tz-wrap");
-  const hint = document.getElementById("event-time-tz-hint");
   const epochEl = document.getElementById("event_time_epoch");
   const instant = typeSet("event_time_instant").has(typ);
   const unix = typeSet("event_time_unix").has(typ);
@@ -1772,9 +1783,6 @@ function syncEventTimeKind() {
   }
   wrap.hidden = false;
   seedEventTimeStored();
-  hint.textContent = currentKind() === "snowflake"
-    ? "TIMESTAMP_NTZ / DATETIME have no zone on the column. TIMESTAMP_TZ and TIMESTAMP_LTZ are instants and do not need this."
-    : "DATETIME has no zone on the column. TIMESTAMP is a UTC instant and does not need this.";
 }
 document.getElementById("snowflake_auth").addEventListener("change", () => {
   syncSnowflakeAuthUi();
@@ -1843,11 +1851,11 @@ document.getElementById("extra-install").addEventListener("click", async () => {
     }
     if (data.command) EXTRA_COMMANDS[kind] = data.command;
     document.getElementById("extra-command").textContent = EXTRA_COMMANDS[kind] || "";
-    setError(data.error || "Install failed");
+    setError(withReason("The install did not finish.", data.error));
     setExtraStatus("");
     btn.disabled = false;
   } catch (err) {
-    setError(err && err.message ? err.message : "Install failed");
+    setError(withReason("The install did not finish.", err && err.message));
     setExtraStatus("");
     btn.disabled = false;
   }
@@ -1952,10 +1960,18 @@ function fmtAgo(iso) {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return "";
   const mins = Math.max(0, Math.round((Date.now() - t) / 60000));
-  if (mins < 60) return mins + " min ago";
+  const ago = (n, unit) => n + " " + unit + (n === 1 ? "" : "s") + " ago";
+  if (mins < 60) return ago(mins, "minute");
   const hours = Math.round(mins / 60);
-  if (hours < 48) return hours + " h ago";
-  return Math.round(hours / 24) + " d ago";
+  if (hours < 48) return ago(hours, "hour");
+  return ago(Math.round(hours / 24), "day");
+}
+// "2026-12-20T10:00" -> "20 Dec 10:00": the stored stamp is already the warehouse's own clock.
+function fmtStamp(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2})/.exec(String(iso || ""));
+  if (!m) return String(iso || "");
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return Number(m[3]) + " " + months[Number(m[2]) - 1] + " " + m[4];
 }
 function managedSetStatus(text, fail, pause) {
   // Failure is the #66 callout shape: the situation, then the consequence.
@@ -1966,11 +1982,11 @@ function managedSetStatus(text, fail, pause) {
   managedStatus.classList.toggle("callout", failing);
   managedStatus.textContent = "";
   if (!text) return;
-  if (!failing) { managedStatus.textContent = text; return; }
+  if (!failing) { appendMarked(managedStatus, text); return; }
   const p = document.createElement("p");
-  p.textContent = managedUnreadable
-    ? "Could not read the managed tables: " + text + " The list shows the last known state; actions are paused until it reads."
-    : text;
+  appendMarked(p, managedUnreadable
+    ? "Could not read Factcat's tables: " + text.replace(/[.\s]+$/, "") + ". This list may be out of date, and Drop is paused until it reads."
+    : text);
   managedStatus.appendChild(p);
 }
 let managedListLoading = false;
@@ -1999,8 +2015,8 @@ function renderManaged() {
     const row = document.createElement("div");
     row.className = "mt-row"; row.setAttribute("role", "listitem");
     row.innerHTML = "<div class=\"mt-head\"><span><code>fc_event_names</code></span><span class=\"mt-meta\">" + metaText([fmtBytesShort(names.bytes)]) + "</span></div>"
-      + "<div class=\"mt-serves\">Event picker" + (names.census ? " and the freshness census" : "") + "<span class=\"sub\">"
-      + (names.census ? "names, rows per month, first and last seen" : "names only; Refresh event names on Events upgrades it") + "</span></div>";
+      + "<div class=\"mt-serves\">" + (names.census ? "Event pickers and event counts" : "Event pickers") + "<span class=\"sub\">"
+      + (names.census ? "Names, events per month, first and last seen." : "Names only. Refresh event names on Events adds the monthly counts.") + "</span></div>";
     managedBody.appendChild(row);
   }
   const cols = managedRegistryColumns(payload);
@@ -2021,13 +2037,14 @@ function renderManaged() {
         ? "Charts read the full history until the next run that uses it rebuilds it."
         : "Charts read the full history; set Mode to Automatic and the next run that uses it rebuilds it.";
       row.innerHTML = head
-        + "<div class=\"callout\"><p>The mapping changed since this was built. " + consequence + "</p></div>"
+        + "<div class=\"callout\"><p>Setup changed after this index was built. " + consequence + "</p></div>"
         + "<div class=\"mt-acts\"><button type=\"button\" class=\"linkish\" data-act=\"drop\">Drop</button></div>";
       managedBody.appendChild(row);
       return;
     }
-    let serves = "<div class=\"mt-serves\">Carried and as-of breakdowns<span class=\"sub\">";
-    serves += metaText([c.last_used_at ? "last used " + fmtAgo(c.last_used_at) : "", c.bookmark ? "bookmark " + String(c.bookmark).slice(0, 16).replace("T", " ") : ""]);
+    const facts = [c.last_used_at ? "Last used " + fmtAgo(c.last_used_at) : "", c.bookmark ? "holds events up to " + fmtStamp(c.bookmark) : ""].filter(Boolean);
+    let serves = "<div class=\"mt-serves\">Breakdowns by a value over time<span class=\"sub\">";
+    if (facts.length) serves += facts[0][0].toUpperCase() + facts.join("; ").slice(1) + ".";
     serves += "</span></div>";
     // Drop is the only row action: Automatic mode builds, refreshes and
     // rebuilds on its own; the owner withdrew Refresh / Rebuild / Pin /
@@ -2136,7 +2153,7 @@ const autosave = fcAutosave({
     setError("");
     setStatus("Saved");
   },
-  onFail: (msg) => setError(msg || "Could not save mapping"),
+  onFail: (msg) => setError(withReason("Could not save Setup.", msg)),
   suppressed: () => suppressChange,
   gate: jobAccessGate,
 });

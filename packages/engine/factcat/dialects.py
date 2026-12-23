@@ -23,7 +23,8 @@ window functions. These constructs do not survive cleanly:
 6. **UTC instant from TIMESTAMP or DATETIME.** sqlglot rewrites
    ``CAST(col AS TIMESTAMP) >= TIMESTAMP(...)`` to ``CAST AS DATETIME``,
    which BigQuery then rejects. ``factcat_as_instant`` is spliced after
-   transpile for SELECT ``fc_event_ts``. Window filters isolate the
+   transpile for SELECT ``fc_event_ts``; on Snowflake it is a TIMESTAMP_TZ
+   at UTC, since its TIMESTAMP is NTZ. Window filters isolate the
    column and convert the bound (DATETIME / TIMESTAMP_NTZ for wall-clock
    UTC) so partition pruning can fire.
 7. **Catalog cache DDL.** ``CREATE MATERIALIZED VIEW`` / ``CREATE TABLE``
@@ -39,9 +40,10 @@ window functions. These constructs do not survive cleanly:
    in milliseconds (Trino and Presto refuse microseconds). Postgres is the
    exception: sqlglot's difference casts both operands to a naive TIMESTAMP,
    which reads a TIMESTAMPTZ as wall clock in the session zone, so the
-   difference there is taken between two epochs. Known gap: on Snowflake a
-   DATE meets a zoned timestamp at the session zone's midnight, while
-   BigQuery reads it as midnight UTC.
+   difference there is taken between two epochs. Snowflake's ``DATEDIFF``
+   would meet a DATE or a wall-clock ``entity_time`` and a zoned timestamp
+   in the session's zone, so each operand there goes through an epoch and a
+   DATE or wall clock is read as UTC, as on BigQuery.
 10. **ISO week of year.** DuckDB has no ``ISOWEEK`` specifier; its ISO week is
    ``EXTRACT(WEEK)``, which sqlglot passes to BigQuery as the Sunday-based
    ``WEEK``, and ``weekofyear`` becomes a BigQuery function that does not exist.
@@ -468,19 +470,44 @@ _AS_INSTANT_RE = re.compile(
 def as_instant(expr: str, dialect: str, time_kind: str = "") -> str:
     """TIMESTAMP instant. DATETIME values are treated as UTC. Unix integers
     become TIMESTAMP_SECONDS / TO_TIMESTAMP_TZ / … IANA kind is wall-clock
-    in that zone."""
+    in that zone. Downstream, the result is time kind ``instant``."""
     raw = (time_kind or "").strip()
     kind = raw.lower() if raw.lower() in TIME_KINDS else raw
+    if dialect == "snowflake":
+        return _snowflake_instant(expr, kind)
     if kind in UNIX_KINDS:
         return from_unix(expr, dialect, kind)
     if _is_iana_kind(kind):
         if dialect == "bigquery":
             return f"TIMESTAMP({expr}, '{kind}')"
-        if dialect == "snowflake":
-            return f"CONVERT_TIMEZONE('{kind}', 'UTC', {expr})"
         return f"CAST({expr} AS TIMESTAMP)"
-    _ = dialect
     return f"CAST({expr} AS TIMESTAMP)"
+
+
+def _snowflake_instant(expr: str, kind: str) -> str:
+    # Snowflake's TIMESTAMP is NTZ: a cast drops a TIMESTAMP_TZ's offset, and
+    # every later conversion would read the wall clock in the session's zone.
+    # A TIMESTAMP_TZ at UTC is an instant in every session; a wall clock
+    # reaches it through an epoch, which has no zone to read.
+    if kind == "instant":
+        inst = expr
+    elif kind in UNIX_KINDS:
+        inst = from_unix(expr, "snowflake", kind)
+    else:
+        utc = (
+            f"CONVERT_TIMEZONE('{kind}', 'UTC', {expr})"
+            if _is_iana_kind(kind)
+            else f"CAST({expr} AS TIMESTAMP_NTZ)"
+        )
+        inst = f"TO_TIMESTAMP_TZ(DATE_PART(EPOCH_NANOSECOND, {utc}), 9)"
+    return f"CONVERT_TIMEZONE('UTC', {inst})"
+
+
+def instant_revision(dialect: str) -> str | None:
+    """Names the value ``as_instant`` gives where that has changed since a
+    managed table could store it, so a table built from the old one is
+    rebuilt. None leaves a dialect's tables as they are."""
+    return "timestamp_tz" if dialect == "snowflake" else None
 
 
 def supports_json_value(dialect: str) -> bool:
@@ -667,7 +694,7 @@ def _civil_datetime(expr: str, dialect: str, timezone: str, time_kind: str) -> s
         if dialect == "bigquery":
             return f"DATETIME({inst}, '{tz}')"
         if dialect == "snowflake":
-            return f"CONVERT_TIMEZONE('{tz}', {inst})"
+            return f"CAST(CONVERT_TIMEZONE('{tz}', {inst}) AS TIMESTAMP_NTZ)"
         return inst
     if dialect == "bigquery":
         if kind == "reporting":
@@ -679,7 +706,8 @@ def _civil_datetime(expr: str, dialect: str, timezone: str, time_kind: str) -> s
         if kind == "reporting":
             return f"CAST({expr} AS TIMESTAMP_NTZ)"
         if kind == "instant":
-            return f"CONVERT_TIMEZONE('{tz}', {expr})"
+            # NTZ like every other kind, so an hour bucket has one type.
+            return f"CAST(CONVERT_TIMEZONE('{tz}', {expr}) AS TIMESTAMP_NTZ)"
         if _is_iana_kind(kind):
             return f"CONVERT_TIMEZONE('{kind}', '{tz}', {expr})"
         return f"CONVERT_TIMEZONE('UTC', '{tz}', {expr})"
@@ -767,8 +795,10 @@ def hours_ago(
                 f"DATEADD('hour', -{n}, CONVERT_TIMEZONE('{tz}', "
                 f"CURRENT_TIMESTAMP()))"
             )
+        # NTZ like the column: Snowflake compares NTZ with TZ in the session's zone.
         return (
-            f"DATEADD('hour', -{n}, CONVERT_TIMEZONE('UTC', CURRENT_TIMESTAMP()))"
+            f"DATEADD('hour', -{n}, CAST(CONVERT_TIMEZONE('UTC', "
+            f"CURRENT_TIMESTAMP()) AS TIMESTAMP_NTZ))"
         )
     return f"(CURRENT_TIMESTAMP - INTERVAL {n} HOUR)"
 
@@ -801,7 +831,7 @@ def current_hour_start(
             return f"CAST({civil} AS TIMESTAMP_NTZ)"
         if kind == "instant" or kind in UNIX_KINDS:
             return civil
-        return f"CONVERT_TIMEZONE('{tz}', 'UTC', {civil})"
+        return f"CAST(CONVERT_TIMEZONE('UTC', {civil}) AS TIMESTAMP_NTZ)"
     return "date_trunc('hour', CURRENT_TIMESTAMP)"
 
 
@@ -856,10 +886,18 @@ ELAPSED_OPERAND = "factcat_elapsed_operand"
 
 
 def elapsed_operand(expr: str, dialect: str) -> str:
-    """One side of an elapsed-time difference. On BigQuery a DATE becomes
-    midnight UTC; elsewhere nothing is added here."""
+    """One side of an elapsed-time difference. On BigQuery and Snowflake a
+    DATE becomes midnight UTC and a wall clock is read as UTC; elsewhere
+    nothing is added here."""
     if dialect == "bigquery":
         return f"CAST({expr} AS TIMESTAMP)"
+    if dialect == "snowflake":
+        # DATEDIFF meets a DATE and an instant in the session's zone; an epoch has
+        # none. The DATEADD makes a DATE a timestamp, which the epoch part needs.
+        return (
+            "TO_TIMESTAMP_NTZ(DATE_PART(EPOCH_MILLISECOND, "
+            f"DATEADD(MILLISECOND, 0, {expr})), 3)"
+        )
     return expr
 
 
