@@ -1510,7 +1510,7 @@ def test_event_time_filter_is_that_day():
     assert "factcat_as_instant(occurred_at) < factcat_ts_at_date(DATE '2026-08-02', 'UTC', 'utc')" in spec.where
 
 
-def test_other_timestamp_is_stored_clock():
+def test_another_timestamp_column_is_bound_by_a_utc_instant():
     spec = spec_from_form(
         _form(
             event_column="event_name",
