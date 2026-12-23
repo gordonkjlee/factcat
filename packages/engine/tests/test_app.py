@@ -474,7 +474,7 @@ def test_events_renders_when_mapped(monkeypatch, tmp_path):
     assert "Y-axis labels" not in res.text
     assert "Dotted point is the current" not in res.text
     assert "Faded bar is the current" not in res.text
-    assert '" — partial, " + through' in res.text
+    assert '" — partial, " + partialThrough(' in res.text
     assert "Few points at this grain." in res.text
     assert "setRunningCopy" in res.text
     assert "stepRunDots" in res.text

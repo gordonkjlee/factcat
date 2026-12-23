@@ -922,6 +922,35 @@ def _parse_hour_bucket(value: Any) -> datetime | None:
     return parsed
 
 
+def cut_periods(
+    form: dict[str, Any], now: datetime, grain: str | None = None
+) -> dict[str, tuple[date, date]]:
+    """The past periods the range covers only part of, as start -> (first, last day covered).
+
+    A week or month the range starts or ends inside covers fewer days than a
+    full period. The current period is left out: it is still collecting,
+    and is marked "through today" instead.
+    """
+    grain = grain or _grain(form)
+    if grain not in ("week", "month"):
+        return {}
+    week_start = _week_start(form)
+    first, last = window_days(form, now)
+    today = now.date()
+    stop = today if last is None else min(last, today)
+    out: dict[str, tuple[date, date]] = {}
+    for key in _period_grid(form, grain, now):
+        if not isinstance(key, date):
+            continue
+        end = _grain_next(key, grain, week_start) - timedelta(days=1)
+        if key <= today <= end and (last is None or last >= today):
+            continue
+        covered = (max(key, first), min(end, stop))
+        if covered != (key, end):
+            out[key.isoformat()] = covered
+    return out
+
+
 def annotate_incomplete(
     rows: list[dict[str, Any]],
     form: dict[str, Any],
@@ -929,8 +958,16 @@ def annotate_incomplete(
     today: date | None = None,
     now: datetime | None = None,
     grain: str | None = None,
+    counts: bool = False,
 ) -> list[dict[str, Any]]:
-    """Mark the current grain when the window includes it. Trailing only.
+    """Mark the current grain when the window includes it, and a past period
+    the range cuts short (``cut_periods``).
+
+    A count is partial at either end. An Active point is read on its as-of
+    day with a look-back reaching before the range, so a period the range
+    starts inside is complete; only one ending before its last day is partial.
+    ``counts`` says every row is a count whatever the chart's measures (the
+    event volume panel).
 
     ``grain`` buckets the rows at another grain than the form's over the
     form's own range (the event volume panel's day or hour under a cyclic chart).
@@ -968,13 +1005,22 @@ def annotate_incomplete(
             item["incomplete"] = marked
             out.append(item)
         return out
-    current = _grain_start(today, grain, _week_start(form))
+    week_start = _week_start(form)
+    current = _grain_start(today, grain, week_start)
+    cuts = cut_periods(form, now, grain) if grain == form_grain else {}
+    is_active = (
+        (lambda _row: False) if counts
+        else _by_series(form, lambda unit: _unit_is_active(form, unit))
+    )
     for row in rows:
         bucket = _parse_bucket(row.get("bucket"))
         item = dict(row)
-        item["incomplete"] = bool(
-            bucket is not None and bucket == current and not hide_current
-        )
+        marked = bucket is not None and bucket == current and not hide_current
+        cut = cuts.get(bucket.isoformat()) if bucket is not None else None
+        if cut is not None:
+            ends_short = cut[1] < _grain_next(bucket, grain, week_start) - timedelta(days=1)
+            marked = ends_short or not is_active(item)
+        item["incomplete"] = bool(marked)
         out.append(item)
     return out
 
@@ -1057,19 +1103,24 @@ def _fills_with_zero(form: dict[str, Any], unit: dict[str, Any] | None) -> bool:
 
 def _empty_value(form: dict[str, Any]) -> Callable[[dict[str, Any]], int | None]:
     """What a period with no rows reads as, for the line a row belongs to."""
+    return _by_series(form, lambda unit: 0 if _fills_with_zero(form, unit) else None)
+
+
+def _by_series(
+    form: dict[str, Any], of_unit: Callable[[dict[str, Any] | None], Any]
+) -> Callable[[dict[str, Any]], Any]:
+    """``of_unit`` for the series a row belongs to, matched by its longest label;
+    None when no label or two equally long ones disagree."""
     units = _series_units(form)
     if len(units) <= 1:
-        value = 0 if _fills_with_zero(form, units[0] if units else None) else None
+        value = of_unit(units[0] if units else None)
         return lambda _row: value
-    arms = [
-        (label, 0 if _fills_with_zero(form, unit) else None)
-        for unit, label in zip(units, series_labels(form))
-    ]
+    arms = [(label, of_unit(unit)) for unit, label in zip(units, series_labels(form))]
     if len({v for _label, v in arms}) == 1:
         value = arms[0][1]
         return lambda _row: value
 
-    def pick(row: dict[str, Any]) -> int | None:
+    def pick(row: dict[str, Any]) -> Any:
         # Without shared group columns the groups are joined onto the label.
         series = str(row.get("series") or "")
         hits = [
@@ -2621,7 +2672,7 @@ def active_caption(form: dict[str, Any], now: datetime | None = None) -> str | N
         )
     grain = _grain(form)
     if grain in ("week", "month"):
-        text += f" A {grain} shows the value on its last day"
+        text += f" A {grain} shows the value on its last day in the range"
         if now is None:
             now = _now_in_zone(form)
         # Only a range that reaches today has a current period to speak of.
@@ -3584,7 +3635,7 @@ def volume_rows(
                     "rows": counts.get((key, name), 0),
                 }
             )
-    out = annotate_incomplete(out, form, now=now, grain=grain)
+    out = annotate_incomplete(out, form, now=now, grain=grain, counts=True)
     for row in out:
         row.update(flag=None, typical=None, same_weekday=False, same_hour=False)
     for name in labels:

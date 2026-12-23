@@ -1246,6 +1246,7 @@ function paintColumns(columns) {
 const FILTER_UI = {{ filter_ui|tojson }};
 {% include "components/vocab/vocab.js" %}
 {% include "components/number-format/number-format.js" %}
+{% include "components/partial-days/partial-days.js" %}
 function filterColumns() {
   const skip = new Set([form.entity.value, eventColumnEl.value].filter(Boolean));
   return (columnCache || []).filter((c) => !skip.has(c.name || c));
@@ -3045,6 +3046,14 @@ function formatValue(v, kind) {
 // a column of the same name is the caller's own group.
 let compareKeys = [];
 const CHANGE_KEY = "fc_change";
+// The days a cut-short past period covers, keyed by its start, from the run.
+let partialDays = {};
+// What a partial point covers: the days of a cut-short period, or the current one so far.
+function partialThrough(bucket) {
+  const span = partialDays[bucket];
+  if (span) return daysText(span);
+  return resultGrain() === "hour" ? "through this hour" : "through today";
+}
 function seriesFromRow(row) {
   const skip = new Set(["bucket", "value", "incomplete", ...compareKeys]);
   const keys = Object.keys(row).filter((k) => !skip.has(k));
@@ -3391,7 +3400,6 @@ function drawChart() {
   const measureLabel = titleEl.value || valueHeader();
   const note = document.getElementById("incomplete-note");
   const grain = resultGrain();
-  const through = grain === "hour" ? "through this hour" : "through today";
   note.hidden = true;
   note.textContent = "";
   if (labels.length <= 2 && (document.getElementById("chart_type").value || "auto") === "auto") {
@@ -3427,9 +3435,10 @@ function drawChart() {
       borderColor: color,
       pointBackgroundColor: pointColors,
       segment: !isBar ? {
+        // A segment touching a partial point at either end is dashed: a range can cut its first period too.
         borderDash: (seg) => {
-          const row = byBucket[labels[seg.p1DataIndex]];
-          return row && row.incomplete ? [5, 4] : undefined;
+          const ends = [byBucket[labels[seg.p0DataIndex]], byBucket[labels[seg.p1DataIndex]]];
+          return ends.some((row) => row && row.incomplete) ? [5, 4] : undefined;
         },
       } : undefined,
       fcRows: labels.map((b) => byBucket[b] || null),
@@ -3534,7 +3543,7 @@ function drawChart() {
     const row = ds.fcRows[ctx.dataIndex];
     const parts = [(multi ? ds.label + ": " : "") + formatValue(row ? row.value : null)];
     if (row && row.before != null) parts.push("before " + formatValue(row.before));
-    if (row && changeText(row)) parts.push(changeText(row) + (row.incomplete ? ", " + through : ""));
+    if (row && changeText(row)) parts.push(changeText(row) + (row.incomplete ? ", " + partialThrough(row.bucket) : ""));
     return parts.join(" · ");
   };
   chart = new Chart(ctx, {
@@ -3643,7 +3652,7 @@ function drawChart() {
               ? comparedLine(ctx)
               : (multi ? ctx.dataset.label + ": " : "") + formatValue(ctx.parsed.y)
                 + (ctx.dataset.fcIncomplete && ctx.dataset.fcIncomplete[ctx.dataIndex]
-                  ? " — partial, " + through
+                  ? " — partial, " + partialThrough(ctx.chart.data.labels[ctx.dataIndex])
                   : "")),
           },
         },
@@ -3712,9 +3721,13 @@ function exportFootnotes() {
   const notes = ["active-note", "compare-note", "scale-note", "chart-footnote"].map(words).filter(Boolean);
   const limit = words("limit-note");
   if (limit) notes.push(limit.split(". ")[0].replace(/\.?$/, "."));
-  if (tableRows.some((r) => r.incomplete)) {
+  const partial = [...new Set(tableRows.filter((r) => r.incomplete).map((r) => r.bucket))];
+  if (partial.some((b) => !partialDays[b])) {
     notes.push(explainText(resultGrain() === "hour" ? "foot_partial_hour" : "foot_partial"));
   }
+  partial.filter((b) => partialDays[b]).sort().forEach((b) => {
+    notes.push(explainText("foot_partial_days", { period: PARTIAL_NOUN[resultGrain()] || "period", at: b, days: daysText(partialDays[b]) }));
+  });
   return notes;
 }
 {% include "components/report-pane/chart-export.js" %}
@@ -3898,6 +3911,7 @@ form.addEventListener("submit", async (e) => {
     seriesShown = new Map((data.series_names || []).map((n) =>
       [n.label, segmentsText(FILTER_UI.vocab === "sql" ? n.sql : n.plain)]));
     compareKeys = data.compare ? ["fc_prev", "fc_prev_bucket"] : [];
+    partialDays = data.partial_days || {};
     compareRun = data.compare || null;
     compareRunName = compareNameOf(body, compareRun);
     showCompareNote(compareRun, data.limit || effectiveRowLimit());

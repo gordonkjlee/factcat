@@ -478,3 +478,27 @@ def test_the_closed_head_says_the_same_thing_server_side_and_in_js():
     js = (templates / "components" / "volume-pane" / "volume-pane.js").read_text(encoding="utf-8")
     copy = "Not counted while closed"
     assert copy in html and f'el.textContent = "{copy}";' in js
+
+
+def test_api_volume_sends_the_days_each_cut_week_covers(monkeypatch, tmp_path):
+    """Worked by hand: previous month seen on Wed 23 Dec 2026 is November, whose
+    Monday weeks of 26 Oct and 30 Nov it covers for one day each.
+    Mutation that must fail: leave ``partial_days`` out of the panel's answer."""
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 23, 12, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr("factcat_app.query.datetime", Frozen)
+    wh = _warehouse([{"bucket": "2026-11-02", "fc_event": "signup_completed", "value": 7}])
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: wh)
+    form = {**APP_FORM, "grain": "week", "week_start": "monday", "reporting_timezone": "UTC",
+            "range_mode": "previous", "range_unit": "month"}
+    body = TestClient(app).post("/api/volume", json=form).json()
+    assert body["ok"] is True, body
+    assert body["partial_days"] == {
+        "2026-10-26": ["2026-11-01", "2026-11-01"],
+        "2026-11-30": ["2026-11-30", "2026-11-30"],
+    }
+    assert [r["bucket"][:10] for r in body["rows"] if r["incomplete"]] == ["2026-10-26", "2026-11-30"]

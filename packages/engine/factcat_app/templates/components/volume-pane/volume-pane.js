@@ -1,5 +1,5 @@
 {#- Event volume: rows per charted event per period, in a pane under the chart and run as its own job.
-    Requires: payload, estimateKey, syncCostGate, resultKey, resultGrain, bucketLabel, chartFurniture, cssToken, applySeps, shortError, setExportEnabled, exportSlug, downloadBlob, flashCopied, formatBytes, bytesLabel, GRAIN_HEADERS, SERIES_COLORS
+    Requires: daysText, payload, estimateKey, syncCostGate, resultKey, resultGrain, bucketLabel, chartFurniture, cssToken, applySeps, shortError, setExportEnabled, exportSlug, downloadBlob, flashCopied, formatBytes, bytesLabel, GRAIN_HEADERS, SERIES_COLORS
     Context: config
     Provides: CHART_Y_AXIS_PX, volumePaneOpen, runVolume, drawVolume, volumeReset, volumeChartFailed, volumeChartLines, volumeChartBand, volumeEstimateNote, volumeTint, syncVolumeHead, syncVolumeStale, #copy-volume, #volume-summary
     Used by: index.html
@@ -104,7 +104,8 @@ function volumeRowsText(n) {
 function volumeTooltip(row, grain) {
   const parts = [volumePeriodText(row.bucket, grain), volumeEventName(row.event), volumeRowsText(row.rows)];
   if (row.incomplete) {
-    parts.push("partial, " + (grain === "hour" ? "this hour" : "through today"));
+    const span = volumeData && volumeData.partial_days && volumeData.partial_days[String(row.bucket).slice(0, 10)];
+    parts.push("partial, " + (span ? daysText(span) : grain === "hour" ? "this hour" : "through today"));
   } else if (row.flag === "empty") {
     parts.push(volumeUsual(row));
   } else if (row.flag) {
