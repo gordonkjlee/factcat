@@ -13,6 +13,7 @@ Mutations that must fail:
 - colours as loose buttons, not a radio group -> test_the_colours_are_a_radio_group_with_one_tab_stop
 - a lower row's colours left below the list's fold -> test_a_lower_rows_colours_open_in_view
 - arrows that choose as they move -> test_arrowing_across_colours_moves_no_other_line
+- a focus ring wider than the gap between colours, or the palette's padding -> test_a_focused_colours_ring_clears_its_neighbours
 """
 
 from __future__ import annotations
