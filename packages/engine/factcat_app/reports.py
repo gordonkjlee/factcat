@@ -350,6 +350,7 @@ def _events_essence(form: dict[str, Any]) -> dict[str, Any]:
                   form.get("chart_axis_format") or form.get("chart_value_format"), form.get("chart_grid"),
                   form.get("chart_y_scale") or "linear"],
         "legend": _legend(form),
+        "colours": _picked_colours(form),
         "labels": _on(form.get("chart_labels")),
         "top_n": form.get("top_n"),
         "other": _on(form.get("include_other")),
@@ -362,6 +363,15 @@ def _legend(form: dict[str, Any]) -> list[Any]:
     show = form.get("chart_legend") or "auto"
     position = None if show == "hide" else form.get("chart_legend_position") or "top"
     return [show, position, form.get("chart_legend_order") or "largest"]
+
+
+def _picked_colours(form: dict[str, Any]) -> dict[str, Any]:
+    """Only a colour someone chose: the ones a run remembers by itself are not a change."""
+    raw = form.get("chart_series_colors")
+    if not isinstance(raw, dict):
+        return {}
+    return {str(name): entry.get("c") for name, entry in raw.items()
+            if isinstance(entry, dict) and entry.get("picked")}
 
 
 def _when(form: dict[str, Any], grain: str) -> dict[str, Any]:
@@ -565,16 +575,42 @@ def state(
     return _describe(kind, report, changed, user)
 
 
+# Keys a page keeps by itself and the essence leaves out (a line's remembered colour).
+# They follow the working copy into the open report while the two say the same.
+RIDE_ALONG = {"events": ("chart_series_colors",)}
+
+
 def keep_working_copy(kind: str, form: dict[str, Any]) -> dict[str, Any]:
     """A screen's autosave: that kind's keys into the mapping file and no
-    others, and never a saved report. Answers with what the strip now says."""
+    others. A saved report takes only the ride-along keys, and only while it
+    says the same as the working copy; its saved time stays. Answers with
+    what the strip now says."""
     kind = _kind(kind)
     with _lock:
         shown = form.get(SHOWN_KEY)
         if shown is not None and str(shown) != state(kind)["id"]:
             raise ReportsError(MOVED_ON)
         _save_mapping({key: form[key] for key in REPORT_KEYS[kind] if form.get(key) is not None})
+        _ride_along(kind)
         return state(kind)
+
+
+def _ride_along(kind: str) -> None:
+    keys = RIDE_ALONG.get(kind, ())
+    if not keys:
+        return
+    cfg = load()
+    try:
+        reports = _read()
+    except ReportsUnreadable:
+        return
+    report = _open_report(reports, kind, cfg)
+    if report is None or not same_form(kind, cfg, report["form"]):
+        return
+    moved = {key: cfg[key] for key in keys if cfg.get(key) and report["form"].get(key) != cfg[key]}
+    if moved:
+        report["form"].update(moved)
+        _write(reports)
 
 
 def listing(cfg: dict[str, Any] | None = None, user: dict[str, Any] | None = None) -> dict[str, Any]:

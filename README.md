@@ -675,6 +675,9 @@ only where values sit changes, the numbers shown stay real), data labels,
 grid (major / major+minor), and the **Legend**: Auto, Show or Hide, at the top,
 right or bottom, ordered largest first, smallest first, A to Z or Z to A. Each
 event's lines stay together, and reordering never changes a line's colour.
+A line keeps its colour by name on every run of the report, so taking one value
+out of the chart does not recolour the others; **Line colours** in the same menu
+picks one of the 20 chart colours for a line, or puts it back to automatic.
 Copy and PNG sit beside it, and the PNG draws the legend where the chart shows it. The title updates only after a successful Run (unless you have
 edited it). Next to **Run**, a dry-run **bytes scanned** estimate (free; not billed)
 updates when the scan would change. The 10 GB cap is Factcat's

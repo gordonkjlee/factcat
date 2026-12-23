@@ -449,6 +449,7 @@ _EXPLAIN_COMMON: dict[str, Any] = {
     "desc_order_smallest": "",
     "desc_order_az": "",
     "desc_order_za": "",
+    "desc_line_colours": "Each line keeps its colour on every run of this report.",
     "note_scale_left_one": "1 {unit} at 0 or below is left out, because a log scale has no place for it. To show it, choose Scale \u201cLog, keeps zero\u201d under Format.",
     "note_scale_left": "{n} {units} at 0 or below are left out, because a log scale has no place for them. To show them, choose Scale \u201cLog, keeps zero\u201d under Format.",
     # Events' Measure choices, on hover. The page fills {entities} and {entity}.

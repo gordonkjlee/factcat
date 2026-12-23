@@ -1470,3 +1470,40 @@ def test_a_chart_saved_before_the_legend_settings_has_the_default_legend():
     assert not reports.same_form("events", old, hidden)
     assert reports.same_form("events", hidden, {**hidden, "chart_legend_position": "bottom"})
     assert not reports.same_form("events", hidden, {**hidden, "chart_legend_order": "za"})
+
+
+def test_only_a_picked_colour_marks_a_report_changed():
+    """A run remembers colours by itself; that is not a change. A pick is.
+
+    Mutation: compare the whole colour map in the essence -> red.
+    """
+    old = dict(LEGACY)
+    auto = {"team": {"c": 2, "seen": "2026-12-23T10:00:00Z"}, "free": {"c": 1, "seen": "2026-12-23T10:00:00Z"}}
+    assert reports.same_form("events", old, {**old, "chart_series_colors": auto})
+    picked = {**auto, "team": {"c": 7, "picked": True, "auto": 2, "seen": "2026-12-23T10:00:00Z"}}
+    assert not reports.same_form("events", old, {**old, "chart_series_colors": picked})
+    assert reports.same_form("events", {**old, "chart_series_colors": picked},
+                             {**old, "chart_series_colors": {**picked, "pro": {"c": 4, "seen": "x"}}})
+    assert reports.same_form("events", old, {**old, "chart_series_colors": "not a map"})
+
+
+def test_remembered_colours_follow_the_working_copy_into_the_open_report(client):
+    """A run's colours reach the saved report while it says the same, and its saved time stays.
+
+    Mutation: keep_working_copy writes no ride-along key -> red.
+    Mutation: ride along even when the working copy has changed -> red.
+    """
+    saved = _save(client, "events", name="Plans")
+    saved_at = _stored(saved["id"])["saved_at"]
+    colours = {"team": {"c": 2, "seen": "2026-12-23T10:00:00Z"}}
+    kept = client.post("/api/events/save", json={**load(), "chart_series_colors": colours,
+                                                 reports.SHOWN_KEY: saved["id"]}).json()
+    assert kept["ok"] and kept["report"]["state"] == "saved", kept
+    stored = _stored(saved["id"])
+    assert stored["form"]["chart_series_colors"] == colours
+    assert stored["saved_at"] == saved_at
+    # Once the working copy says something else, the report is left as saved.
+    edited = {**load(), "grain": "month", "chart_series_colors": {**colours, "pro": {"c": 4, "seen": "x"}},
+              reports.SHOWN_KEY: saved["id"]}
+    assert client.post("/api/events/save", json=edited).json()["report"]["state"] == "changed"
+    assert _stored(saved["id"])["form"]["chart_series_colors"] == colours

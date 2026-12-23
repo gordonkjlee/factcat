@@ -479,6 +479,13 @@
                 </select>
               </label>
               <p class="hint control-desc format-note" id="desc-order"></p>
+              {# paintLineColours() fills one row per line once the chart is drawn. #}
+              <div id="line-colours" hidden>
+                <hr class="format-rule">
+                <p class="format-head">Line colours</p>
+                <p class="hint control-desc format-note" id="desc-line-colours"></p>
+                <ul id="line-colour-list" class="line-colour-list"></ul>
+              </div>
             </div>
           </details>
 {% include "components/report-pane/chart-actions.html" %}
@@ -577,8 +584,11 @@ let tableRows = [];
 // The last run's comparison, as the server described it; null without one.
 let compareRun = null;
 let compareRunName = "";
-// The run's arm labels in card order: card 1 is always line 1 and its colour.
+// The run's arm labels in card order.
 let seriesOrder = [];
+// Each line name's colour on this report; see rememberSeriesColors.
+let seriesColors = {{ (config.chart_series_colors or {})|tojson }};
+let paletteSeq = 0;
 let lastRun = null;
 let sortKey = "";
 let sortDir = 1;
@@ -2233,6 +2243,7 @@ function payload() {
   d.include_current = includeCurrentEl.checked;
   d.exclude_current = !d.include_current;
   d.chart_labels = document.getElementById("chart_labels").checked;
+  d.chart_series_colors = seriesColors;
   d.chart_title_locked = titleLocked();
   d.chart_title = chartTitle();
   d.override_cap = document.getElementById("override_cap").checked;
@@ -3127,6 +3138,12 @@ const SERIES_COLORS = [
 ];
 const MUTED = "#8A8178";
 const LEGEND_NAME_MAX = 32;
+const SERIES_COLORS_KEPT = 40;
+// What a screen reader says for each chart colour, in SERIES_COLORS order.
+const SERIES_COLOR_NAMES = ["ochre", "blue", "pink", "green", "sky blue", "vermilion", "purple", "olive",
+  "teal", "wine", "slate", "salmon", "forest green", "indigo", "plum", "sea blue", "brick", "lavender",
+  "copper", "steel blue"];
+seriesColors = seriesColorMap(seriesColors);
 const EARLIER_ALPHA = 0.55;
 // A row's card: its series cell is the arm label, or the label then its
 // groups. The longest label wins, as one label can prefix another.
@@ -3199,9 +3216,195 @@ function orderedNames(order, rows = tableRows) {
 function seriesNames() {
   return orderedNames(legendOrder());
 }
-// With one line per card the card picks the colour, so a card that came
-// back empty does not hand its colour to the next one. Otherwise a line's
-// colour is its place in the default order, so choosing an order moves no colour.
+// A stored map with anything unreadable left out, so a bad entry cannot break the chart.
+function seriesColorMap(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [name, e] of Object.entries(raw)) {
+    if (!e || !Number.isInteger(e.c) || e.c < 0 || e.c >= SERIES_COLORS.length) continue;
+    out[name] = { c: e.c, seen: String(e.seen || "") };
+    if (e.picked) {
+      out[name].picked = true;
+      if (Number.isInteger(e.auto)) out[name].auto = e.auto;
+    }
+  }
+  return out;
+}
+// A name keeps the colour it was first given on this report. A new name takes
+// the colour it would have had by place if no line here uses it and no
+// remembered name is waiting for it, else the first such colour; past that, the
+// colour of the name seen longest ago. Only past twenty lines do two lines share.
+function rememberSeriesColors(seen) {
+  const names = orderedNames("largest").filter((s) => !isOtherLine(s));
+  const slots = seriesColorSlots(names);
+  const n = SERIES_COLORS.length;
+  const here = new Set(names);
+  const waiting = new Map();
+  for (const [name, e] of Object.entries(seriesColors)) {
+    if (here.has(name)) continue;
+    if (!waiting.has(e.c) || e.seen > waiting.get(e.c)) waiting.set(e.c, e.seen);
+  }
+  const used = new Set(names.filter((s) => seriesColors[s]).map((s) => seriesColors[s].c));
+  names.forEach((name, i) => {
+    if (seriesColors[name]) {
+      seriesColors[name].seen = seen;
+      return;
+    }
+    let c = slots[i] % n;
+    if (used.has(c) || waiting.has(c)) {
+      const open = [...Array(n).keys()].filter((k) => !used.has(k));
+      const unclaimed = open.filter((k) => !waiting.has(k));
+      const oldest = open.slice().sort((a, b) => (waiting.get(a) < waiting.get(b) ? -1 : waiting.get(a) > waiting.get(b) ? 1 : a - b));
+      c = unclaimed.length ? unclaimed[0] : oldest.length ? oldest[0] : c;
+    }
+    used.add(c);
+    seriesColors[name] = { c, seen };
+  });
+  // The most recently seen names are kept; a picked colour is never dropped.
+  const spare = Object.entries(seriesColors).filter(([name, e]) => !e.picked && !here.has(name))
+    .sort(([, a], [, b]) => (a.seen < b.seen ? -1 : a.seen > b.seen ? 1 : 0));
+  let over = Object.keys(seriesColors).length - SERIES_COLORS_KEPT;
+  for (const [name] of spare) {
+    if (over-- <= 0) break;
+    delete seriesColors[name];
+  }
+}
+function lineColor(name, slot) {
+  if (isOtherLine(name)) return MUTED;
+  const e = seriesColors[name];
+  return SERIES_COLORS[(e ? e.c : slot) % SERIES_COLORS.length];
+}
+// A pick takes its colour from any automatic line on this chart that had it.
+function pickSeriesColor(name, c) {
+  const e = seriesColors[name] || (seriesColors[name] = { c, seen: "" });
+  if (!e.picked) e.auto = e.c;
+  e.c = c;
+  e.picked = true;
+  const names = seriesNames().filter((s) => !isOtherLine(s));
+  const used = new Set([e.auto, ...names.map((s) => seriesColors[s] && seriesColors[s].c)]);
+  for (const s of names) {
+    const other = seriesColors[s];
+    if (s === name || !other || other.picked || other.c !== c) continue;
+    const k = [...Array(SERIES_COLORS.length).keys()].find((x) => !used.has(x));
+    if (k == null) continue;
+    other.c = k;
+    used.add(k);
+  }
+  lineColorsChanged();
+}
+function unpickSeriesColor(name) {
+  const e = seriesColors[name];
+  if (!e || !e.picked) return;
+  if (Number.isInteger(e.auto)) e.c = e.auto;
+  delete e.auto;
+  delete e.picked;
+  lineColorsChanged();
+}
+function lineColorsChanged() {
+  if (tableRows.length) drawChart();
+  else paintLineColours();
+}
+// Rows are rebuilt only when the lines change: rebuilding under a click would
+// detach its target and close the menu.
+function paintLineColours() {
+  const box = document.getElementById("line-colours");
+  const list = document.getElementById("line-colour-list");
+  const names = chart && tableRows.length ? seriesNames().filter((s) => !isOtherLine(s)) : [];
+  box.hidden = !names.length;
+  const key = JSON.stringify(names);
+  if (list.dataset.names !== key) {
+    list.dataset.names = key;
+    list.innerHTML = "";
+    names.forEach((name) => list.appendChild(lineColourRow(name)));
+  }
+  list.querySelectorAll("li").forEach((li) => {
+    const e = seriesColors[li.dataset.name];
+    const current = e ? e.c : -1;
+    li.querySelector(".swatch").style.background = lineColor(li.dataset.name, 0);
+    li.querySelector(".line-how").textContent = e && e.picked ? "picked" : "automatic";
+    li.querySelectorAll(".palette-swatch").forEach((b) => {
+      const on = Number(b.dataset.c) === current;
+      b.setAttribute("aria-checked", String(on));
+      // One stop in the tab order: the current colour, or the first when there is none yet.
+      b.tabIndex = on || (current < 0 && b.dataset.c === "0") ? 0 : -1;
+    });
+    li.querySelector(".palette-auto").hidden = !(e && e.picked);
+  });
+}
+function lineColourRow(name) {
+  const li = document.createElement("li");
+  li.dataset.name = name;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "line-colour";
+  btn.setAttribute("aria-expanded", "false");
+  const shown = name || titleEl.value || valueHeader();
+  btn.innerHTML = '<span class="swatch"></span><span class="line-name"></span><span class="line-how"></span>';
+  btn.querySelector(".line-name").textContent = shown;
+  btn.title = "Colour of " + shown;
+  const palette = document.createElement("div");
+  palette.className = "palette";
+  palette.id = "palette-" + (++paletteSeq);
+  palette.hidden = true;
+  btn.setAttribute("aria-controls", palette.id);
+  const colours = document.createElement("div");
+  colours.className = "palette-colours";
+  colours.setAttribute("role", "radiogroup");
+  colours.setAttribute("aria-label", "Colours for " + shown);
+  SERIES_COLORS.forEach((hex, c) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "palette-swatch";
+    b.dataset.c = String(c);
+    b.style.background = hex;
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-label", SERIES_COLOR_NAMES[c]);
+    b.addEventListener("click", () => pickSeriesColor(name, c));
+    colours.appendChild(b);
+  });
+  // Arrow keys move along the colours (up and down by a row); Space or Enter chooses. Choosing as
+  // focus moved would move every automatic line whose colour the arrows passed over.
+  colours.addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 10, ArrowUp: -10 }[e.key];
+    const at = Number(document.activeElement && document.activeElement.dataset.c);
+    if (step == null && e.key !== "Home" && e.key !== "End") return;
+    if (!Number.isInteger(at)) return;
+    e.preventDefault();
+    const n = SERIES_COLORS.length;
+    const to = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : (at + step + n) % n;
+    colours.querySelectorAll(".palette-swatch").forEach((b) => { b.tabIndex = b.dataset.c === String(to) ? 0 : -1; });
+    colours.querySelector('[data-c="' + to + '"]').focus();
+  });
+  const auto = document.createElement("button");
+  auto.type = "button";
+  auto.className = "linkish palette-auto";
+  auto.textContent = "Back to automatic";
+  auto.addEventListener("click", () => unpickSeriesColor(name));
+  palette.append(colours, auto);
+  btn.addEventListener("click", () => {
+    const open = palette.hidden;
+    li.parentElement.querySelectorAll(".palette").forEach((p) => {
+      p.hidden = true;
+      p.previousElementSibling.setAttribute("aria-expanded", "false");
+    });
+    palette.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+    // A lower row's colours open under the list's fold; bring them into the list's view.
+    if (open) palette.scrollIntoView({ block: "nearest" });
+  });
+  // Escape from the row or its colours closes them and leaves the format menu open.
+  li.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || palette.hidden) return;
+    e.preventDefault();
+    e.stopPropagation();
+    palette.hidden = true;
+    btn.setAttribute("aria-expanded", "false");
+    btn.focus();
+  });
+  li.append(btn, palette);
+  return li;
+}
+// The colour a name gets the first time a report sees it: its card's, else its place in the default order.
 function seriesColorSlots(names) {
   const rank = new Map();
   for (const row of tableRows) {
@@ -3425,7 +3628,7 @@ function drawChart() {
   const legendPos = document.getElementById("chart_legend_position").value || "top";
   const slots = seriesColorSlots(names);
   const datasets = names.map((name, i) => {
-    const color = name === "(other)" ? MUTED : SERIES_COLORS[slots[i] % SERIES_COLORS.length];
+    const color = lineColor(name, slots[i]);
     const byBucket = {};
     for (const r of shown) {
       if ((r.series || "") === name) byBucket[r.bucket] = r;
@@ -3686,6 +3889,7 @@ function drawChart() {
       },
     }],
   });
+  paintLineColours();
   // The panel takes its x positions from the chart it sits under.
   drawVolume();
 }
@@ -3697,6 +3901,7 @@ function syncScaleDesc() {
 syncScaleDesc();
 document.getElementById("chart_y_scale").addEventListener("change", syncScaleDesc);
 // Order stays under Hide: it still orders the lines and the table.
+setDesc(document.getElementById("desc-line-colours"), "desc_line_colours");
 function syncLegendRows() {
   const show = document.getElementById("chart_legend").value || "auto";
   setDesc(document.getElementById("desc-legend"), "desc_legend_" + show);
@@ -3940,8 +4145,11 @@ form.addEventListener("submit", async (e) => {
     }));
     sortKey = "";
     sortDir = 1;
+    rememberSeriesColors(new Date().toISOString());
     renderTable();
     drawChart();
+    // Colours remembered by this run belong in the working copy.
+    reportStrip.check();
     syncNullNudge(data.rows || []);
     showLimitNote(!!data.truncated, data.limit || effectiveRowLimit());
     tableCount.textContent = tableRows.length + " row" + (tableRows.length === 1 ? "" : "s");
