@@ -217,10 +217,10 @@ function fcCombobox(select, words) {
   // Typing is a search, not an edit: the page hears only the select, so a search never autosaves.
   ["input", "change"].forEach((type) => input.addEventListener(type, (e) => e.stopPropagation()));
   // The first edit of a shown name, of any kind, replaces it: a pick leaves the caret after the name, so
-  // a paste or Backspace would edit inside it. Composition cannot be reselected once it has begun.
-  ["beforeinput", "compositionstart"].forEach((type) => input.addEventListener(type, () => {
+  // a paste or Backspace would edit inside it.
+  input.addEventListener("beforeinput", () => {
     if (!typed) input.select();
-  }));
+  });
   input.addEventListener("input", () => {
     typed = true;
     if (open) render();

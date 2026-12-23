@@ -14,7 +14,6 @@ Mutations that must fail:
 - a click on a focused field leaves the shown name to be typed after -> test_a_click_on_a_focused_field_starts_a_fresh_search
 - the first key after a pick typed into the picked name -> test_a_second_search_straight_after_a_pick_starts_afresh
 - the first edit after a pick made inside the shown name -> test_the_first_edit_after_a_pick_starts_afresh
-- the name not selected when composition starts -> test_the_first_edit_after_a_pick_starts_afresh[ime]
 - the selection taken again once a search is under way -> test_a_search_under_way_is_edited_where_the_caret_is
 """
 
@@ -317,7 +316,8 @@ def test_a_second_search_straight_after_a_pick_starts_afresh(new_page, base_url)
 
 def _ime(page):
     cdp = page.context.new_cdp_session(page)
-    cdp.send("Input.imeSetComposition", {"text": "member_", "selectionStart": 7, "selectionEnd": 7})
+    for part in ("mem", "member_"):
+        cdp.send("Input.imeSetComposition", {"text": part, "selectionStart": len(part), "selectionEnd": len(part)})
     cdp.send("Input.insertText", {"text": "member_op"})
 
 
