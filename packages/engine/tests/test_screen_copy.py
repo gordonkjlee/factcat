@@ -153,3 +153,6 @@ def test_the_theme_button_names_what_a_press_does(tmp_path, monkeypatch):
         prefs.write_text(json.dumps({"theme": theme}), encoding="utf-8")
         html = TestClient(app).get("/preferences").text
         assert f'title="{to}" aria-label="{to}"' in html, theme
+        assert 'data-to-light="Switch to light theme" data-to-dark="Switch to dark theme"' in html
+    # A press swaps the name from those two attributes; the script holds no wording of its own.
+    assert "const to = themeEl.value === \"dark\" ? themeBtn.dataset.toLight : themeBtn.dataset.toDark;" in html
