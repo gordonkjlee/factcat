@@ -68,8 +68,7 @@ function fcCombobox(select, words) {
   function sync() {
     box.hidden = select.hidden;
     input.disabled = select.disabled;
-    // Writing the same text again would drop the selection a click or focus just made.
-    if (!typed && input.value !== shown()) input.value = shown();
+    if (!typed) input.value = shown();
     if (open && (select.hidden || select.disabled)) closeList();
     else if (open) render();
   }
