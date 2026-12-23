@@ -6,7 +6,8 @@ server's side is held by the unit tests of ``cut_periods``.
 Mutations that must fail:
 - ignore ``partial_days`` in the tooltip (every partial point "through today"):
   ``test_a_cut_week_names_its_days_and_the_current_week_says_through_today``;
-- drop the cut points from the footnotes: ``test_the_png_footnote_names_each_cut_week``;
+- drop the cut points from the footnotes, or write a footnote's period as a raw
+  date: ``test_the_png_footnote_names_each_cut_week``;
 - the volume tooltip ignores ``partial_days``:
   ``test_the_volume_tooltip_names_the_days_a_cut_week_covers``;
 - dash only a segment that ends at a partial point:
@@ -60,14 +61,15 @@ def test_the_png_footnote_names_each_cut_week(new_page, base_url):
     ev = _open(new_page, base_url, WEEKLY, run=_answer(NOV, PREVIOUS, set(PREVIOUS)))
     ev.run_query()
     assert ev.page.evaluate("exportFootnotes()")[-2:] == [
-        "The week of 2026-10-26 covers only 1 Nov.",
-        "The week of 2026-11-30 covers only 30 Nov.",
+        "The week of 26 Oct covers only 1 Nov.",
+        "The week of 30 Nov covers only 30 Nov.",
     ]
     ev = _open(new_page, base_url, WEEKLY, run=_answer(DEC, THIS, {"2026-11-30", "2026-12-21"}))
     ev.run_query()
+    # One family, in the order of the axis: each names its week the same way.
     assert ev.page.evaluate("exportFootnotes()")[-2:] == [
-        "The last point is still in progress, up to today.",
-        "The week of 2026-11-30 covers only 1\u20136 Dec.",
+        "The week of 30 Nov covers only 1\u20136 Dec.",
+        "The week of 21 Dec is still in progress, up to today.",
     ]
 
 
@@ -86,3 +88,20 @@ def test_the_volume_tooltip_names_the_days_a_cut_week_covers(new_page, base_url)
     assert tips[0].endswith("partial, 1 Nov"), tips[0]
     assert "partial" not in tips[1]
     assert tips[5].endswith("partial, 30 Nov"), tips[5]
+
+
+@pytest.mark.parametrize("grain,buckets,named", [
+    ("day", ["2026-12-22", "2026-12-23"], "The day of 23 Dec is still in progress, up to today."),
+    ("month", ["2026-11-01", "2026-12-01"], "The month of December 2026 is still in progress, up to today."),
+    ("hour", ["2026-12-23 13:00:00", "2026-12-23 14:00:00"],
+     "The hour of {h} on 23 Dec is still in progress, up to this hour."),
+])
+def test_the_period_in_progress_is_named_like_a_cut_one(new_page, base_url, grain, buckets, named):
+    """Mutation: pass the raw bucket as {at} -> red on every grain."""
+    mapping = {**WEEKLY, "grain": grain, "range_unit": "hour" if grain == "hour" else "day", "range_n": 2}
+    ev = _open(new_page, base_url, mapping, run=_answer(buckets, {}, {buckets[-1]}))
+    ev.run_query()
+    if grain == "hour":
+        named = named.replace("{h}", ev.page.evaluate("formatHourLabel(14)"))
+    assert ev.page.evaluate("exportFootnotes()")[-1:] == [named]
+    assert ev.errors == []

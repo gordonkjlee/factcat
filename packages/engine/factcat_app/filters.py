@@ -434,8 +434,9 @@ _EXPLAIN_COMMON: dict[str, Any] = {
     "foot_zone": "Times in {zone}.",
     "foot_week": "Weeks start on {day}.",
     # The export's own: on screen the partial point's tooltip says it.
-    "foot_partial": "The last point is still in progress, up to today.",
-    "foot_partial_hour": "The last point is still in progress, up to this hour.",
+    # One family: each names its period the same way, {at} written as the tooltip writes days.
+    "foot_partial": "The {period} of {at} is still in progress, up to today.",
+    "foot_partial_hour": "The {period} of {at} is still in progress, up to this hour.",
     # A past period the range cuts short; {days} is the days it covers.
     "foot_partial_days": "The {period} of {at} covers only {days}.",
     # The chart's y scale: what the current choice does, and what a log scale left out.
