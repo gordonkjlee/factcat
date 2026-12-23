@@ -109,10 +109,12 @@ def test_a_day_or_a_month_is_named_by_its_date(new_page, base_url, grain, bucket
     assert ev.errors == []
 
 
-@pytest.mark.parametrize("style,hour,label", [("3", 9, "9"), ("3pm", 22, "10pm"), ("03:00", 14, "14:00")])
-def test_the_hour_in_progress_is_named_from_the_raw_bucket(new_page, base_url, style, hour, label):
+@pytest.mark.parametrize("style,hour,label,named", [
+    ("3", 9, "9", "9:00"), ("3h", 9, "9h", "9h"), ("3pm", 22, "10pm", "10pm"), ("03:00", 14, "14:00", "14:00"),
+])
+def test_the_hour_in_progress_is_named_from_the_raw_bucket(new_page, base_url, style, hour, label, named):
     """Mutation: name the hour from the display label (r.bucket) -> red: style 3 drops a
-    one-digit hour, and 3pm reads 22:00 as 10."""
+    one-digit hour, and 3pm reads 22:00 as 10. Or leave the bare "9" of style 3 -> red."""
     Path(os.environ["FACTCAT_PREFS"]).write_text(json.dumps({"hour_style": style}), encoding="utf-8")
     try:
         buckets = [f"2026-12-23 {hour - 1:02d}:00:00", f"2026-12-23 {hour:02d}:00:00"]
@@ -121,7 +123,7 @@ def test_the_hour_in_progress_is_named_from_the_raw_bucket(new_page, base_url, s
         ev.run_query()
         assert ev.page.evaluate(f"formatHourLabel({hour})") == label
         assert ev.page.evaluate("exportFootnotes()")[-1:] == [
-            f"{label} on 23 Dec is still in progress."
+            f"{named} on 23 Dec is still in progress."
         ]
         assert ev.errors == []
     finally:
