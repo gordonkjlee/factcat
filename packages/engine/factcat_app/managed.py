@@ -1382,17 +1382,17 @@ def pending_note(
     building = [cp.column.label for cp in plan.builds()]
     if building:
         what = ", ".join(f"`{l}`" for l in building)
-        bits = []
+        if bytes_build is not None and bytes_after is not None:
+            return f"Also indexes {what}: about {_gb(bytes_build)} once, then about {_gb(bytes_after)} a run."
         if bytes_build is not None:
-            bits.append(f"one-time ~ {_gb(bytes_build)}")
+            return f"Also indexes {what}: about {_gb(bytes_build)} once."
         if bytes_after is not None:
-            bits.append(f"later runs ~ {_gb(bytes_after)}")
-        tail = " \u00b7 " + ", ".join(bits) if bits else ""
-        return f"Also indexes {what}{tail}"
+            return f"Also indexes {what}. Later runs read about {_gb(bytes_after)}."
+        return f"Also indexes {what}."
     unsure = [cp.column.label for cp in plan.maybe()]
     if unsure:
         what = ", ".join(f"`{l}`" for l in unsure)
-        return f"May also index {what}, which makes later runs cheaper"
+        return f"May also index {what}, which makes later runs cheaper."
     # A refusal the caller can act on is worth one line: an expensive mode on
     # a column Factcat will never index is a permanent silent slow path, and
     # the reason was write-only until an owner asked why nothing appeared.
@@ -1401,13 +1401,13 @@ def pending_note(
             continue
         if cp.reason == NON_TEXT:
             return (
-                f"Not indexing `{cp.column.label}`: the index stores text. "
-                f"Use `CAST({cp.column.expr} AS STRING)` as the breakdown to index it."
+                f"Not indexing `{cp.column.label}`: only text columns can be indexed. "
+                f"Break down by `CAST({cp.column.expr} AS STRING)` to index it."
             )
         if cp.reason.startswith("no create rights"):
             return (
-                f"Not indexing `{cp.column.label}`: no rights to create tables in the "
-                f"write destination."
+                f"Not indexing `{cp.column.label}`: this login cannot create tables "
+                f"where Factcat keeps its own."
             )
     return ""
 
@@ -1418,7 +1418,7 @@ def built_note(plan: Plan, *, bytes_after: int | None = None) -> str:
     nothing is said — the chip already includes the build."""
     if not plan.built:
         return ""
-    tail = f"later runs ~ {_gb(bytes_after)}" if bytes_after is not None else "later runs read less"
+    tail = f"Later runs read about {_gb(bytes_after)}." if bytes_after is not None else "Later runs read less."
     # A repaired column was already indexed; the user is paying for a
     # full-history backfill because rows went missing behind us, so the verb
     # has to differ. Same grammar, same backticked label - the accurate verb,
@@ -1430,7 +1430,7 @@ def built_note(plan: Plan, *, bytes_after: int | None = None) -> str:
         parts.append("Indexed " + ", ".join(f"`{l}`" for l in fresh))
     if repaired:
         parts.append("Rebuilt " + ", ".join(f"`{l}`" for l in repaired))
-    return " \u00b7 ".join(parts) + f" \u00b7 {tail}"
+    return " ".join(f"{p}." for p in parts) + f" {tail}"
 
 
 def failure_note(plan: Plan) -> str:
@@ -1446,9 +1446,8 @@ def failure_note(plan: Plan) -> str:
         # built are recorded regardless, via `persist`, per column, as they
         # land. What is at risk is the old generation's rows, not this run's.
         return (
-            f"Could not clear the previous index generation: {plan.registry_failures[0]} "
-            f"This run's columns are correct and recorded; the earlier generation's rows "
-            f"may still be present until a later run clears them."
+            f"Could not remove an older index: {str(plan.registry_failures[0]).rstrip('. ')}. "
+            f"This chart is correct. The old copy stays until a later run removes it."
         )
     return ""
 

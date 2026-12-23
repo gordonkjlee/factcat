@@ -3,6 +3,7 @@
 {% block extra_head %}
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="/static/catalog.js"></script>
+  <script src="/static/marked.js"></script>
   <script src="/static/save.js"></script>
   <script src="/static/reports.js"></script>
 {% endblock %}
@@ -221,12 +222,7 @@
       <p>Map a table on <a href="/setup">Setup</a> before Events can run.</p>
     </div>
     {% endif %}
-    <p class="summary"{% if not mapping_ready %} hidden{% endif %}>
-      {{ config.table }}
-      · {{ config.entity_label or "User" }}
-      ({{ config.entity }})
-      · {{ config.event_time }}
-    </p>
+    <p class="summary"{% if not mapping_ready %} hidden{% endif %}>{{ source_line(config) }}</p>
 
 {% include "components/mapping-fields/mapping-fields.html" %}
 
@@ -246,8 +242,8 @@
       </div>
       <div class="cfg-section-body">
       <p id="event-names-status" class="catalog-status" hidden></p>
-      <p id="event-names-snapshot" class="hint" hidden>Event names as of the last refresh.</p>
-      <p id="event-names-fallback" class="hint" hidden>Listed event names from recent data instead: Factcat could not read its saved list (fc_event_names). Check that table's permissions on Setup.</p>
+      <p id="event-names-snapshot" class="hint" hidden>This list is from the last refresh.</p>
+      <p id="event-names-fallback" class="hint" hidden>Factcat could not read its saved list of event names (fc_event_names), so this list comes from recent data. Setup shows whether Factcat can write there.</p>
       <div id="find-event-panel" hidden>
         <div id="find-event-options"></div>
       </div>
@@ -259,10 +255,13 @@
     <div id="chart-measure-template" hidden>
     <label for="measure">Measure</label>
     <select name="measure" id="measure">
+      {%- set fc_one = (config.entity_label or config.entity or "") | lower %}
+      {%- set fc_many = ((config.entity_label_plural if config.entity_label else "") or config.entity or "") | lower %}
+      {%- set fc_x = filter_ui.explain %}
       <optgroup label="Event">
-        <option value="total" title="Count of event rows in the bucket" {% if config.measure == "total" %}selected{% endif %}>{{ filter_ui.chrome.volume | sql_plain }}</option>
-        <option value="uniques" title="Count distinct of the mapped entity id" {% if (config.on != "property") and (config.measure == "uniques" or not config.measure) %}selected{% endif %}>{% if filter_ui.vocab == "sql" %}{{ filter_ui.chrome.unique | sql_plain }}{% else %}{{ filter_ui.chrome.unique.replace("{plural}", config.entity_label_plural or "Users") }}{% endif %}</option>
-        <option value="average" title="Volume divided by unique entities" {% if config.on != "property" and config.measure == "average" %}selected{% endif %}>{% if filter_ui.vocab == "sql" %}{{ filter_ui.chrome.average_per | sql_plain }}{% else %}{{ filter_ui.chrome.average_per.replace("{singular}", config.entity_label or "User") }}{% endif %}</option>
+        <option value="total" title="{{ fc_x.title_total }}" {% if config.measure == "total" %}selected{% endif %}>{{ filter_ui.chrome.volume | sql_plain }}</option>
+        <option value="uniques" title="{{ fc_x.title_uniques.replace("{entities}", fc_many) }}" {% if (config.on != "property") and (config.measure == "uniques" or not config.measure) %}selected{% endif %}>{% if filter_ui.vocab == "sql" %}{{ filter_ui.chrome.unique | sql_plain }}{% else %}{{ filter_ui.chrome.unique.replace("{plural}", config.entity_label_plural or "Users") }}{% endif %}</option>
+        <option value="average" title="{{ fc_x.title_average.replace("{entities}", fc_many) }}" {% if config.on != "property" and config.measure == "average" %}selected{% endif %}>{% if filter_ui.vocab == "sql" %}{{ filter_ui.chrome.average_per | sql_plain }}{% else %}{{ filter_ui.chrome.average_per.replace("{singular}", config.entity_label or "User") }}{% endif %}</option>
       </optgroup>
       {% set fc_pl = (config.entity_label_plural or "Users") | lower %}
       <optgroup label="{{ filter_ui.chrome.active_group.replace("{plural}", fc_pl) }}">
@@ -275,7 +274,7 @@
         <option value="sum" title="Sum of a numeric column" {% if config.measure == "sum" %}selected{% endif %}>{{ filter_ui.chrome.property_sum | sql_plain }}</option>
         <option value="property_average" title="Average of a numeric column" {% if config.on == "property" and config.measure == "average" %}selected{% endif %}>{{ filter_ui.chrome.property_average | sql_plain }}</option>
         <option value="median" title="Median of a numeric column" {% if config.measure == "median" %}selected{% endif %}>{{ filter_ui.chrome.property_median | sql_plain }}</option>
-        <option value="distinct" title="Mean distinct values of a column per entity" {% if config.measure == "distinct" %}selected{% endif %}>{% if filter_ui.vocab == "sql" %}{{ filter_ui.chrome.property_distinct | sql_plain }}{% else %}{{ filter_ui.chrome.property_distinct.replace("{singular}", config.entity_label or "User") }}{% endif %}</option>
+        <option value="distinct" title="{{ fc_x.title_distinct.replace("{entity}", fc_one) }}" {% if config.measure == "distinct" %}selected{% endif %}>{% if filter_ui.vocab == "sql" %}{{ filter_ui.chrome.property_distinct | sql_plain }}{% else %}{{ filter_ui.chrome.property_distinct.replace("{singular}", config.entity_label or "User") }}{% endif %}</option>
       </optgroup>
     </select>
     <input type="hidden" name="on" id="on" value="{{ config.on or 'events' }}">
@@ -490,7 +489,7 @@
         <p id="chart-stale" class="stale-note" hidden></p>
         <div id="chart-empty" class="empty-state">
           <img id="waiting-cat" src="/static/waiting.jpg" width="160" height="160" alt="">
-          <p id="empty-copy">{% if mapping_ready %}No rows yet. The cat is waiting.{% else %}Map a table on Setup before Events can run.{% endif %}</p>
+          <p id="empty-copy">{% if mapping_ready %}Press Run to see the chart.{% else %}Map a table on Setup before Events can run.{% endif %}</p>
         </div>
         <div class="chart-canvas"><canvas id="chart" hidden></canvas></div>
         <p id="active-note" class="active-note" hidden></p>
@@ -584,21 +583,23 @@ let lastRun = null;
 let sortKey = "";
 let sortDir = 1;
 function setError(text) {
-  document.getElementById("error").textContent = text || "";
+  const el = document.getElementById("error");
+  el.textContent = "";
+  appendMarked(el, text);
 }
 function shortError(msg) {
   let text = String(msg || "").replace(/\r\n/g, "\n").trim();
-  if (!text) return "Query failed. See SQL below.";
+  if (!text) return RUN_REFUSED;
   const dump = /-----Query Job SQL Follows-----|(?:^|\n)\s*(?:\d+\s*:)?\s*(?:SELECT|WITH)\b|SELECT\s+\*\s+FROM/i;
   const hit = text.match(dump);
   if (hit && hit.index != null) {
-    text = text.slice(0, hit.index).trim() || "Query failed. See SQL below.";
+    text = text.slice(0, hit.index).trim() || RUN_REFUSED;
   }
   if (/googleapis\.com/i.test(text) && text.includes(": ")) {
     text = text.slice(text.indexOf(": ") + 2).trim();
   }
   if (/^\s*(?:\d+\s*:)?\s*(?:SELECT|WITH)\b/i.test(text) || /SELECT\s+\*\s+FROM/i.test(text)) {
-    return "Query failed. See SQL below.";
+    return RUN_REFUSED;
   }
   const lines = [];
   for (const ln of text.split("\n")) {
@@ -608,7 +609,7 @@ function shortError(msg) {
     lines.push(stripped);
     if (lines.length >= 6) break;
   }
-  return lines.join("\n") || "Query failed. See SQL below.";
+  return lines.join("\n") || RUN_REFUSED;
 }
 let eventNameCache = Array.isArray(cachedEventNames) ? cachedEventNames.slice() : [];
 const SERIES_CAP = 8;
@@ -856,9 +857,13 @@ function normalizeBreakdownSlot(s) {
   };
 }
 const VALUE_ATS = ["event", "range_start", "range_end", "first_record", "latest_record"];
+function idColumn() {
+  return (document.getElementById("entity").value || "").trim();
+}
 function entityWord() {
   const el = document.getElementById("entity_label");
-  return ((el && el.value) || "").trim().toLowerCase() || "entity";
+  // A blank label falls back to the mapped id column: their word, never a guessed "user".
+  return ((el && el.value) || "").trim().toLowerCase() || idColumn();
 }
 // The sentences are the server's (FILTER_UI.explain); the page fills in the
 // entity, the event name and N only.
@@ -1251,6 +1256,7 @@ function paintColumns(columns) {
 const FILTER_UI = {{ filter_ui|tojson }};
 {% include "components/vocab/vocab.js" %}
 {% include "components/number-format/number-format.js" %}
+{% include "components/partial-days/partial-days.js" %}
 function filterColumns() {
   const skip = new Set([form.entity.value, eventColumnEl.value].filter(Boolean));
   return (columnCache || []).filter((c) => !skip.has(c.name || c));
@@ -1326,14 +1332,14 @@ function applyMeasureLabels(sel) {
   const p = (document.getElementById("entity_label_plural").value || "").trim() || (w + "s");
   const sql = FILTER_UI.vocab === "sql";
   for (const o of sel.options) {
-    if (o.value === "total") { o.textContent = t("volume"); o.title = "Count of event rows in the bucket"; }
+    if (o.value === "total") { o.textContent = t("volume"); o.title = explainText("title_total"); }
     else if (o.value === "uniques") {
       o.textContent = sql ? t("unique") : t("unique").replace("{plural}", p);
-      o.title = "Count distinct of the mapped entity id (" + p + ")";
+      o.title = explainText("title_uniques", {entities: pluralWord()});
     }
     else if (o.value === "average") {
       o.textContent = sql ? t("average_per") : t("average_per").replace("{singular}", w);
-      o.title = "Volume divided by unique " + p.toLowerCase();
+      o.title = explainText("title_average", {entities: pluralWord()});
     }
     else if (o.value === "sum") { o.textContent = t("property_sum"); o.title = "Sum of a numeric column"; }
     else if (o.value === "property_average") { o.textContent = t("property_average"); o.title = "Average of a numeric column"; }
@@ -1344,7 +1350,7 @@ function applyMeasureLabels(sel) {
     }
     else if (o.value === "distinct") {
       o.textContent = sql ? t("property_distinct") : t("property_distinct").replace("{singular}", w);
-      o.title = "Mean distinct values of a column per " + w.toLowerCase();
+      o.title = explainText("title_distinct");
     }
   }
 }
@@ -1933,7 +1939,7 @@ const eventNameList = bindCachedList({
         return "Rebuilding the event-name snapshot…";
       }
       if (!eventNameCacheMeta.kind) return "Creating event-name cache…";
-      return "Loading event names from the cache…";
+      return EVENT_NAMES_LOADING_SAVED;
     }
     const n = catalogLookbackDays();
     if (!n) return "Loading event names from all time…";
@@ -1975,7 +1981,7 @@ const eventNameList = bindCachedList({
       event_time_epoch: document.getElementById("event_time_epoch").value,
     });
     if (!data.ok) {
-      setError(data.error || "Could not refresh events");
+      setError(data.error || EVENT_NAMES_REFRESH_FAILED);
       return null;
     }
     document.getElementById("catalog_lookback_days").value = String(catalogLookbackDays());
@@ -2129,7 +2135,8 @@ function setChartFootnotes(notes) {
   el.hidden = !el.textContent;
 }
 function pluralWord() {
-  return (document.getElementById("entity_label_plural").value || "").trim().toLowerCase() || "users";
+  const labelled = (document.getElementById("entity_label").value || "").trim();
+  return (labelled && (document.getElementById("entity_label_plural").value || "").trim().toLowerCase()) || idColumn();
 }
 function syncExact() {
   const series = (typeof collectSeries === "function") ? collectSeries() : [];
@@ -2148,7 +2155,9 @@ function syncExact() {
   // The warehouse's estimates differ, so no error figure is promised.
   const ones = pluralWord();
   // Where the warehouse bills by bytes, On costs nothing extra; where it bills by time, it can.
-  const cost = CAPABILITIES.has("bytes_processed") ? " Costs the same either way." : " On can cost a little more.";
+  const cost = CAPABILITIES.has("bytes_processed")
+    ? " Where you pay for data read, it costs the same either way. (BigQuery bills some projects by time instead.)"
+    : " On can cost a little more.";
   const top = hasBreakdown ? " Off also picks the top series by estimate." : "";
   if (median) {
     label.textContent = hasBreakdown ? "Exact median and series labels" : "Exact median";
@@ -3060,6 +3069,14 @@ function formatValue(v, kind) {
 // a column of the same name is the caller's own group.
 let compareKeys = [];
 const CHANGE_KEY = "fc_change";
+// The days a cut-short past period covers, keyed by its start, from the run.
+let partialDays = {};
+// What a partial point covers: the days of a cut-short period, or the current one so far.
+function partialThrough(bucket) {
+  const span = partialDays[bucket];
+  if (span) return daysText(span);
+  return resultGrain() === "hour" ? "through this hour" : "through today";
+}
 function seriesFromRow(row) {
   const skip = new Set(["bucket", "value", "incomplete", ...compareKeys]);
   const keys = Object.keys(row).filter((k) => !skip.has(k));
@@ -3210,20 +3227,6 @@ function effectiveChartType(n) {
 // estimate) and the line under the run row. Business register only:
 // cost, reason, next-run cost; never the mechanism.
 let managedBuildLabels = [];
-// Server copy marks column labels with backticks (the house SQL-chrome
-// convention); render them as code.fc-sql, never as literal backticks.
-function appendMarked(el, text) {
-  String(text || "").split(/(`[^`]+`)/g).forEach((part) => {
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-      const code = document.createElement("code");
-      code.className = "fc-sql";
-      code.textContent = part.slice(1, -1);
-      el.appendChild(code);
-    } else if (part) {
-      el.appendChild(document.createTextNode(part));
-    }
-  });
-}
 // A run's note outranks an estimate's for the query it ran: it is the only
 // place a rebuilt index is reported. An estimate for another query lifts the hold.
 var runNoteKey = null;
@@ -3293,10 +3296,10 @@ function setChartEmpty(kind) {
   empty.classList.toggle("fail", kind === "fail");
   img.hidden = false;
   if (kind === "running") setRunningCopy(copy);
-  else if (kind === "fail") copy.textContent = failCopy || "Query failed.";
+  else if (kind === "fail") copy.textContent = failCopy || NO_ANSWER;
   else if (kind === "empty") copy.textContent = "Nothing to `cat`.";
   else if (document.getElementById("needs-setup")) copy.textContent = "Map a table on Setup before Events can run.";
-  else copy.textContent = "No rows yet. The cat is waiting.";
+  else copy.textContent = "Press Run to see the chart.";
   if (kind === catKind) return;
   catKind = kind;
   if (kind === "running") startRunCat();
@@ -3406,7 +3409,6 @@ function drawChart() {
   const measureLabel = titleEl.value || valueHeader();
   const note = document.getElementById("incomplete-note");
   const grain = resultGrain();
-  const through = grain === "hour" ? "through this hour" : "through today";
   note.hidden = true;
   note.textContent = "";
   if (labels.length <= 2 && (document.getElementById("chart_type").value || "auto") === "auto") {
@@ -3442,9 +3444,10 @@ function drawChart() {
       borderColor: color,
       pointBackgroundColor: pointColors,
       segment: !isBar ? {
+        // A segment touching a partial point at either end is dashed: a range can cut its first period too.
         borderDash: (seg) => {
-          const row = byBucket[labels[seg.p1DataIndex]];
-          return row && row.incomplete ? [5, 4] : undefined;
+          const ends = [byBucket[labels[seg.p0DataIndex]], byBucket[labels[seg.p1DataIndex]]];
+          return ends.some((row) => row && row.incomplete) ? [5, 4] : undefined;
         },
       } : undefined,
       fcRows: labels.map((b) => byBucket[b] || null),
@@ -3549,7 +3552,7 @@ function drawChart() {
     const row = ds.fcRows[ctx.dataIndex];
     const parts = [(multi ? ds.label + ": " : "") + formatValue(row ? row.value : null)];
     if (row && row.before != null) parts.push("before " + formatValue(row.before));
-    if (row && changeText(row)) parts.push(changeText(row) + (row.incomplete ? ", " + through : ""));
+    if (row && changeText(row)) parts.push(changeText(row) + (row.incomplete ? ", " + partialThrough(row.bucket) : ""));
     return parts.join(" · ");
   };
   chart = new Chart(ctx, {
@@ -3658,7 +3661,7 @@ function drawChart() {
               ? comparedLine(ctx)
               : (multi ? ctx.dataset.label + ": " : "") + formatValue(ctx.parsed.y)
                 + (ctx.dataset.fcIncomplete && ctx.dataset.fcIncomplete[ctx.dataIndex]
-                  ? " — partial, " + through
+                  ? " — partial, " + partialThrough(ctx.chart.data.labels[ctx.dataIndex])
                   : "")),
           },
         },
@@ -3727,9 +3730,13 @@ function exportFootnotes() {
   const notes = ["active-note", "compare-note", "scale-note", "chart-footnote"].map(words).filter(Boolean);
   const limit = words("limit-note");
   if (limit) notes.push(limit.split(". ")[0].replace(/\.?$/, "."));
-  if (tableRows.some((r) => r.incomplete)) {
+  const partial = [...new Set(tableRows.filter((r) => r.incomplete).map((r) => r.bucket))];
+  if (partial.some((b) => !partialDays[b])) {
     notes.push(explainText(resultGrain() === "hour" ? "foot_partial_hour" : "foot_partial"));
   }
+  partial.filter((b) => partialDays[b]).sort().forEach((b) => {
+    notes.push(explainText("foot_partial_days", { period: PARTIAL_NOUN[resultGrain()] || "period", at: b, days: daysText(partialDays[b]) }));
+  });
   return notes;
 }
 {% include "components/report-pane/chart-export.js" %}
@@ -3812,7 +3819,7 @@ form.addEventListener("submit", async (e) => {
   await refreshCompareOptions();
   const body = payload();
   if (!body.table || !body.entity || !body.event_time) {
-    setError("Mapping is incomplete. Open Setup.");
+    setError(SETUP_UNFINISHED);
     return;
   }
   const seriesErr = seriesIncomplete();
@@ -3848,21 +3855,15 @@ form.addEventListener("submit", async (e) => {
     setChartSubtitle(data.ok ? data.subtitle : []);
     setChartFootnotes(data.ok ? data.footnotes : []);
     if (!data.ok) {
-      let msg = shortError(data.error || res.statusText || "Query failed.");
+      let msg = shortError(data.error || res.statusText || NO_ANSWER);
       if (data.over_cap) {
         // The warehouse rejected it on the cap. It reported the figures; show
         // those and the way past them rather than a raw rejection string.
         capBlock = {key: estimateKey(body), bytes: data.bytes, cap: data.cap};
         const ours = !document.getElementById("override_cap").checked;
-        if (data.bytes != null) {
-          paintEstimate(data.bytes, data.cap, true);
-          msg = "Query failed: " + bytesLabel(data.bytes)
-            + (data.cap != null && ours ? " (over the " + bytesLabel(data.cap) + " cap)." : " (over the byte limit).");
-        } else {
-          msg = "Query failed: over the byte limit.";
-        }
-        // Our cap is already off, so the limit that rejected this is theirs.
-        if (!ours) msg += " Factcat's cap is off — this is your BigQuery project's own limit.";
+        if (data.bytes != null) paintEstimate(data.bytes, data.cap, true);
+        // Our limit is already off when the box is ticked, so the limit that refused this is theirs.
+        msg = overCapCopy(data.bytes, ours ? data.cap : null, !ours);
       }
       failCopy = msg;
       const tableEmpty = document.getElementById("table-empty");
@@ -3913,6 +3914,7 @@ form.addEventListener("submit", async (e) => {
     seriesShown = new Map((data.series_names || []).map((n) =>
       [n.label, segmentsText(FILTER_UI.vocab === "sql" ? n.sql : n.plain)]));
     compareKeys = data.compare ? ["fc_prev", "fc_prev_bucket"] : [];
+    partialDays = data.partial_days || {};
     compareRun = data.compare || null;
     compareRunName = compareNameOf(body, compareRun);
     showCompareNote(compareRun, data.limit || effectiveRowLimit());

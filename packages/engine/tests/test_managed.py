@@ -499,8 +499,9 @@ def test_events_notes_say_indexed_and_never_relation_or_watermark():
     plan = Plan([], None, None, {}, settings(form))
     plan.built = ["plan"]
     note = built_note(plan, bytes_after=131 * 1024 ** 2)
-    assert note == "Indexed `plan` \u00b7 later runs ~ 131 MB"
-    assert built_note(plan) == "Indexed `plan` \u00b7 later runs read less"
+    assert note == "Indexed `plan`. Later runs read about 131 MB."
+    assert built_note(plan) == "Indexed `plan`. Later runs read less."
+    assert "\u00b7" not in note and "~" not in note
     assert built_note(Plan([], None, None, {}, settings(form))) == ""
     plan.failures = ["plan: Access Denied."]
     fail = failure_note(plan)
@@ -862,8 +863,8 @@ def test_a_stale_generation_drop_failure_is_not_reported_as_a_column(monkeypatch
     assert plan.registry_failures, "the drop failure was not recorded"
     assert not plan.failures, "a bookkeeping failure was filed as a column failure"
     note = failure_note(plan)
-    assert note.startswith("Could not clear the previous index generation:")
-    assert "This run's columns are correct and recorded" in note
+    assert note.startswith("Could not remove an older index:")
+    assert "This chart is correct. The old copy stays until a later run removes it." in note
     assert "index `plan`" not in note
     # this run's own column still built and is recorded, despite the old
     # generation's drop failing
@@ -972,7 +973,7 @@ def test_a_refusal_the_caller_can_act_on_is_said_out_loud():
     plan = build_plan(form, _Run(density=0.01), now=NOW, allow_probe=True)
     assert plan.columns[0].action == "live" and plan.columns[0].reason == managed.NON_TEXT
     note = managed.pending_note(plan)
-    assert note.startswith("Not indexing `plan`: the index stores text.")
+    assert note.startswith("Not indexing `plan`: only text columns can be indexed.")
     assert "CAST(plan AS STRING)" in note
     # a refusal with no remedy stays quiet: it is not the user's problem
     dense = build_plan(_form(), _Run(density=0.9), now=NOW, allow_probe=True)
@@ -1067,15 +1068,15 @@ def test_a_rebuilt_column_says_rebuilt_not_indexed():
                _Run(bookmark=NOW - timedelta(days=1), rows=9), now=NOW)
     assert plan.repaired == ["plan"] and plan.built == ["plan"]
     note = built_note(plan)
-    assert note == "Rebuilt `plan` · later runs read less", note
+    assert note == "Rebuilt `plan`. Later runs read less.", note
     assert "Indexed" not in note
     # a first build still says Indexed, and a run with both says both
     first = Plan([], None, None, {}, settings(form))
     first.built = ["utm"]
-    assert built_note(first) == "Indexed `utm` · later runs read less"
+    assert built_note(first) == "Indexed `utm`. Later runs read less."
     both = Plan([], None, None, {}, settings(form))
     both.built, both.repaired = ["utm", "plan"], ["plan"]
-    assert built_note(both) == "Indexed `utm` · Rebuilt `plan` · later runs read less"
+    assert built_note(both) == "Indexed `utm`. Rebuilt `plan`. Later runs read less."
 
 
 def test_a_stale_mapping_does_not_shelter_a_column_from_the_sweep():

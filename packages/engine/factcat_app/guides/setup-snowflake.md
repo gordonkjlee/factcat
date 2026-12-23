@@ -73,12 +73,12 @@ revenue        NUMBER
 
 Flatten VARIANT in dbt before mapping.
 
-## Entity id
+## Who did it (id column)
 
 Whichever grain this report is about — not hard-coded to `user_id`.
 NUMBER preferred; VARCHAR is fine. Null means “not this grain”.
 
-## Timestamp
+## When it happened
 
 Must be an **event time**, not a calendar DATE and not a TIME-of-day.
 
@@ -86,7 +86,7 @@ Must be an **event time**, not a calendar DATE and not a TIME-of-day.
 |---|---|---|
 | `TIMESTAMP_TZ` | UTC + the **offset** from the value (not the IANA name) | Instant: each value's own offset is kept, whatever the session `TIMEZONE`. Reporting timezone is whose midnight is a day. |
 | `TIMESTAMP_LTZ` | UTC. Session `TIMEZONE` decides how it displays, and any cast between it and a wall clock | Instant. Same. |
-| `TIMESTAMP_NTZ` / `DATETIME` | Wall-clock numbers, **no zone** | Pick the zone those numbers are in (shown under Timestamp). |
+| `TIMESTAMP_NTZ` / `DATETIME` | Wall-clock numbers, **no zone** | Pick the zone those numbers are in (shown under When it happened). |
 | Bare `TIMESTAMP` | Alias; default mapping is NTZ | Treat as NTZ. |
 | `NUMBER` / `INT` / `BIGINT` | Unix epoch | Instant. Unit (seconds / ms / µs) is inferred from a sample of values. |
 
@@ -128,7 +128,7 @@ schema (no test object).
 ## Event name
 
 Optional string column. Mapping persists as you pick fields; it does not query.
-**Look back for event names** on this page (90 days by default; 0 is all
+**Event names from the last … days** on this page (90 days by default; 0 is all
 time) is the window for the Events picker. That job does not use the scan
 cap. Events **Refresh event names** re-runs it; the chevron next to it raises the window. The filter isolates the timestamp column so Snowflake
 can prune micro-partitions. First fetch creates
@@ -175,7 +175,7 @@ says the index is in place. **Refresh when older than**
 decides when newer rows are folded in, **Drop unused after** drops columns
 no chart has used — checked during a chart Run, at most once a day, never
 in the background, and never for a column the current chart asks for.
-**Late-arrival lookback** is how late a
+**Late events** is how late a
 row can land after its event time. Off stops Factcat using the indexes:
 charts read the full history and scan more. It also stops every build,
 refresh, rebuild and drop, and deletes nothing while it is off. Time spent

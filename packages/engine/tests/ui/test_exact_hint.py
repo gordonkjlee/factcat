@@ -32,7 +32,8 @@ def test_the_hint_uses_the_mappings_own_plural(new_page, base_url):
     assert ev.errors == []
 
 
-@pytest.mark.parametrize("kind,cost", [("bigquery", "Costs the same either way."),
+@pytest.mark.parametrize("kind,cost", [("bigquery", "Where you pay for data read, it costs the same either way. "
+                                                    "(BigQuery bills some projects by time instead.)"),
                                        ("snowflake", "On can cost a little more.")])
 def test_each_measure_says_what_on_and_off_mean(new_page, base_url, kind, cost):
     mapping = dict(COMPANIES, kind=kind)

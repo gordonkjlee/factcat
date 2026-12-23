@@ -29,6 +29,8 @@ TEXT_ONLY = {
              "pictures is drawn through them.",
     "number-format": "Functions only: they write a number with Preferences' separators. The filter row's "
                      "number box and the volume pane's counts show the result.",
+    "partial-days": "Functions only: they write the days a cut-short period covers. The chart's and the "
+                    "volume pane's tooltips and the PNG footnotes show the result.",
 }
 
 CONTRACT_KEYS = ("Requires", "Context", "Provides", "Used by")

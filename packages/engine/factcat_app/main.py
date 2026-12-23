@@ -79,7 +79,9 @@ from .query import (
     ACTIVE_GRAIN_REASON,
     ACTIVE_GRAIN_SNAP_NOTE,
     COMPARE_NAMES,
+    FUNNEL_COPY,
     REPORTING_TIMEZONES,
+    RETENTION_COPY,
     active_caption,
     annotate_incomplete,
     catalog_event_values,
@@ -87,6 +89,7 @@ from .query import (
     chart_footnotes,
     chart_subtitle,
     collapse_active_rows,
+    cut_periods,
     compare_mode,
     compare_options,
     compare_sentence,
@@ -336,10 +339,18 @@ def setup(request: Request) -> HTMLResponse:
     )
 
 
+# The adapter's own wording is for a library caller; on screen the way past it is a Setup control.
+NO_LOGIN = (
+    "Factcat cannot find your Google login. Run `gcloud auth application-default login`, "
+    "or use “Sign in with a key file instead” at the bottom of Setup."
+)
+
+
 def _catalog_error(exc: Exception, form: dict | None = None) -> JSONResponse:
     if isinstance(exc, AdapterError):
         logger.exception("catalog call failed")
-    payload = {"ok": False, "error": str(exc)}
+    error = NO_LOGIN if getattr(exc, "no_login", False) else str(exc)
+    payload = {"ok": False, "error": error}
     if isinstance(exc, ImportError) and form is not None:
         kind = form_kind(form)
         if kind in ADAPTERS and not extra_installed(kind):
@@ -702,28 +713,51 @@ _SQL_DUMP = re.compile(
     re.IGNORECASE,
 )
 _SQL_ONLY = re.compile(r"^\s*(?:\d+\s*:)?\s*(?:SELECT|WITH)\b", re.IGNORECASE)
+REFUSED = "The warehouse refused this query. The SQL is in the panel below."
+# The page shows this when a run's request got no answer at all, so it has no reason to give.
+NO_ANSWER = "Factcat did not answer. Check it is still running, then press Run again."
+templates.env.globals["run_copy"] = {"refused": REFUSED, "no_answer": NO_ANSWER}
+templates.env.globals["funnel_copy"] = FUNNEL_COPY
+templates.env.globals["retention_copy"] = RETENTION_COPY
+
+
+def source_line(cfg: dict, whose: str = "") -> str:
+    """The line under a report's title: what it reads, who each id is, and when each event was."""
+    table = str(cfg.get("table") or "")
+    entity = str(cfg.get("entity") or "")
+    when = str(cfg.get("event_time") or "")
+    label = str(cfg.get("entity_label") or "").strip().lower()
+    head = f"Reading {table}, {whose}." if whose else f"Reading {table}."
+    who = f"Each {label} is a {entity}" if label else f"Each event's id is {entity}"
+    return f"{head} {who}; each event's time is {when}."
+
+
+templates.env.globals["source_line"] = source_line
 
 
 def _client_error(exc: BaseException, sql: str | None = None) -> str:
     """Warehouse errors must not dump the job SQL into the table pane."""
-    text = str(exc).replace("\r\n", "\n").strip() or "Query failed."
+    if getattr(exc, "no_login", False):
+        # Report screens show a run's reason as plain text.
+        return NO_LOGIN.replace("`", "")
+    text = str(exc).replace("\r\n", "\n").strip() or REFUSED
     dump = _SQL_DUMP.search(text)
     if dump:
         prefix = text[: dump.start()].strip()
-        text = prefix or "Query failed. See SQL below."
+        text = prefix or REFUSED
     if "googleapis.com" in text and ": " in text:
         text = text.split(": ", 1)[1].strip()
         dump = _SQL_DUMP.search(text)
         if dump:
             prefix = text[: dump.start()].strip()
-            text = prefix or "Query failed. See SQL below."
+            text = prefix or REFUSED
     if sql:
         compact_err = re.sub(r"\s+", " ", text).strip()
         compact_sql = re.sub(r"\s+", " ", sql)
         if compact_err and compact_err in compact_sql:
-            return "Query failed. See SQL below."
+            return REFUSED
     if _SQL_ONLY.match(text) or _SQL_DUMP.search(text):
-        return "Query failed. See SQL below."
+        return REFUSED
     lines = []
     for ln in text.splitlines():
         stripped = ln.strip()
@@ -734,7 +768,7 @@ def _client_error(exc: BaseException, sql: str | None = None) -> str:
         lines.append(stripped)
         if len(lines) >= 6:
             break
-    return "\n".join(lines) if lines else "Query failed. See SQL below."
+    return "\n".join(lines) if lines else REFUSED
 
 
 MANAGED_KEYS = (
@@ -1165,6 +1199,11 @@ async def api_run(request: Request) -> JSONResponse:
         "sql": _pane_sql(sql, note, compared and compared["sentence"]),
         "active_note": note,
         "rows": rows,
+        # A partial point's tooltip and footnote name these days; the page never works them out.
+        "partial_days": {
+            start: [lo.isoformat(), hi.isoformat()]
+            for start, (lo, hi) in cut_periods(form, asked_at).items()
+        },
         "series_order": series_labels(form),
         "series_names": series_names(worded),
         "subtitle": chart_subtitle(worded, cut=top_n_cut(form, raw_rows)),
@@ -1218,6 +1257,10 @@ async def api_volume(request: Request) -> JSONResponse:
             ]
             or [{"event": None, "card": 0}],
             "rows": rows,
+            "partial_days": {
+                start: [lo.isoformat(), hi.isoformat()]
+                for start, (lo, hi) in cut_periods(form, asked_at, grain).items()
+            },
             "note": volume_note(rows, grain, asked_at.date()),
             "unusual": volume_unusual(rows),
             "truncated": truncated,

@@ -4,6 +4,9 @@ Two catalogs share this: event names (lookback DISTINCT, or fc_event_names
 when a write dest is set) and table columns (metadata). Dropdowns that
 read the same catalog share one refresh.
 */
+// What every report screen says while its saved event names load, and when a refresh fails.
+const EVENT_NAMES_LOADING_SAVED = "Loading saved event names\u2026";
+const EVENT_NAMES_REFRESH_FAILED = "Could not refresh the event names.";
 function bindCachedList(options) {
   const loaders = [].concat(options.loadingFor || []).filter(Boolean);
   const buttons = [].concat(options.refreshButtons || []).filter(Boolean);

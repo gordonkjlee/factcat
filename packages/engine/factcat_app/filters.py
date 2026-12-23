@@ -412,7 +412,6 @@ _EXPLAIN_COMMON: dict[str, Any] = {
     "desc_fill_any": "Any event of this {entity} may supply it, including events not on this chart.",
     "desc_fill_charted": "Only events charted here supply it; series filters do not narrow it.",
     "desc_fill_series": "Only this series' events supply it.",
-    "desc_fill_expr": "Only rows matching this condition supply it.",
     "desc_top": "Up to {n} lines, plus (other) and (null) when present.",
     "desc_top_no_other": "Up to {n} lines, plus (null) when present.",
     "tip_other": [
@@ -429,19 +428,19 @@ _EXPLAIN_COMMON: dict[str, Any] = {
     "sub_fill_any": "any event",
     "sub_fill_charted": "charted events",
     "sub_fill_series": "this series' events",
-    "sub_fill_expr": "rows matching {expr}",
     "sub_more_one": "+{n} more filter",
     "sub_more": "+{n} more filters",
-    "foot_approx": "Uniques approximate; turn on Exact for exact counts.",
+    "foot_approx": "Unique counts are estimates. Turn on Exact to count every one.",
     "foot_zone": "Times in {zone}.",
     "foot_week": "Weeks start on {day}.",
     # The export's own: on screen the partial point's tooltip says it.
-    "foot_partial": "Last point is partial, through today.",
-    "foot_partial_hour": "Last point is partial, through this hour.",
+    "foot_partial": "The last point is still in progress, up to today.",
+    "foot_partial_hour": "The last point is still in progress, up to this hour.",
+    # A past period the range cuts short; {days} is the days it covers.
+    "foot_partial_days": "The {period} of {at} covers only {days}.",
     # The chart's y scale: what the current choice does, and what a log scale left out.
     "desc_scale_linear": "",
     "desc_scale_log10": "Each labelled line is ten times the one below. Values at 0 or below are left out.",
-    "desc_scale_asinh": "Like a log scale, but 0 and negative values still have a place (asinh).",
     # The chart's legend and the order of its lines: what a choice does, where its name does not say it.
     "desc_legend_auto": "The legend shows when the chart has more than one line or compares an earlier period.",
     "desc_legend_show": "",
@@ -452,6 +451,11 @@ _EXPLAIN_COMMON: dict[str, Any] = {
     "desc_order_za": "",
     "note_scale_left_one": "1 {unit} at 0 or below is left out, because a log scale has no place for it. To show it, choose Scale \u201cLog, keeps zero\u201d under Format.",
     "note_scale_left": "{n} {units} at 0 or below are left out, because a log scale has no place for them. To show them, choose Scale \u201cLog, keeps zero\u201d under Format.",
+    # Events' Measure choices, on hover. The page fills {entities} and {entity}.
+    "title_total": "How many times it happened in each period.",
+    "title_uniques": "How many different {entities} did it.",
+    "title_average": "Times it happened, divided by the {entities} that did it.",
+    "title_distinct": "Average number of different values per {entity}.",
 }
 
 EXPLAIN: dict[str, dict[str, Any]] = {
@@ -495,8 +499,11 @@ EXPLAIN: dict[str, dict[str, Any]] = {
             ["(charted events)", "the events charted here; series filters do not narrow it."],
             ["(this series' events)", "in a series card, that series' events only."],
             ["an event name", "that event only."],
-            ["SQL expression…", "only rows matching a condition you write."],
+            ["SQL expression…", "only events matching a condition you write."],
         ],
+        "desc_fill_expr": "Only events matching this condition supply it.",
+        "sub_fill_expr": "events matching {expr}",
+        "desc_scale_asinh": "Like a log scale, but 0 and negative values still have a place.",
         "sub_at_range_start": "range start",
         "sub_at_range_end": "range end",
         "sub_at_first_record": "first ever",
@@ -548,6 +555,9 @@ EXPLAIN: dict[str, dict[str, Any]] = {
             ["an event name", "that event only."],
             ["`SQL`…", "only rows matching a condition you write."],
         ],
+        "desc_fill_expr": "Only rows matching this condition supply it.",
+        "sub_fill_expr": "rows matching {expr}",
+        "desc_scale_asinh": "Like a log scale, but 0 and negative values still have a place (asinh).",
         "sub_at_range_start": "range start",
         "sub_at_range_end": "range end",
         "sub_at_first_record": "first non-null ever",
