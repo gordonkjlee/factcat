@@ -1224,6 +1224,10 @@ async def api_volume(request: Request) -> JSONResponse:
             ]
             or [{"event": None, "card": 0}],
             "rows": rows,
+            "partial_days": {
+                start: [lo.isoformat(), hi.isoformat()]
+                for start, (lo, hi) in cut_periods(form, asked_at, grain).items()
+            },
             "note": volume_note(rows, grain, asked_at.date()),
             "unusual": volume_unusual(rows),
             "truncated": truncated,

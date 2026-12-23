@@ -7,6 +7,8 @@ Mutations that must fail:
 - ignore ``partial_days`` in the tooltip (every partial point "through today"):
   ``test_a_cut_week_names_its_days_and_the_current_week_says_through_today``;
 - drop the cut points from the footnotes: ``test_the_png_footnote_names_each_cut_week``;
+- the volume tooltip ignores ``partial_days``:
+  ``test_the_volume_tooltip_names_the_days_a_cut_week_covers``;
 - dash only a segment that ends at a partial point:
   ``test_a_cut_week_names_its_days_and_the_current_week_says_through_today``.
 """
@@ -16,7 +18,7 @@ from __future__ import annotations
 import pytest
 
 from .test_compare import _tooltip
-from .test_volume_pane import MAPPING, _open
+from .test_volume_pane import MAPPING, _open, _volume_answer
 
 pytestmark = pytest.mark.ui
 pytest.importorskip("playwright.sync_api")
@@ -58,12 +60,29 @@ def test_the_png_footnote_names_each_cut_week(new_page, base_url):
     ev = _open(new_page, base_url, WEEKLY, run=_answer(NOV, PREVIOUS, set(PREVIOUS)))
     ev.run_query()
     assert ev.page.evaluate("exportFootnotes()")[-2:] == [
-        "The 2026-10-26 point is partial, 1 Nov.",
-        "The 2026-11-30 point is partial, 30 Nov.",
+        "The week of 2026-10-26 covers only 1 Nov.",
+        "The week of 2026-11-30 covers only 30 Nov.",
     ]
     ev = _open(new_page, base_url, WEEKLY, run=_answer(DEC, THIS, {"2026-11-30", "2026-12-21"}))
     ev.run_query()
     assert ev.page.evaluate("exportFootnotes()")[-2:] == [
         "Last point is partial, through today.",
-        "The 2026-11-30 point is partial, 1\u20136 Dec.",
+        "The week of 2026-11-30 covers only 1\u20136 Dec.",
     ]
+
+
+def _volume(weeks, partial, marked) -> dict:
+    rows = [{"bucket": w, "event": "signup_completed", "rows": 20 + i, "incomplete": w in marked,
+             "flag": None, "typical": None, "same_weekday": False} for i, w in enumerate(weeks)]
+    return _volume_answer(grain="week", rows=rows, note=[], unusual=0, partial_days=partial)
+
+
+def test_the_volume_tooltip_names_the_days_a_cut_week_covers(new_page, base_url):
+    ev = _open(new_page, base_url, {**WEEKLY, "pane_volume_open": True},
+               run=_answer(NOV, PREVIOUS, set(PREVIOUS)), volume=_volume(NOV, PREVIOUS, set(PREVIOUS)))
+    ev.run_query()
+    ev.page.wait_for_function("volumeData && volumeData.rows.length === 6")
+    tips = ev.page.evaluate("volumeData.rows.map((r) => volumeTooltip(r, 'week'))")
+    assert tips[0].endswith("partial, 1 Nov"), tips[0]
+    assert "partial" not in tips[1]
+    assert tips[5].endswith("partial, 30 Nov"), tips[5]

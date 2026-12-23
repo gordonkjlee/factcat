@@ -1220,6 +1220,7 @@ function paintColumns(columns) {
 const FILTER_UI = {{ filter_ui|tojson }};
 {% include "components/vocab/vocab.js" %}
 {% include "components/number-format/number-format.js" %}
+{% include "components/partial-days/partial-days.js" %}
 function filterColumns() {
   const skip = new Set([form.entity.value, eventColumnEl.value].filter(Boolean));
   return (columnCache || []).filter((c) => !skip.has(c.name || c));
@@ -3021,18 +3022,6 @@ let compareKeys = [];
 const CHANGE_KEY = "fc_change";
 // The days a cut-short past period covers, keyed by its start, from the run.
 let partialDays = {};
-function shortDay(iso, withYear) {
-  const opts = { day: "numeric", month: "short", timeZone: "UTC" };
-  if (withYear) opts.year = "numeric";
-  return new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", opts);
-}
-function daysText(span) {
-  const [a, b] = span;
-  if (a === b) return shortDay(a);
-  const years = a.slice(0, 4) !== b.slice(0, 4);
-  if (!years && a.slice(0, 7) === b.slice(0, 7)) return String(Number(a.slice(8, 10))) + "\u2013" + shortDay(b);
-  return shortDay(a, years) + "\u2013" + shortDay(b, years);
-}
 // What a partial point covers: the days of a cut-short period, or the current one so far.
 function partialThrough(bucket) {
   const span = partialDays[bucket];
@@ -3661,7 +3650,7 @@ function exportFootnotes() {
     notes.push(explainText(resultGrain() === "hour" ? "foot_partial_hour" : "foot_partial"));
   }
   partial.filter((b) => partialDays[b]).sort().forEach((b) => {
-    notes.push(explainText("foot_partial_days", { at: b, days: daysText(partialDays[b]) }));
+    notes.push(explainText("foot_partial_days", { period: PARTIAL_NOUN[resultGrain()] || "period", at: b, days: daysText(partialDays[b]) }));
   });
   return notes;
 }
