@@ -20,18 +20,9 @@ from fastapi.testclient import TestClient
 
 from factcat_app.catalog import catalog_steps, fresh_catalog_lists
 from factcat_app.main import APP_DIR, app
+from tests._node import require_node
 
 TEMPLATE = Path(APP_DIR) / "templates" / "setup.html"
-
-
-def _node_path() -> str:
-    """Node runs the page's own functions. Missing locally is a skip; in CI it is a failure."""
-    node = shutil.which("node")
-    if node is None:
-        if os.environ.get("CI"):
-            pytest.fail("node is required in CI: these tests run the page's own functions")
-        pytest.skip("node runs the page's own functions")
-    return node
 
 
 def _js_function(source: str, name: str) -> str:
@@ -41,7 +32,7 @@ def _js_function(source: str, name: str) -> str:
 
 
 def _call(name: str, *args):
-    node = _node_path()
+    node = require_node()
     source = TEMPLATE.read_text(encoding="utf-8")
     script = (
         _js_function(source, name)
@@ -105,11 +96,11 @@ def test_node_missing_fails_in_ci_and_skips_elsewhere(monkeypatch):
     monkeypatch.setenv("CI", "true")
     # Caught broadly: a skip raised here would otherwise report this test as skipped.
     with pytest.raises(BaseException) as in_ci:
-        _node_path()
+        require_node()
     assert isinstance(in_ci.value, pytest.fail.Exception)
     monkeypatch.delenv("CI")
     with pytest.raises(BaseException) as local:
-        _node_path()
+        require_node()
     assert isinstance(local.value, pytest.skip.Exception)
 
 

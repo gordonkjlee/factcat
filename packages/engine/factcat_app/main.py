@@ -97,6 +97,7 @@ from .query import (
     fill_periods,
     _now_in_zone,
     form_kind,
+    funnel_provisional,
     funnel_range_days,
     funnel_rows,
     funnel_sql_from_form,
@@ -1282,6 +1283,7 @@ async def api_funnel_run(request: Request) -> JSONResponse:
         # One reading before the job, so the caption names the days it asked about.
         asked_at = _now_in_zone(form)
         days = funnel_range_days(form, asked_at)
+        provisional = funnel_provisional(form, asked_at)
         save({key: form[key] for key in FUNNEL_KEYS if key in form})
         warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
         result = await run_in_threadpool(warehouse.run, sql)
@@ -1299,6 +1301,7 @@ async def api_funnel_run(request: Request) -> JSONResponse:
             "limit": limit,
             **days,
             "asked_on": asked_at.date().isoformat(),
+            "provisional": provisional,
         }
     )
 
