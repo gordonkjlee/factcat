@@ -146,7 +146,7 @@ def test_the_panel_runs_with_the_chart_and_names_the_flagged_period(new_page, ba
 
 def test_a_closed_pane_runs_nothing_and_says_so(new_page, base_url):
     ev = _open(new_page, base_url, mapping={**MAPPING, "pane_volume_open": False})
-    assert ev.page.inner_text("#volume-summary") == "Not counted while closed"
+    assert ev.page.inner_text("#volume-summary") == "Not counted while this panel is closed."
     ev.run_query()
     assert ev.volume_calls == [] and len(ev.run_calls) == 1
     assert ev.run_calls[0]["volume_open"] is False

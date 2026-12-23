@@ -2,9 +2,12 @@
       display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center;
       margin-top: 0.3rem;
     }
-    .filter-line select, .filter-line input {
+    .filter-line select, .filter-line input, .filter-line > .fc-combo {
       width: auto; flex: 1 1 5.5rem; font-size: 0.75rem; margin: 0;
     }
+    .filter-line .fc-combo-input { width: 100%; }
+    /* A column list beside the operator is too narrow to read: the field takes its own line. */
+    .filter-line > .fc-combo { flex-basis: 100%; }
     .filter-line .filter-json[hidden], .filter-line .filter-expr[hidden],
     .filter-line .filter-op[hidden], .filter-line .filter-value[hidden],
     .filter-line .filter-value-to[hidden], .filter-line .filter-value-time[hidden],

@@ -360,7 +360,7 @@ def test_a_card_head_wraps_before_it_squeezes_the_event_name():
     and collapsed to a sliver once a second card showed Remove."""
     source = _page_source()
     head = re.search(r"^\s*\.event-card-head \{([^}]*)\}", source, re.M)
-    name = re.search(r"^\s*\.event-card-head \.event-card-name \{([^}]*)\}", source, re.M)
+    name = re.search(r"^\s*\.event-card-head \.event-card-name[,\s][^{]*\{([^}]*)\}", source, re.M)
     assert head and name
     assert "flex-wrap: wrap" in head.group(1)
     floor = re.search(r"min-width:\s*([\d.]+)rem", name.group(1))

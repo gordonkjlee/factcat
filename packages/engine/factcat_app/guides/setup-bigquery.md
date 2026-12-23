@@ -55,7 +55,7 @@ event is not about that grain.
 Flatten JSON / STRUCT in dbt before mapping. Other layouts (JSON bags,
 one table per event) are a later **closed** list, not “any schema”.
 
-## Entity id
+## Who did it (id column)
 
 Whichever grain this report is about — not hard-coded to `user_id`.
 
@@ -68,14 +68,14 @@ Whichever grain this report is about — not hard-coded to `user_id`.
 
 The User / Customer label is display only. It does not pick the column.
 
-## Timestamp
+## When it happened
 
 Must be an **instant**, not a calendar DATE and not a wall-clock TIME.
 
 | Type | Meaning | Set “Timestamp stored as” |
 |---|---|---|
 | `TIMESTAMP` | UTC instant (BigQuery) | UTC instant |
-| `DATETIME` | Civil date-time, no zone | Pick the zone those numbers are in (shown under Timestamp) |
+| `DATETIME` | Civil date-time, no zone | Pick the zone those numbers are in (shown under When it happened) |
 | `INT64` / `INTEGER` | Unix epoch | Inferred (seconds / ms / µs) from a sample of values |
 
 STRING timestamps are not accepted. DATE is a day, not an event time. FLOAT
@@ -88,7 +88,7 @@ calendar. Both live on **Preferences**, not here: they change the query,
 but they belong to whoever builds the report, so a colleague keeps their
 own.
 
-DATETIME has no zone: a timezone picker appears under Timestamp. TIMESTAMP
+DATETIME has no zone: a timezone picker appears under When it happened. TIMESTAMP
 and Unix epochs are instants and do not need it. Reporting timezone is
 still whose midnight is a day. Do not store local time in a TIMESTAMP and
 label it UTC.
@@ -119,7 +119,7 @@ dataset (no test object).
 ## Event name
 
 Optional STRING column. Mapping persists as you pick fields; it does not query.
-**Look back for event names** on this page (90 days by default; 0 is all
+**Event names from the last … days** on this page (90 days by default; 0 is all
 time) is the window for the Events picker. That job does not use the scan
 cap. Events **Refresh event names** re-runs it; the chevron next to it raises the window. The filter isolates the timestamp column so a table
 partitioned on it can prune. First fetch creates
@@ -155,8 +155,8 @@ over the cap it fails cleanly and the chart reads the full history. Automatic re
 it when older than **Refresh when older than**, and drops columns no
 chart has used for **Drop unused after**, during a chart Run and at most
 once a day — nothing runs in the background, and a column the current
-chart asks for is never dropped. **Late-arrival
-lookback** is how late a row can land after its event time; a refresh
+chart asks for is never dropped. **Late
+events** is how late a row can land after its event time; a refresh
 re-reads that much before each event name's bookmark. Dense columns (the
 value on more than about a quarter of recent rows) are not indexed —
 **Value at: each event** already has them. Columns that are not text are left alone too (the

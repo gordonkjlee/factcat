@@ -5,6 +5,8 @@ option unless something caps it.
 
 Mutations that must fail:
 - no width cap on the query panel's controls -> test_a_long_name_stays_inside_the_query_panel
+- an open list's names kept on one line -> test_an_open_list_of_long_names_wraps_inside_the_panel
+- the filter column's field beside the operator -> test_the_filter_column_list_has_a_line_of_its_own
 - a value pill wider than its box -> same test, at the narrowest panel
 - no shared control height in the toolbar -> test_the_toolbar_controls_share_a_centre_line
 - an even split of the axis for counts -> test_small_counts_get_whole_axis_ticks
@@ -81,6 +83,52 @@ def test_a_long_name_stays_inside_the_query_panel(new_page, base_url, screen, pa
     found = page.evaluate(PANEL)
     assert found["count"] >= 6 and found["long"] >= 1
     assert found["past"] == []
+
+
+def test_an_open_list_of_long_names_wraps_inside_the_panel(new_page, base_url):
+    page = _open(new_page, base_url, "events", WIDE)
+    page.evaluate("() => document.getElementById('f').style.setProperty('--fc-config-col', '256px')")
+    page.click(".event-card .event-card-name + .fc-combo .fc-combo-input")
+    got = page.evaluate("""() => {
+      const panel = document.querySelector('.filters');
+      const edge = panel.getBoundingClientRect().left + panel.clientWidth - parseFloat(getComputedStyle(panel).paddingRight);
+      const pop = document.querySelector('.event-card .fc-combo-pop');
+      const rows = [...pop.querySelectorAll('[role=option]')];
+      const long = rows.find((li) => li.textContent.length >= 60);
+      return {pop: pop.getBoundingClientRect().right - edge, wide: rows.filter((li) => li.scrollWidth > li.clientWidth).length,
+              lines: long ? long.getBoundingClientRect().height / parseFloat(getComputedStyle(long).lineHeight) : 0};
+    }""")
+    assert len(EVENT) >= 60
+    assert got["pop"] <= 0.5, got
+    assert got["wide"] == 0, got
+    assert got["lines"] >= 2, got
+
+
+@pytest.mark.parametrize("panel_px", [None, 256])
+def test_the_filter_column_list_has_a_line_of_its_own(new_page, base_url, panel_px):
+    """Beside the operator the field was a third of the row, and a 60-character name took five lines."""
+    page = _open(new_page, base_url, "events", WIDE)
+    if panel_px:
+        page.evaluate("(px) => document.getElementById('f').style.setProperty('--fc-config-col', px + 'px')", panel_px)
+    page.click(".event-card .filter-line .filter-column + .fc-combo .fc-combo-input")
+    got = page.evaluate("""() => {
+      const line = document.querySelector('.event-card .filter-line');
+      const combo = line.querySelector(':scope > .fc-combo');
+      const list = combo.querySelector('[role=listbox]');
+      const rows = [...list.querySelectorAll('[role=option]')];
+      const long = rows.find((li) => li.textContent.startsWith('subscription_billing_account_identifier_from_source_system_v2 '));
+      const lh = parseFloat(getComputedStyle(long).lineHeight);
+      const avg = rows.reduce((s, li) => s + li.getBoundingClientRect().height, 0) / rows.length;
+      return {share: combo.getBoundingClientRect().width / line.getBoundingClientRect().width,
+              lines: Math.round((long.getBoundingClientRect().height - 9.6) / lh),
+              visible: list.clientHeight / avg, wide: rows.filter((li) => li.scrollWidth > li.clientWidth).length};
+    }""")
+    assert got["share"] > 0.99, got
+    # The name and its type are 69 characters: two or three lines at the default width (fonts differ by
+    # platform), four at the floor. The readable-list guard is the rows still visible below.
+    assert got["lines"] <= (4 if panel_px else 3), got
+    assert got["visible"] >= 4.5, got
+    assert got["wide"] == 0, got
 
 
 @pytest.mark.parametrize("dates", ["preset", "custom"])

@@ -34,7 +34,6 @@ from factcat.warehouses.bigquery import DEFAULT_MAXIMUM_BYTES_BILLED
 from factcat.warehouses.snowflake import passphrase_from_env
 from factcat._emit import transpile
 from factcat.dialects import (
-    UNIX_KINDS,
     as_text,
     create_or_replace_relation,
     json_value_sql,
@@ -460,7 +459,7 @@ def _event_time_lhs(event_time: str, form: dict[str, Any]) -> str:
     kind = _event_time_kind(form)
     if kind == "reporting":
         return event_time
-    if kind.startswith("unix_") or "/" in kind:
+    if kind.startswith("unix_") or "/" in kind or kind == "instant":
         return f"factcat_as_instant({event_time}, '{kind}')"
     return f"factcat_as_instant({event_time})"
 
@@ -482,7 +481,7 @@ def _window_time_lhs(event_time: str, form: dict[str, Any]) -> str:
 
 def _instant_kind(kind: str) -> str:
     """The time kind of a value ``_event_time_lhs`` has already converted."""
-    return "utc" if kind in UNIX_KINDS or "/" in kind else kind
+    return "reporting" if kind == "reporting" else "instant"
 
 
 def _ps(
@@ -923,6 +922,35 @@ def _parse_hour_bucket(value: Any) -> datetime | None:
     return parsed
 
 
+def cut_periods(
+    form: dict[str, Any], now: datetime, grain: str | None = None
+) -> dict[str, tuple[date, date]]:
+    """The past periods the range covers only part of, as start -> (first, last day covered).
+
+    A week or month the range starts or ends inside covers fewer days than a
+    full period. The current period is left out: it is still collecting,
+    and is marked "through today" instead.
+    """
+    grain = grain or _grain(form)
+    if grain not in ("week", "month"):
+        return {}
+    week_start = _week_start(form)
+    first, last = window_days(form, now)
+    today = now.date()
+    stop = today if last is None else min(last, today)
+    out: dict[str, tuple[date, date]] = {}
+    for key in _period_grid(form, grain, now):
+        if not isinstance(key, date):
+            continue
+        end = _grain_next(key, grain, week_start) - timedelta(days=1)
+        if key <= today <= end and (last is None or last >= today):
+            continue
+        covered = (max(key, first), min(end, stop))
+        if covered != (key, end):
+            out[key.isoformat()] = covered
+    return out
+
+
 def annotate_incomplete(
     rows: list[dict[str, Any]],
     form: dict[str, Any],
@@ -930,8 +958,16 @@ def annotate_incomplete(
     today: date | None = None,
     now: datetime | None = None,
     grain: str | None = None,
+    counts: bool = False,
 ) -> list[dict[str, Any]]:
-    """Mark the current grain when the window includes it. Trailing only.
+    """Mark the current grain when the window includes it, and a past period
+    the range cuts short (``cut_periods``).
+
+    A count is partial at either end. An Active point is read on its as-of
+    day with a look-back reaching before the range, so a period the range
+    starts inside is complete; only one ending before its last day is partial.
+    ``counts`` says every row is a count whatever the chart's measures (the
+    event volume panel).
 
     ``grain`` buckets the rows at another grain than the form's over the
     form's own range (the event volume panel's day or hour under a cyclic chart).
@@ -969,13 +1005,22 @@ def annotate_incomplete(
             item["incomplete"] = marked
             out.append(item)
         return out
-    current = _grain_start(today, grain, _week_start(form))
+    week_start = _week_start(form)
+    current = _grain_start(today, grain, week_start)
+    cuts = cut_periods(form, now, grain) if grain == form_grain else {}
+    is_active = (
+        (lambda _row: False) if counts
+        else _by_series(form, lambda unit: _unit_is_active(form, unit))
+    )
     for row in rows:
         bucket = _parse_bucket(row.get("bucket"))
         item = dict(row)
-        item["incomplete"] = bool(
-            bucket is not None and bucket == current and not hide_current
-        )
+        marked = bucket is not None and bucket == current and not hide_current
+        cut = cuts.get(bucket.isoformat()) if bucket is not None else None
+        if cut is not None:
+            ends_short = cut[1] < _grain_next(bucket, grain, week_start) - timedelta(days=1)
+            marked = ends_short or not is_active(item)
+        item["incomplete"] = bool(marked)
         out.append(item)
     return out
 
@@ -1058,19 +1103,24 @@ def _fills_with_zero(form: dict[str, Any], unit: dict[str, Any] | None) -> bool:
 
 def _empty_value(form: dict[str, Any]) -> Callable[[dict[str, Any]], int | None]:
     """What a period with no rows reads as, for the line a row belongs to."""
+    return _by_series(form, lambda unit: 0 if _fills_with_zero(form, unit) else None)
+
+
+def _by_series(
+    form: dict[str, Any], of_unit: Callable[[dict[str, Any] | None], Any]
+) -> Callable[[dict[str, Any]], Any]:
+    """``of_unit`` for the series a row belongs to, matched by its longest label;
+    None when no label or two equally long ones disagree."""
     units = _series_units(form)
     if len(units) <= 1:
-        value = 0 if _fills_with_zero(form, units[0] if units else None) else None
+        value = of_unit(units[0] if units else None)
         return lambda _row: value
-    arms = [
-        (label, 0 if _fills_with_zero(form, unit) else None)
-        for unit, label in zip(units, series_labels(form))
-    ]
+    arms = [(label, of_unit(unit)) for unit, label in zip(units, series_labels(form))]
     if len({v for _label, v in arms}) == 1:
         value = arms[0][1]
         return lambda _row: value
 
-    def pick(row: dict[str, Any]) -> int | None:
+    def pick(row: dict[str, Any]) -> Any:
         # Without shared group columns the groups are joined onto the label.
         series = str(row.get("series") or "")
         hits = [
@@ -2622,7 +2672,7 @@ def active_caption(form: dict[str, Any], now: datetime | None = None) -> str | N
         )
     grain = _grain(form)
     if grain in ("week", "month"):
-        text += f" A {grain} shows the value on its last day"
+        text += f" A {grain} shows the value on its last day in the range"
         if now is None:
             now = _now_in_zone(form)
         # Only a range that reaches today has a current period to speak of.
@@ -2653,19 +2703,10 @@ def _bucket_expr(form: dict[str, Any], grain: str) -> str:
     """
     tz = _sql_string(_reporting_timezone(form))
     kind = _event_time_kind(form)
-    # `as_instant` has already applied the column's own zone or epoch one CTE
-    # earlier, so for those two kinds the bucket must not apply it again:
-    # BigQuery rejects `TIMESTAMP(TIMESTAMP, STRING)` outright, and a DATETIME
-    # with a named zone could not chart at all. The replacement is "utc", NOT
-    # "instant", and that is a dialect fact: on BigQuery `as_instant` yields a
-    # real TIMESTAMP, but on Snowflake it yields TIMESTAMP_NTZ holding UTC
-    # wall clock. "utc" describes both - a no-op cast on BigQuery, and
-    # Snowflake's explicit CONVERT_TIMEZONE('UTC', tz, x) - whereas "instant"
-    # would send Snowflake down the single-target form that reads NTZ as
-    # SESSION-local: silently wrong numbers rather than an error.
-    # Every other kind keeps its name. "reporting" denotes wall clock the cast
-    # preserves, and "instant" is a column that was already an instant, whose
-    # single-target CONVERT_TIMEZONE is deliberate and separately tested.
+    # `as_instant` has already applied the column's own zone or epoch, so the
+    # bucket must not apply it again: it reads an instant (a TIMESTAMP on
+    # BigQuery, a TIMESTAMP_TZ on Snowflake). "reporting" keeps its name,
+    # because its wall clock was never converted.
     bucket_kind = _instant_kind(kind)
     if grain == "hour":
         return f"factcat_hour_trunc(fc_event_ts, {tz}, '{bucket_kind}')"
@@ -3255,7 +3296,7 @@ def _shared_pick_sql(
     return shared_top_labels_sql(rank_specs, dialect)
 
 
-ROW_CAP_NOTE = '-- safety cap, not meant to be hit; adjust "Result row limit" in Setup'
+ROW_CAP_NOTE = '-- safety cap, not meant to be hit; adjust "Most rows in a result" in Setup'
 
 
 def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
@@ -3594,7 +3635,7 @@ def volume_rows(
                     "rows": counts.get((key, name), 0),
                 }
             )
-    out = annotate_incomplete(out, form, now=now, grain=grain)
+    out = annotate_incomplete(out, form, now=now, grain=grain, counts=True)
     for row in out:
         row.update(flag=None, typical=None, same_weekday=False, same_hour=False)
     for name in labels:
@@ -3691,6 +3732,20 @@ def volume_note(
 
 FUNNEL_STEP_CAP = 10
 FUNNEL_WINDOW_MAX = 365
+# The Funnel screen's own refusals; the page shows the same sentences before it asks the server.
+FUNNEL_COPY = {
+    "needs_two": "Add a second step to run a funnel.",
+    "step_empty": "Pick an event for step {n}, or write a condition.",
+    "window": f"Pick 1 to {FUNNEL_WINDOW_MAX} days for Complete within, or No limit.",
+    # An empty result, in the caller's word for them; with no label there is no word to guess.
+    "empty_named": "No {entities} did step 1 in these dates.",
+    "empty": "Nobody did step 1 in these dates.",
+}
+# A caller's condition is one boolean expression; the guard's refusal says so in their words.
+ONE_CONDITION = (
+    "{label} must be one condition, such as plan = 'pro'. "
+    "It cannot hold a semicolon, a comment or a SELECT."
+)
 # The Events range keys a Funnel range carries. It travels as one object
 # (``funnel_range``) so a Funnel save can never write the Events range.
 FUNNEL_RANGE_KEYS = (
@@ -3785,7 +3840,7 @@ def funnel_window_days(form: dict[str, Any]) -> int | None:
     if not whole:
         raise ValueError("Complete within must be a whole number of days")
     if n < 1 or n > FUNNEL_WINDOW_MAX:
-        raise ValueError(f"Complete within must be 1 to {FUNNEL_WINDOW_MAX} days")
+        raise ValueError(FUNNEL_COPY["window"])
     return n
 
 
@@ -3802,15 +3857,13 @@ def _funnel_step(
         try:
             pred = _single_expr(sql, f"Step {n}")
         except ValueError:
-            raise ValueError(
-                f"Step {n}: a condition cannot contain ; -- /* or start with SELECT."
-            ) from None
+            raise ValueError(ONE_CONDITION.format(label=f"Step {n}")) from None
         if not pred:
-            raise ValueError(f"Step {n} needs an event or a condition")
+            raise ValueError(FUNNEL_COPY["step_empty"].format(n=n))
         return pred, label or f"Step {n} (SQL)"
     event = str(step.get("event") or "").strip()
     if not event:
-        raise ValueError(f"Step {n} needs an event or a condition")
+        raise ValueError(FUNNEL_COPY["step_empty"].format(n=n))
     pred, name = _card_predicate(
         {"event": event, "filters": step.get("filters") or []}, event_column, form
     )
@@ -3823,7 +3876,7 @@ def funnel_spec_from_form(form: dict[str, Any]) -> FunnelSpec:
     raw = form.get("funnel_steps")
     steps = raw if isinstance(raw, list) else []
     if len(steps) < 2:
-        raise ValueError("Add a second step")
+        raise ValueError(FUNNEL_COPY["needs_two"])
     if len(steps) > FUNNEL_STEP_CAP:
         raise ValueError(f"A funnel has at most {FUNNEL_STEP_CAP} steps")
     entity = str(form.get("entity") or "").strip()
@@ -3900,6 +3953,15 @@ RETENTION_GROUPINGS = ("day", "week", "month")
 _RETENTION_AUTO_GROUPING = {1: "day", 7: "week", 30: "month"}
 RETENTION_ENTERED = "Starts when"
 RETENTION_RETAINED = "Comes back when"
+# Nobody "comes back" to a condition: a SQL step counts the entity in a period instead.
+RETENTION_RETAINED_SQL = "Counts in a period when"
+# The return step's heading and the toolbar label beside In that period / Or later, by its mode.
+RETENTION_COPY = {
+    "retained_event": RETENTION_RETAINED + " it",
+    "retained_sql": RETENTION_RETAINED_SQL,
+    "mode_event": "Comes back",
+    "mode_sql": "Counts",
+}
 
 
 def retention_source(form: dict[str, Any]) -> dict[str, Any]:
@@ -4075,9 +4137,7 @@ def _retention_card(
         try:
             pred = _single_expr(str(card.get("sql") or ""), label)
         except ValueError:
-            raise ValueError(
-                f"{label}: a condition cannot contain ; -- /* or start with SELECT."
-            ) from None
+            raise ValueError(ONE_CONDITION.format(label=f"\u201c{label}\u201d")) from None
         if not pred:
             raise ValueError(empty)
         return pred
@@ -4089,7 +4149,7 @@ def _retention_card(
         raise ValueError(empty)
     if not event_column:
         raise ValueError(
-            f"{label}: this table has no event-name list, so pick every row "
+            f"{label}: this table has no event names, so pick any event "
             "or write a SQL condition."
         )
     pred, _ = _card_predicate({"event": event, "filters": filters}, event_column, sf)
@@ -4108,14 +4168,14 @@ def _retention_entry_column(
     name = str(raw or "").strip()
     if not name:
         return event_time
-    name = _ident_column(name, "entry time")
+    name = _ident_column(name, "The start date")
     # One time kind reads both columns, so an epoch cannot pair with a date.
     entry_type, time_type = _column_type(sf, name), _column_type(sf, event_time)
     if entry_type and time_type and (
         _is_unix_type(sf, entry_type) != _is_unix_type(sf, time_type)
     ):
         raise ValueError(
-            "Entry time and the timestamp must both be Unix epochs, or neither."
+            "The start date column and the timestamp must both be Unix epoch numbers, or neither."
         )
     return name
 
@@ -4126,7 +4186,7 @@ def _cohort_where(rf: dict[str, Any], kind: str) -> str:
     start, end = _window_recipes(rf)
     if start[0] != "date" or (end is not None and end[0] != "date"):
         raise ValueError(
-            "Cohorts are picked by day. Choose a range in days, weeks or months."
+            "\u201cStarted in\u201d must be a range of days, weeks or months, not hours."
         )
     day = f"CAST({_ps('cohort_ts', 'day', rf, 0, kind)} AS DATE)"
     clauses = [f"{day} >= {start[1]}"]
@@ -4155,9 +4215,10 @@ def retention_spec_from_form(form: dict[str, Any]) -> RetentionSpec:
         f"Pick what starts {retention_entity_one(form)}.",
         sf,
     )
+    ret_card = _retention_card_dict(form, "retention_return")
     retained = _retention_card(
-        _retention_card_dict(form, "retention_return"),
-        RETENTION_RETAINED,
+        ret_card,
+        RETENTION_RETAINED_SQL if _retention_card_mode(ret_card) == "sql" else RETENTION_RETAINED,
         f"Pick what brings {retention_entity_one(form)} back.",
         sf,
     )
@@ -4388,7 +4449,8 @@ def retention_caption(
     return {
         "caption": _segments(
             f"{who} that ", *verb, f" {when}, grouped by {grouped}. ",
-            retention_entity_one(form)[:1].upper() + retention_entity_one(form)[1:], " comes back in a period if ",
+            retention_entity_one(form)[:1].upper() + retention_entity_one(form)[1:],
+            " counts in a period if " if rmode == "sql" else " comes back in a period if ",
             *rule, " after it started (24-hour days).", *tail,
         ),
         "empty": _segments(f"No {who.lower()} ", *verb, f" {when}."),

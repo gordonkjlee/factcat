@@ -418,3 +418,21 @@ def test_a_click_on_the_handle_collapses_the_panel_before_and_after_a_drag(new_p
     page.click("#config-toggle")
     assert panel.is_hidden()
     assert not s.errors
+
+
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_a_missing_login_on_an_event_name_refresh_shows_its_command_as_code(new_page, base_url, screen):
+    """The server marks the command with backticks; the form's error line renders
+    it as code. Mutation: write #error with textContent again on any screen -> red."""
+    from factcat_app.main import NO_LOGIN
+
+    s = Screen(new_page, base_url, screen)
+    page = s.page
+    page.route("**/api/event_values", lambda r: r.fulfill(
+        status=400, content_type="application/json", body=json.dumps({"ok": False, "error": NO_LOGIN})))
+    page.click("#refresh-events")
+    page.locator("#error code.fc-sql").wait_for()
+    assert page.inner_text("#error code.fc-sql") == "gcloud auth application-default login"
+    text = page.inner_text("#error")
+    assert "`" not in text and text.startswith("Factcat cannot find your Google login.")
+    assert s.errors == []
