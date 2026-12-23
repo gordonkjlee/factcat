@@ -418,12 +418,18 @@ def test_a_filter_on_another_instant_column_is_read_in_utc(adapter, typ, session
 ZONED_EVENTS = [
     ("u9", "a", "2026-05-16 21:59", "+00:00"),  # Sat 16th 23:59, before the range
     ("u1", "a", "2026-05-17 21:30", "+00:00"),  # Sun 17th 23:30
-    ("u2", "a", "2026-05-17 22:30", "+02:00"),  # Mon 18th 00:30
+    ("u2", "a", "2026-05-17 22:30", "+02:00", "basic"),  # Mon 18th 00:30
     ("u1", "b", "2026-05-18 21:00", "+02:00"),  # Mon 18th 23:00, 23h30 after u1's a
     ("u2", "b", "2026-05-18 21:29", "-07:00"),  # Mon 18th 23:29, 22h59 after u2's a
     ("u3", "a", "2026-05-18 22:30", "+00:00"),  # Tue 19th 00:30
     ("u3", "b", "2026-05-19 23:00", "+00:00"),  # Wed 20th 01:00, 24h30 after u3's a
     ("u9", "b", "2026-05-20 22:00", "+00:00"),  # Thu 21st 00:00, after the range
+    # Plan records, an hour either side of the range's start (Sun 17th 00:00)
+    # and end (Thu 21st 00:00). Not charted; only "Value at" reads them.
+    ("u1", "p", "2026-05-16 21:00", "+09:00", "basic"),  # Sat 16th 23:00
+    ("u1", "p", "2026-05-16 23:00", "-07:00", "pro"),  # Sun 17th 01:00
+    ("u2", "p", "2026-05-20 21:00", "+02:00", "pro"),  # Wed 20th 23:00
+    ("u2", "p", "2026-05-20 23:00", "+09:00", "max"),  # Thu 21st 01:00
 ]
 
 
@@ -474,6 +480,10 @@ def _summed(rows: list[dict]) -> dict:
     return out
 
 
+def _by_plan(rows: list[dict]) -> dict:
+    return {(r["bucket"], r["plan"]): int(r["value"]) for r in rows}
+
+
 def _retained(rows: list[dict]) -> set:
     return {(r["cohort"], int(r["period_index"]), int(r["cohort_size"]))
             for r in rows if int(r["retained_entities"] or 0)}
@@ -497,6 +507,16 @@ ZONED_CONSUMERS = {
     "compare": ({"grain": "day", "compare": "previous"},
                 lambda rows: {(int(r["fc_cmp"]), r["bucket"]): int(r["value"]) for r in rows},
                 {(0, _d(17)): 1, (0, _d(18)): 3, (0, _d(19)): 1, (0, _d(20)): 1, (1, _d(16)): 1}),
+    # Each entity's plan as of the range's bounds. A bound read in the
+    # session's zone moves by hours and picks the record on the other side.
+    "value_at_end": ({"grain": "day", "breakdowns": [
+                        {"breakdown_column": "plan", "value_at": "range_end"}]},
+                     _by_plan, {(_d(17), "pro"): 1, (_d(18), "pro"): 3,
+                                (_d(19), None): 1, (_d(20), None): 1}),
+    "value_at_start": ({"grain": "day", "breakdowns": [
+                          {"breakdown_column": "plan", "value_at": "range_start"}]},
+                       _by_plan, {(_d(17), "basic"): 1, (_d(18), "basic"): 1,
+                                  (_d(18), None): 2, (_d(19), None): 1, (_d(20), None): 1}),
     # u1 (23h30) and u2 (22h59) finish inside one day; u3 (24h30) does not.
     # Dropping the written offsets would move u1 to 25h30 and leave one.
     "funnel": ({"funnel_steps": [{"event": "a"}, {"event": "b"}], "funnel_window_days": 1,
@@ -541,13 +561,17 @@ def zoned_tables(adapter, live_config):
         cur.execute("ALTER SESSION SET TIMEZONE = 'UTC'")
         for kind, (typ, _mapping) in ZONED_KINDS.items():
             name = f"{database}.{schema}.FC_ZONE_PROBE_{tag}_{kind.upper()}"
-            cur.execute(f"CREATE TEMPORARY TABLE {name} (u STRING, ev STRING, ts {typ})")
+            cur.execute(
+                f"CREATE TEMPORARY TABLE {name} (u STRING, ev STRING, ts {typ}, plan STRING)"
+            )
             values = ", ".join(
-                f"('{u}', '{ev}', {_zoned_literal(kind, at, off)})"
-                for u, ev, at, off in ZONED_EVENTS
+                f"('{u}', '{ev}', {_zoned_literal(kind, at, off)}, "
+                f"{repr(plan[0]) if plan else 'NULL'})"
+                for u, ev, at, off, *plan in ZONED_EVENTS
             )
             cur.execute(
-                f"INSERT INTO {name} SELECT column1, column2, column3::{typ} FROM VALUES {values}"
+                f"INSERT INTO {name} SELECT column1, column2, column3::{typ}, column4 "
+                f"FROM VALUES {values}"
             )
             names[kind] = name
         yield cur, names
