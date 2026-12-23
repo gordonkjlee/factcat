@@ -411,7 +411,7 @@ def test_the_exported_picture_carries_title_subtitle_and_footnotes(events, tmp_p
     assert COPY["foot_approx"] in drawn
     # The partial last period, which on screen only its tooltip explains.
     today = page.evaluate(f"shortDay('{DAYS[-1]}')")
-    assert COPY["foot_partial"].replace("{period}", "day").replace("{at}", today) in drawn
+    assert COPY["foot_partial_day"].replace("{at}", today) in drawn
     # The transparent variant still paints no background.
     corners = page.evaluate("""() => [false, true].map((t) => {
       const c = chartExportCanvas(2, t);

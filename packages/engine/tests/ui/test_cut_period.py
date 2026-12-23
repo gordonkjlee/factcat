@@ -16,6 +16,10 @@ Mutations that must fail:
 
 from __future__ import annotations
 
+import json
+import os
+from pathlib import Path
+
 import pytest
 
 from .test_compare import _tooltip
@@ -90,18 +94,35 @@ def test_the_volume_tooltip_names_the_days_a_cut_week_covers(new_page, base_url)
     assert tips[5].endswith("partial, 30 Nov"), tips[5]
 
 
-@pytest.mark.parametrize("grain,buckets,named", [
-    ("day", ["2026-12-22", "2026-12-23"], "The day of 23 Dec is still in progress, up to today."),
-    ("month", ["2026-11-01", "2026-12-01"], "The month of December 2026 is still in progress, up to today."),
-    ("hour", ["2026-12-23 13:00:00", "2026-12-23 14:00:00"],
-     "The hour of {h} on 23 Dec is still in progress, up to this hour."),
+@pytest.mark.parametrize("grain,buckets,partial,named", [
+    ("day", ["2026-12-22", "2026-12-23"], {}, "23 Dec is still in progress, up to today."),
+    ("month", ["2026-11-01", "2026-12-01"], {}, "December 2026 is still in progress, up to today."),
+    ("month", ["2026-10-01", "2026-11-01"], {"2026-10-01": ["2026-10-15", "2026-10-31"]},
+     "October 2026 covers only 15\u201331 Oct."),
 ])
-def test_the_period_in_progress_is_named_like_a_cut_one(new_page, base_url, grain, buckets, named):
-    """Mutation: pass the raw bucket as {at} -> red on every grain."""
-    mapping = {**WEEKLY, "grain": grain, "range_unit": "hour" if grain == "hour" else "day", "range_n": 2}
-    ev = _open(new_page, base_url, mapping, run=_answer(buckets, {}, {buckets[-1]}))
+def test_a_day_or_a_month_is_named_by_its_date(new_page, base_url, grain, buckets, partial, named):
+    """Mutation: pass the raw bucket as {at}, or give a month its first day -> red."""
+    mapping = {**WEEKLY, "grain": grain, "range_unit": "day", "range_n": 2}
+    ev = _open(new_page, base_url, mapping, run=_answer(buckets, partial, set(partial) or {buckets[-1]}))
     ev.run_query()
-    if grain == "hour":
-        named = named.replace("{h}", ev.page.evaluate("formatHourLabel(14)"))
     assert ev.page.evaluate("exportFootnotes()")[-1:] == [named]
     assert ev.errors == []
+
+
+@pytest.mark.parametrize("style,hour,label", [("3", 9, "9"), ("3pm", 22, "10pm"), ("03:00", 14, "14:00")])
+def test_the_hour_in_progress_is_named_from_the_raw_bucket(new_page, base_url, style, hour, label):
+    """Mutation: name the hour from the display label (r.bucket) -> red: style 3 drops a
+    one-digit hour, and 3pm reads 22:00 as 10."""
+    Path(os.environ["FACTCAT_PREFS"]).write_text(json.dumps({"hour_style": style}), encoding="utf-8")
+    try:
+        buckets = [f"2026-12-23 {hour - 1:02d}:00:00", f"2026-12-23 {hour:02d}:00:00"]
+        mapping = {**WEEKLY, "grain": "hour", "range_unit": "hour", "range_n": 2}
+        ev = _open(new_page, base_url, mapping, run=_answer(buckets, {}, {buckets[-1]}))
+        ev.run_query()
+        assert ev.page.evaluate(f"formatHourLabel({hour})") == label
+        assert ev.page.evaluate("exportFootnotes()")[-1:] == [
+            f"{label} on 23 Dec is still in progress, up to this hour."
+        ]
+        assert ev.errors == []
+    finally:
+        Path(os.environ["FACTCAT_PREFS"]).write_text("{}", encoding="utf-8")

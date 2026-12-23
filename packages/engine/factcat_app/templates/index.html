@@ -3935,25 +3935,28 @@ function exportFootnotes() {
   const notes = ["active-note", "compare-note", "scale-note", "chart-footnote"].map(words).filter(Boolean);
   const limit = words("limit-note");
   if (limit) notes.push(limit.split(". ")[0].replace(/\.?$/, "."));
-  const partial = [...new Set(tableRows.filter((r) => r.incomplete).map((r) => r.bucket))].sort();
-  const period = PARTIAL_NOUN[resultGrain()] || "period";
-  partial.forEach((b) => {
-    const at = partialAt(b);
-    if (partialDays[b]) notes.push(explainText("foot_partial_days", { period, at, days: daysText(partialDays[b]) }));
-    else notes.push(explainText(resultGrain() === "hour" ? "foot_partial_hour" : "foot_partial", { period, at }));
+  // Named from the raw bucket: a display label in some hour styles drops or rewrites the hour.
+  const partial = new Map();
+  tableRows.filter((r) => r.incomplete).forEach((r) => { if (!partial.has(r.bucket)) partial.set(r.bucket, r.bucketRaw); });
+  const grain = resultGrain();
+  [...partial].sort((a, b) => String(a[1]).localeCompare(String(b[1]))).forEach(([b, raw]) => {
+    const words = partialWords(raw, grain);
+    const key = partialDays[b] ? "foot_cut_" + grain : "foot_partial_" + grain;
+    if (!(FILTER_UI.explain || {})[key]) return;
+    notes.push(explainText(key, { ...words, days: partialDays[b] ? daysText(partialDays[b]) : "" }));
   });
   return notes;
 }
-// A partial period named by its start: days as daysText writes them, a month by name, an hour by its time.
-function partialAt(bucket) {
-  const s = String(bucket);
+// A partial period's name, from the run's raw bucket: a day as daysText writes it,
+// a month by name and year, an hour by the chosen hour style and its day.
+function partialWords(raw, grain) {
+  const s = String(raw);
   const day = s.slice(0, 10);
-  const grain = resultGrain();
   if (grain === "month") {
-    return new Date(day + "T00:00:00Z").toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+    return { at: new Date(day + "T00:00:00Z").toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) };
   }
-  const hour = grain === "hour" && s.match(/^\d{4}-\d{2}-\d{2}[ T](\d{2})/);
-  return (hour ? formatHourLabel(parseInt(hour[1], 10)) + " on " : "") + daysText([day, day]);
+  const hm = s.match(/^\d{4}-\d{2}-\d{2}[ T](\d{2})/);
+  return { at: daysText([day, day]), hour: hm ? formatHourLabel(parseInt(hm[1], 10)) : "" };
 }
 {% include "components/report-pane/chart-export.js" %}
 // A cycle has no most recent rows: its cut is arbitrary, so the note does not say which.
