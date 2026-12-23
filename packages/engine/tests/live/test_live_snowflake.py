@@ -17,9 +17,12 @@ from pathlib import Path
 
 import pytest
 
+from factcat._emit import transpile
+from factcat.dialects import splice_placeholders
 from factcat.warehouses import is_missing_relation
 from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection, list_columns, table_stats
-from factcat_app.query import connection_from_form, events_sql_from_form
+from factcat_app.layout import job_access_from_form, write_access_from_form
+from factcat_app.query import _filters_from_form, connection_from_form, events_sql_from_form
 
 CONFIG_ENV = "FACTCAT_SF_LIVE_CONFIG"
 
@@ -180,3 +183,157 @@ def test_a_name_with_underscores_is_found_by_its_like_pattern(adapter, live_conf
         adapter.run(f"DROP TABLE IF EXISTS {fq}")
     assert stats["kind"] == "table" and stats["rows"] == 0
     assert relation["name"] == name and relation["kind"] == "table"
+
+
+# (time kind, column type, filter, stored values, the kept rows in UTC). The
+# reporting zone is Europe/Berlin (UTC+2 in May); the session is put in
+# another zone so a bound that reads the session's zone keeps the wrong rows.
+EVENT_TIME_CASES = {
+    "instant-after-time": (
+        {"event_time_tz": "instant"}, "TIMESTAMP_TZ",
+        {"op": "after", "value": "2026-05-18", "value_time": "14:00"},
+        ["2026-05-18 11:30:00 +0000", "2026-05-18 12:30:00 +0000",
+         "2026-05-18 13:30:00 +0200", "2026-05-18 14:30:00 +0200"],
+        ["2026-05-18 12:30", "2026-05-18 12:30"],
+    ),
+    "instant-is-day": (
+        {"event_time_tz": "instant"}, "TIMESTAMP_TZ",
+        {"op": "is", "value": "2026-05-18"},
+        ["2026-05-17 21:30:00 +0000", "2026-05-17 22:30:00 +0000",
+         "2026-05-18 21:30:00 +0000", "2026-05-18 22:30:00 +0000"],
+        ["2026-05-17 22:30", "2026-05-18 21:30"],
+    ),
+    "ltz-after-time": (
+        {"event_time_tz": "instant"}, "TIMESTAMP_LTZ",
+        {"op": "after", "value": "2026-05-18", "value_time": "14:00"},
+        ["2026-05-18 11:30:00 +0000", "2026-05-18 12:30:00 +0000",
+         "2026-05-18 20:30:00 +0000"],
+        ["2026-05-18 12:30", "2026-05-18 20:30"],
+    ),
+    "epoch-is-day": (
+        {"event_time_epoch": "milliseconds"}, "NUMBER",
+        {"op": "is", "value": "2026-05-18"},
+        ["2026-05-17 21:30:00", "2026-05-17 22:30:00",
+         "2026-05-18 21:30:00", "2026-05-18 22:30:00"],
+        ["2026-05-17 22:30", "2026-05-18 21:30"],
+    ),
+    "utc-after-time": (
+        {"event_time_tz": "utc"}, "TIMESTAMP_NTZ",
+        {"op": "after", "value": "2026-05-18", "value_time": "14:00"},
+        ["2026-05-18 11:30:00", "2026-05-18 12:30:00", "2026-05-18 20:30:00"],
+        ["2026-05-18 12:30", "2026-05-18 20:30"],
+    ),
+    # Wall clock in New York (UTC-4 in May): 14:00 in Berlin is 08:00 there.
+    "new-york-after-time": (
+        {"event_time_tz": "America/New_York"}, "TIMESTAMP_NTZ",
+        {"op": "after", "value": "2026-05-18", "value_time": "14:00"},
+        ["2026-05-18 07:30:00", "2026-05-18 08:30:00", "2026-05-18 13:00:00"],
+        ["2026-05-18 08:30", "2026-05-18 13:00"],
+    ),
+}
+
+# Each stored value shown as written: an instant in UTC, an epoch as its UTC time.
+SHOW_AS_WRITTEN = {
+    "TIMESTAMP_TZ": "CONVERT_TIMEZONE('UTC', occurred_at)",
+    "TIMESTAMP_LTZ": "CONVERT_TIMEZONE('UTC', occurred_at)",
+    "TIMESTAMP_NTZ": "occurred_at",
+    "NUMBER": "TO_TIMESTAMP_NTZ(occurred_at, 3)",
+}
+
+
+def _literal(typ: str, value: str) -> str:
+    if typ == "NUMBER":
+        from datetime import datetime, timezone
+
+        at = datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+        return str(int(at.timestamp() * 1000))
+    return f"'{value}'"
+
+
+@pytest.mark.parametrize("session_zone", ["America/Los_Angeles", "Asia/Tokyo"])
+@pytest.mark.parametrize("case", list(EVENT_TIME_CASES))
+def test_an_event_time_filter_keeps_the_rows_of_the_reporting_zone(adapter, case, session_zone):
+    """Runs the generated filter over literal rows, so no table is read or
+    written. The kept rows must not depend on the session's TIMEZONE."""
+    mapping, typ, row, stored, kept = EVENT_TIME_CASES[case]
+    form = {"kind": "snowflake", "event_time": "occurred_at", **mapping,
+            "reporting_timezone": "Europe/Berlin",
+            "filters": [{"column": "occurred_at", "type": typ, **row}]}
+    where = _filters_from_form(form)
+    select = splice_placeholders(
+        transpile(f"SELECT occurred_at FROM t WHERE {where}", "snowflake"), "snowflake"
+    )
+    values = ", ".join(f"({_literal(typ, v)})" for v in stored)
+    sql = (
+        f"WITH t AS (SELECT column1::{typ} AS occurred_at FROM VALUES {values}) "
+        f"SELECT TO_VARCHAR({SHOW_AS_WRITTEN[typ]}, 'YYYY-MM-DD HH24:MI') AS v "
+        f"FROM ({select}) ORDER BY 1"
+    )
+    ctx = _open_connection(**adapter._connect_kwargs())
+    try:
+        cur = ctx.cursor()
+        try:
+            cur.execute(f"ALTER SESSION SET TIMEZONE = '{session_zone}'")
+            cur.execute(sql)
+            got = [r[0] for r in cur.fetchall()]
+        finally:
+            cur.close()
+    finally:
+        ctx.close()
+    assert got == kept, sql
+
+
+def _upper_ident(name: str) -> str:
+    return name.strip().strip('"').upper()
+
+
+def test_job_access_passes_on_the_sandbox_role_and_warehouse(live_config):
+    """Setup's job check on a login that can run queries: the session comes
+    up on the mapped role and warehouse, and the probe says so."""
+    out = job_access_from_form(live_config)
+    assert out["status"] == "ok", {k: v for k, v in out.items() if k != "error"}
+    assert out["warehouse"] == _upper_ident(live_config["warehouse"])
+    if str(live_config.get("role") or "").strip():
+        assert out["role"] == _upper_ident(live_config["role"])
+
+
+def test_job_access_takes_a_quoted_role_and_warehouse(live_config):
+    """The driver puts both names verbatim into the login; a quoted spelling
+    of the stored upper-case names must still bind them."""
+    role = str(live_config.get("role") or "").strip()
+    if not role:
+        pytest.skip(f"{CONFIG_ENV} maps no role")
+    warehouse = _upper_ident(live_config["warehouse"])
+    out = job_access_from_form(
+        {**live_config, "warehouse": f'"{warehouse}"', "role": f'"{_upper_ident(role)}"'}
+    )
+    assert out["status"] == "ok", {k: v for k, v in out.items() if k != "error"}
+    assert out["warehouse"] == warehouse
+    assert out["role"] == _upper_ident(role)
+
+
+@pytest.mark.parametrize("pick", ["FC_NO_SUCH_WAREHOUSE", "quoted lower-case twin"])
+def test_job_access_denies_a_warehouse_the_role_cannot_use(live_config, pick):
+    """A role without USAGE still connects, with no warehouse bound; the probe
+    must read that back as a denial, not a pass. A warehouse the role cannot
+    see answers the same as one that does not exist. The quoted lower-case
+    twin of the mapped name is another warehouse."""
+    warehouse = (
+        f'"{_upper_ident(live_config["warehouse"]).lower()}"'
+        if pick.startswith("quoted") else pick
+    )
+    out = job_access_from_form({**live_config, "warehouse": warehouse})
+    assert out["status"] == "denied", {k: v for k, v in out.items() if k != "error"}
+    assert out["reason"] == "no_usage"
+    assert "no current warehouse" in out["error"]
+
+
+def test_write_access_reads_the_grants_on_the_write_destination(live_config):
+    """SHOW GRANTS reports grantee_name as the stored role name, which the
+    grant check compares exactly; a quoted or lower-cased mismatch would read
+    as no privileges."""
+    if not str(live_config.get("write_schema") or "").strip():
+        pytest.skip(f"{CONFIG_ENV} has no write destination")
+    out = write_access_from_form(live_config)
+    assert out["status"] == "ok", {k: v for k, v in out.items() if k != "error"}
+    assert out["create_table"] is True

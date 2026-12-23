@@ -6,7 +6,9 @@ write it, some from worker threads, so two writes overlapping is ordinary.
 Mutations that must fail: take the lock out of ``save``
 (``test_saves_of_different_keys_at_once_all_land``); write the file in place
 instead of by swap (``test_a_failed_write_leaves_the_old_file_and_no_temp_file``
-and ``test_a_read_during_a_write_always_parses``).
+and ``test_a_read_during_a_write_always_parses``); replace the stored picker
+lists with the posted ones (``merged_with``)
+(``test_picker_lists_are_saved_one_list_at_a_time``).
 """
 
 from __future__ import annotations
@@ -61,6 +63,23 @@ def test_saves_of_different_keys_at_once_all_land(monkeypatch):
     assert errors == []
     kept = load()
     assert {key: kept[key] for key in MARKS} == MARKS and kept["table"] == "analytics.events"
+
+
+def test_picker_lists_are_saved_one_list_at_a_time():
+    """Two Setup tabs, or two posts landing out of order, each send only the
+    list they fetched; neither may drop the other's. None drops one list."""
+    dataset = {"scope": "proj-a", "items": ["analytics"]}
+    table = {"scope": "proj-a.analytics", "items": ["events"]}
+    save({"catalog_lists": {"dataset": dataset}})
+    save({"catalog_lists": {"table_name": table}})
+    assert load()["catalog_lists"] == {"dataset": dataset, "table_name": table}
+    newer = {"scope": "proj-b", "items": ["billing"]}
+    save({"catalog_lists": {"dataset": newer, "table_name": None}})
+    assert load()["catalog_lists"] == {"dataset": newer}
+    save({"catalog_lists": {}})
+    assert load()["catalog_lists"] == {"dataset": newer}
+    save({"catalog_lists": ["not", "a", "dict"]})
+    assert load()["catalog_lists"] == {"dataset": newer}
 
 
 def test_a_failed_write_leaves_the_old_file_and_no_temp_file(monkeypatch):
