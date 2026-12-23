@@ -135,7 +135,7 @@ def test_maintenance_off_is_said_under_the_event_name_tick(new_page, base_url):
 def test_no_key_never_claims_a_key(new_page, base_url):
     said = _said(new_page, base_url, SNOWFLAKE, _payload(
         cluster={"status": "no_key"}))
-    assert said["event"].startswith("No clustering key.")
+    assert said["event"].startswith("This table has no clustering key, so event filters usually do not")
     assert "key is set" not in said["event"]
 
 

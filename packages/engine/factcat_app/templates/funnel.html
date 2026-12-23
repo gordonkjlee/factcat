@@ -146,6 +146,7 @@ const JSON_TYPES = new Set({{ json_types|tojson }});
 const SUPPORTS_JSON_VALUE = {{ supports_json_value|tojson }};
 const ENTITIES = {{ fc_entities|tojson }};
 const FUNNEL_COPY = {{ funnel_copy|tojson }};
+const ENTITY_LABELLED = {{ ((config.entity_label or "")|trim|length > 0)|tojson }};
 const STEP_CAP = 10;
 const saved = Object.assign(savedRangeKeys({{ (config.funnel_range or {})|tojson }}), {
   steps: {{ (config.funnel_steps or [])|tojson }},
@@ -618,7 +619,10 @@ function setChartEmpty(kind) {
   document.getElementById("waiting-cat").hidden = false;
   if (kind === "running") setRunningCopy(copy);
   else if (kind === "fail") copy.textContent = failCopy || NO_ANSWER;
-  else if (kind === "empty") copy.textContent = "No " + ENTITIES.toLowerCase() + " did step 1 in these dates.";
+  else if (kind === "empty") {
+    copy.textContent = ENTITY_LABELLED
+      ? FUNNEL_COPY.empty_named.replace("{entities}", ENTITIES.toLowerCase()) : FUNNEL_COPY.empty;
+  }
   else if (!MAPPING_READY) copy.textContent = "Map a table on Setup before Funnel can run.";
   else if (stepEls().length < 2) copy.textContent = FUNNEL_COPY.needs_two;
   else copy.textContent = "Press Run to see the funnel.";

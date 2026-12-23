@@ -51,8 +51,10 @@ def test_a_missing_google_login_points_at_the_setup_control(monkeypatch):
     res = TestClient(app).post("/api/write_access", json={"kind": "bigquery"})
     assert res.status_code == 400
     assert res.json()["error"] == NO_LOGIN
-    assert _client_error(raw) == NO_LOGIN
-    assert "`" not in NO_LOGIN and "Sign in with a key file instead" in NO_LOGIN
+    # Setup renders the marked command as code; a report screen's reason is plain text.
+    assert "`gcloud auth application-default login`" in NO_LOGIN
+    assert _client_error(raw) == NO_LOGIN.replace("`", "")
+    assert "Sign in with a key file instead" in NO_LOGIN
     # The control it names is the one Setup shows.
     assert "<summary>Sign in with a key file instead</summary>" in (TEMPLATES / "setup.html").read_text(
         encoding="utf-8")
@@ -87,7 +89,8 @@ def test_the_funnel_refusals_are_the_servers_on_the_page_too(tmp_path):
     write any of these sentences into funnel.html as a literal -> red."""
     page = (TEMPLATES / "funnel.html").read_text(encoding="utf-8")
     for text in FUNNEL_COPY.values():
-        assert text.split("{")[0] not in page, text
+        for fragment in re.split(r"\{\w+\}", text):
+            assert len(fragment) < 8 or fragment not in page, text
     assert "const FUNNEL_COPY = {{ funnel_copy|tojson }};" in page
     _mapped(tmp_path)
     html = TestClient(app).get("/funnel").text
@@ -156,3 +159,39 @@ def test_the_theme_button_names_what_a_press_does(tmp_path, monkeypatch):
         assert 'data-to-light="Switch to light theme" data-to-dark="Switch to dark theme"' in html
     # A press swaps the name from those two attributes; the script holds no wording of its own.
     assert "const to = themeEl.value === \"dark\" ? themeBtn.dataset.toLight : themeBtn.dataset.toDark;" in html
+
+
+@pytest.mark.parametrize(("kind", "shown"), [("bigquery", True), ("snowflake", False)])
+def test_the_lookback_names_the_scan_limit_only_where_it_exists(tmp_path, kind, shown):
+    """Snowflake has no scan limit, so "above" would point at Most rows in a
+    result. Mutation: drop the kind gate on the server or in syncKindUi -> red."""
+    _mapped(tmp_path, kind=kind)
+    html = TestClient(app).get("/setup").text
+    note = re.search(r'<span class="hint" id="lookback-cap-note"( hidden)?>([^<]*)</span>', html)
+    assert note and note.group(2) == "This read is not stopped by Most a query may read."
+    assert (note.group(1) is None) is shown, kind
+    assert "Most a query may read (GB)" in html
+    # The page hides it with the limit it names, on every kind change.
+    assert ('document.getElementById("scan-cap-wrap").hidden = snow;\n'
+            '  document.getElementById("lookback-cap-note").hidden = snow;') in html
+
+
+def test_the_plain_ticks_and_empty_states_are_on_the_pages(tmp_path):
+    """Mutation: put back "Pruning is effective", "No rows yet" or the entity
+    guess in the Funnel empty result -> red."""
+    _mapped(tmp_path)
+    client = TestClient(app)
+    setup = client.get("/setup").text
+    assert '"Date filters read only the dates they need" + (grain ? " (" + grain + ")." : ".")' in setup
+    funnel = client.get("/funnel").text
+    assert 'else copy.textContent = "Press Run to see the funnel.";' in funnel
+    assert "const ENTITY_LABELLED = true;" in funnel
+    assert 'FUNNEL_COPY.empty_named.replace("{entities}", ENTITIES.toLowerCase()) : FUNNEL_COPY.empty' in funnel
+    assert FUNNEL_COPY["empty_named"] == "No {entities} did step 1 in these dates."
+    assert FUNNEL_COPY["empty"] == "Nobody did step 1 in these dates."
+    retention = client.get("/retention").text
+    assert 'cardsIncomplete() || "Press Run to see the chart.";' in retention
+    for page in (funnel, retention):
+        assert "No rows yet" not in page
+    _mapped(tmp_path, entity_label="")
+    assert "const ENTITY_LABELLED = false;" in TestClient(app).get("/funnel").text

@@ -3299,8 +3299,9 @@ def test_a_run_note_outranks_a_late_estimate_for_the_same_query(monkeypatch, tmp
     node = require_node()
     monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
     events = TestClient(app).get("/events").text
-    start = events.index("function appendMarked(")
-    owner = events[start:events.index("function runningPrefix(")]
+    start = events.index("var runNoteKey = null;")
+    marked = (Path(__file__).resolve().parents[1] / "factcat_app" / "static" / "marked.js").read_text(encoding="utf-8")
+    owner = marked + events[start:events.index("function runningPrefix(")]
     assert "function setRunNote(" in owner
 
     # The two writers name the fingerprint they answer for.

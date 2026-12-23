@@ -3,6 +3,7 @@
 {% block extra_head %}
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="/static/catalog.js"></script>
+  <script src="/static/marked.js"></script>
   <script src="/static/save.js"></script>
   <script src="/static/reports.js"></script>
 {% endblock %}
@@ -389,19 +390,9 @@ function fmtPct(p) {
   if (p == null) return "–";
   return Number(p).toFixed(1).replace(".", decimalChar()) + "%";
 }
-// Server copy marks SQL with backticks; render it as code, never as literal backticks.
 function setMarked(el, text) {
   el.textContent = "";
-  String(text || "").split(/(`[^`]+`)/g).forEach((part) => {
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-      const code = document.createElement("code");
-      code.className = "fc-sql";
-      code.textContent = part.slice(1, -1);
-      el.appendChild(code);
-    } else if (part) {
-      el.appendChild(document.createTextNode(part));
-    }
-  });
+  appendMarked(el, text);
 }
 
 // --- Source -----------------------------------------------------------

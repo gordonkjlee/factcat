@@ -3696,6 +3696,9 @@ FUNNEL_COPY = {
     "needs_two": "Add a second step to run a funnel.",
     "step_empty": "Pick an event for step {n}, or write a condition.",
     "window": f"Pick 1 to {FUNNEL_WINDOW_MAX} days for Complete within, or No limit.",
+    # An empty result, in the caller's word for them; with no label there is no word to guess.
+    "empty_named": "No {entities} did step 1 in these dates.",
+    "empty": "Nobody did step 1 in these dates.",
 }
 # A caller's condition is one boolean expression; the guard's refusal says so in their words.
 ONE_CONDITION = (

@@ -113,3 +113,25 @@ def test_a_refused_drop_is_said_and_keeps_the_rows(new_page, base_url):
     assert all(drops.nth(i).is_visible() and drops.nth(i).is_enabled() for i in range(2))
     # The list was not asked again: that would have cleared what was just said.
     assert s.calls == ["/api/managed/action"] and s.errors == []
+
+
+def test_a_missing_login_shows_its_command_as_code(new_page, base_url):
+    """The server marks the command with backticks; the helper-tables section
+    shows it as code, never as literal backticks. Mutation: write the hint with
+    textContent again -> red."""
+    from factcat_app.main import NO_LOGIN
+
+    def prepare(page):
+        page.route("**/api/write_access", lambda route: route.fulfill(
+            status=400, content_type="application/json", body=json.dumps({"ok": False, "error": NO_LOGIN})))
+        for path in ("managed", "layout", "event_values", "infer_epoch"):
+            page.route(f"**/api/{path}", lambda route: route.fulfill(
+                status=200, content_type="application/json", body=json.dumps({"ok": True})))
+
+    s = _open(new_page, base_url, DEST, lambda body: {"ok": True, "status": "ok"},
+              lists={"datasets": ["fc"]}, prepare=prepare)
+    hint = s.page.locator("#write-access-hint-bq")
+    hint.locator("code.fc-sql").wait_for()
+    assert hint.locator("code.fc-sql").inner_text() == "gcloud auth application-default login"
+    text = hint.inner_text()
+    assert "`" not in text and text.startswith("Factcat cannot find your Google login.")

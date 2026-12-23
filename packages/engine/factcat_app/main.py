@@ -340,7 +340,7 @@ def setup(request: Request) -> HTMLResponse:
 
 # The adapter's own wording is for a library caller; on screen the way past it is a Setup control.
 NO_LOGIN = (
-    "Factcat cannot find your Google login. Run gcloud auth application-default login, "
+    "Factcat cannot find your Google login. Run `gcloud auth application-default login`, "
     "or use “Sign in with a key file instead” at the bottom of Setup."
 )
 
@@ -737,7 +737,8 @@ templates.env.globals["source_line"] = source_line
 def _client_error(exc: BaseException, sql: str | None = None) -> str:
     """Warehouse errors must not dump the job SQL into the table pane."""
     if getattr(exc, "no_login", False):
-        return NO_LOGIN
+        # Report screens show a run's reason as plain text.
+        return NO_LOGIN.replace("`", "")
     text = str(exc).replace("\r\n", "\n").strip() or REFUSED
     dump = _SQL_DUMP.search(text)
     if dump:

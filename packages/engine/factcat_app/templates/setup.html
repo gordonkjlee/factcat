@@ -2,6 +2,7 @@
 {% block title %}Factcat — Setup{% endblock %}
 {% block extra_head %}
     <script src="/static/save.js"></script>
+    <script src="/static/marked.js"></script>
 {% endblock %}
 {% block extra_css %}
     .setup-page {
@@ -68,7 +69,7 @@
       border-radius: 0.75rem;
       background: var(--fc-ochre-wash);
     }
-    #extra-card[hidden], #sf-auth-hint-key[hidden], #sf-auth-hint-browser[hidden] { display: none !important; }
+    #extra-card[hidden], #sf-auth-hint-key[hidden], #sf-auth-hint-browser[hidden], #lookback-cap-note[hidden] { display: none !important; }
     #extra-lede { flex: 1 1 14rem; font-size: 0.88rem; margin: 0; color: var(--fc-ink); }
     #extra-command {
       flex: 1 1 18rem;
@@ -303,7 +304,9 @@
   <div id="catalog-lookback-wrap">
   <label for="catalog_lookback_days">Event names from the last</label>
   <input id="catalog_lookback_days" name="catalog_lookback_days" type="number" min="0" step="1" value="{{ config.catalog_lookback_days if config.catalog_lookback_days is not none else 90 }}"><span class="mt-unit">days</span>
-  <span class="hint">Days of events to read when listing event names. 0 means all time. This read ignores the limit above.</span>
+  <span class="hint">Days of events to read when listing event names. 0 means all time.</span>
+  {#- Shown where #scan-cap-wrap is: the limit it names exists only there. #}
+  <span class="hint" id="lookback-cap-note"{% if config.kind == "snowflake" %} hidden{% endif %}>This read is not stopped by Most a query may read.</span>
   </div>
 
   <h2>Factcat-managed tables (recommended)</h2>
@@ -467,8 +470,10 @@ form.addEventListener("input", forgetLoadedIdent, true);
 form.addEventListener("change", forgetLoadedIdent, true);
 
 function setError(text) {
-  document.getElementById("error").textContent = text || "";
-  if (text) showToast(text, "fail");
+  const el = document.getElementById("error");
+  el.textContent = "";
+  appendMarked(el, text);
+  if (text) showToast(unmarked(text), "fail");
 }
 // What did not happen, then the warehouse's or the server's reason when there is one.
 function withReason(lead, reason) {
@@ -819,6 +824,7 @@ function syncKindUi(clearIdentity) {
   document.getElementById("sf-table").hidden = !snow;
   document.getElementById("bq-advanced").hidden = snow;
   document.getElementById("scan-cap-wrap").hidden = snow;
+  document.getElementById("lookback-cap-note").hidden = snow;
   document.getElementById("write-bq-wrap").hidden = snow;
   document.getElementById("write-sf-wrap").hidden = !snow;
   syncSnowflakeAuthUi();
@@ -1147,7 +1153,7 @@ function paintEventTimeLayout() {
       t.appendChild(fcSql(part.field));
       t.appendChild(document.createTextNode(", not "));
       t.appendChild(fcSql(mapped));
-      t.appendChild(document.createTextNode(", so date filters read the whole table. Check that this is when each event happened."));
+      t.appendChild(document.createTextNode(", so date filters read the whole table. Charts still work."));
     } else if (verdict === "ingestion") {
       t.appendChild(document.createTextNode("Partitioned by ingestion time, not "));
       t.appendChild(fcSql(mapped));
@@ -1221,7 +1227,7 @@ function paintEntityCluster(cluster, box) {
   if (pos > 2) {
     appendAdvice(box, (t) => {
       t.appendChild(fcSql(entityCol));
-      t.appendChild(document.createTextNode(" is cluster key " + pos + ", so filters on it read less only when the query also filters the keys before it."));
+      t.appendChild(document.createTextNode(" is cluster key " + pos + ", so filters on it read less only when the query also filters the keys before it. Charts still work."));
     });
   }
 }
@@ -1368,7 +1374,7 @@ function paintClusterNote(cluster) {
   if (cluster.status === "no_key" && eventBox) {
     const p = document.createElement("span");
     p.className = "hint";
-    p.textContent = "No clustering key. Date filters often still read less, because rows usually arrive in time order. Event filters usually do not.";
+    p.textContent = "This table has no clustering key, so event filters usually do not make a query read less. Date filters often still do, because rows usually arrive in time order.";
     eventBox.appendChild(p);
     if (tableBox && mappedIsView()) {
       const copy = document.createElement("span");
@@ -1550,7 +1556,8 @@ async function requestWriteAccess() {
       : document.getElementById("write-access-hint-bq");
     if (!el) return;
     if (!data.ok) {
-      el.textContent = data.error || "Could not check write permissions.";
+      el.textContent = "";
+      appendMarked(el, data.error || "Could not check write permissions.");
       return;
     }
     if (data.status === "ok") {
@@ -1631,7 +1638,7 @@ function paintJobAccess(data) {
     ];
   } else if (data.status === "error") {
     parts = ["Could not check whether this login can run queries: "
-      + (data.error || "the check failed").replace(/[.\s]+$/, "")
+      + unmarked(data.error || "the check failed").replace(/[.\s]+$/, "")
       + ". Saving continues; the first chart will say if it cannot."];
   } else {
     return;
@@ -1975,11 +1982,11 @@ function managedSetStatus(text, fail, pause) {
   managedStatus.classList.toggle("callout", failing);
   managedStatus.textContent = "";
   if (!text) return;
-  if (!failing) { managedStatus.textContent = text; return; }
+  if (!failing) { appendMarked(managedStatus, text); return; }
   const p = document.createElement("p");
-  p.textContent = managedUnreadable
+  appendMarked(p, managedUnreadable
     ? "Could not read Factcat's tables: " + text.replace(/[.\s]+$/, "") + ". This list may be out of date, and Drop is paused until it reads."
-    : text;
+    : text);
   managedStatus.appendChild(p);
 }
 let managedListLoading = false;

@@ -685,8 +685,8 @@ rows and does not re-query. **Most a query may
 read (GB)** is set in Setup for BigQuery (default 10 GB on the job). Snowflake has no
 byte estimate; that chrome is hidden. When a BigQuery estimate exceeds the cap,
 **Run** is disabled and a **Run over the limit** tickbox appears beside it; the
-estimate reads `~24 GB / 10 GB limit`. Override takes no number — it removes the
-cap rather than raising it to one. It is never written to `.factcat.json`, so it
+estimate reads `~24 GB / 10 GB limit`. Run over the limit takes no number — it removes
+the limit rather than raising it. It is never written to `.factcat.json`, so it
 is gone next start; while it stays ticked it keeps applying, and the tickbox
 stays visible so it can be cleared. A query that outran its estimate and was
 rejected by BigQuery offers the same tickbox, using the figures BigQuery

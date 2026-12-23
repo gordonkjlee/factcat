@@ -3,6 +3,7 @@
 {% block extra_head %}
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="/static/catalog.js"></script>
+  <script src="/static/marked.js"></script>
   <script src="/static/save.js"></script>
   <script src="/static/reports.js"></script>
 {% endblock %}
@@ -3151,20 +3152,6 @@ function effectiveChartType(n) {
 // estimate) and the line under the run row. Business register only:
 // cost, reason, next-run cost; never the mechanism.
 let managedBuildLabels = [];
-// Server copy marks column labels with backticks (the house SQL-chrome
-// convention); render them as code.fc-sql, never as literal backticks.
-function appendMarked(el, text) {
-  String(text || "").split(/(`[^`]+`)/g).forEach((part) => {
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-      const code = document.createElement("code");
-      code.className = "fc-sql";
-      code.textContent = part.slice(1, -1);
-      el.appendChild(code);
-    } else if (part) {
-      el.appendChild(document.createTextNode(part));
-    }
-  });
-}
 // A run's note outranks an estimate's for the query it ran: it is the only
 // place a rebuilt index is reported. An estimate for another query lifts the hold.
 var runNoteKey = null;

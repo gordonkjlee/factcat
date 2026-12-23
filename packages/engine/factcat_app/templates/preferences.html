@@ -149,8 +149,9 @@
 <form id="f" class="prefs-form">
   <div class="prefs-head">
     <h1>User Preferences</h1>
-    {%- set fc_to = "Switch to light theme" if prefs.theme == "dark" else "Switch to dark theme" %}
-    <button type="button" id="theme-btn" data-theme="{{ prefs.theme or 'light' }}" data-to-light="Switch to light theme" data-to-dark="Switch to dark theme" title="{{ fc_to }}" aria-label="{{ fc_to }}">
+    {%- set fc_switch = {"light": "Switch to light theme", "dark": "Switch to dark theme"} %}
+    {%- set fc_to = fc_switch.light if prefs.theme == "dark" else fc_switch.dark %}
+    <button type="button" id="theme-btn" data-theme="{{ prefs.theme or 'light' }}" data-to-light="{{ fc_switch.light }}" data-to-dark="{{ fc_switch.dark }}" title="{{ fc_to }}" aria-label="{{ fc_to }}">
       <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
         <circle cx="12" cy="12" r="4"/>
         <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
