@@ -9,6 +9,7 @@ Mutations that must fail:
 - the field's own typing reaches the page (``stopPropagation`` off the field's input and change)
   -> test_typing_a_zone_does_not_save_until_one_is_picked, test_typing_a_dataset_does_not_save
 - a blank row drawn with no height -> test_a_blank_row_is_a_full_line
+- a disabled Setup field drawn like a live one -> test_a_disabled_setup_list_is_a_disabled_field
 """
 
 from __future__ import annotations
@@ -201,6 +202,11 @@ def test_a_disabled_setup_list_is_a_disabled_field(new_page, base_url):
     page = s.page
     assert page.is_disabled("#table_name")
     assert field(page, "#table_name").is_disabled()
+    # And it looks it: the same fill as Setup's disabled selects, not the white of a live field.
+    fills = page.evaluate("""() => [document.querySelector("#table_name + .fc-combo .fc-combo-input"),
+      document.getElementById("table_name"), document.getElementById("project")]
+      .map((el) => getComputedStyle(el).backgroundColor)""")
+    assert fills[0] == fills[1] != fills[2], fills
     assert s.errors == []
 
 
