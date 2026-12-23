@@ -671,9 +671,11 @@ timestamps. Chart type is Auto (bar when there are one or two points, else
 line), Line, Area, or Bar. **Format** on the chart sets the **Axis** number
 format (the y-axis only), the **Values** format (data labels, tooltips and the
 table), the y **Scale** (Linear, Log₁₀, or Log, keeps zero (asinh);
-only where values sit changes, the numbers shown stay real), data labels, and
-grid (major / major+minor). Copy and PNG sit
-beside it. The title updates only after a successful Run (unless you have
+only where values sit changes, the numbers shown stay real), data labels,
+grid (major / major+minor), and the **Legend**: Auto, Show or Hide, at the top,
+right or bottom, ordered largest first, smallest first, A to Z or Z to A. Each
+event's lines stay together, and reordering never changes a line's colour.
+Copy and PNG sit beside it, and the PNG draws the legend where the chart shows it. The title updates only after a successful Run (unless you have
 edited it). Next to **Run**, a dry-run **bytes scanned** estimate (free; not billed)
 updates when the scan would change. The 10 GB cap is Factcat's
 `maximum_bytes_billed` on the job, not a GCP project default. Exact unique
