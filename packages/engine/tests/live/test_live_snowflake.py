@@ -152,26 +152,64 @@ def test_cross_adapter_shapes_run_on_an_empty_table(adapter, live_config, index)
 # another zone so a bound that reads the session's zone keeps the wrong rows.
 EVENT_TIME_CASES = {
     "instant-after-time": (
-        "instant", "TIMESTAMP_TZ",
+        {"event_time_tz": "instant"}, "TIMESTAMP_TZ",
         {"op": "after", "value": "2026-05-18", "value_time": "14:00"},
         ["2026-05-18 11:30:00 +0000", "2026-05-18 12:30:00 +0000",
          "2026-05-18 13:30:00 +0200", "2026-05-18 14:30:00 +0200"],
         ["2026-05-18 12:30", "2026-05-18 12:30"],
     ),
     "instant-is-day": (
-        "instant", "TIMESTAMP_TZ",
+        {"event_time_tz": "instant"}, "TIMESTAMP_TZ",
         {"op": "is", "value": "2026-05-18"},
         ["2026-05-17 21:30:00 +0000", "2026-05-17 22:30:00 +0000",
          "2026-05-18 21:30:00 +0000", "2026-05-18 22:30:00 +0000"],
         ["2026-05-17 22:30", "2026-05-18 21:30"],
     ),
+    "ltz-after-time": (
+        {"event_time_tz": "instant"}, "TIMESTAMP_LTZ",
+        {"op": "after", "value": "2026-05-18", "value_time": "14:00"},
+        ["2026-05-18 11:30:00 +0000", "2026-05-18 12:30:00 +0000",
+         "2026-05-18 20:30:00 +0000"],
+        ["2026-05-18 12:30", "2026-05-18 20:30"],
+    ),
+    "epoch-is-day": (
+        {"event_time_epoch": "milliseconds"}, "NUMBER",
+        {"op": "is", "value": "2026-05-18"},
+        ["2026-05-17 21:30:00", "2026-05-17 22:30:00",
+         "2026-05-18 21:30:00", "2026-05-18 22:30:00"],
+        ["2026-05-17 22:30", "2026-05-18 21:30"],
+    ),
     "utc-after-time": (
-        "utc", "TIMESTAMP_NTZ",
+        {"event_time_tz": "utc"}, "TIMESTAMP_NTZ",
         {"op": "after", "value": "2026-05-18", "value_time": "14:00"},
         ["2026-05-18 11:30:00", "2026-05-18 12:30:00", "2026-05-18 20:30:00"],
         ["2026-05-18 12:30", "2026-05-18 20:30"],
     ),
+    # Wall clock in New York (UTC-4 in May): 14:00 in Berlin is 08:00 there.
+    "new-york-after-time": (
+        {"event_time_tz": "America/New_York"}, "TIMESTAMP_NTZ",
+        {"op": "after", "value": "2026-05-18", "value_time": "14:00"},
+        ["2026-05-18 07:30:00", "2026-05-18 08:30:00", "2026-05-18 13:00:00"],
+        ["2026-05-18 08:30", "2026-05-18 13:00"],
+    ),
 }
+
+# Each stored value shown as written: an instant in UTC, an epoch as its UTC time.
+SHOW_AS_WRITTEN = {
+    "TIMESTAMP_TZ": "CONVERT_TIMEZONE('UTC', occurred_at)",
+    "TIMESTAMP_LTZ": "CONVERT_TIMEZONE('UTC', occurred_at)",
+    "TIMESTAMP_NTZ": "occurred_at",
+    "NUMBER": "TO_TIMESTAMP_NTZ(occurred_at, 3)",
+}
+
+
+def _literal(typ: str, value: str) -> str:
+    if typ == "NUMBER":
+        from datetime import datetime, timezone
+
+        at = datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+        return str(int(at.timestamp() * 1000))
+    return f"'{value}'"
 
 
 @pytest.mark.parametrize("session_zone", ["America/Los_Angeles", "Asia/Tokyo"])
@@ -179,19 +217,18 @@ EVENT_TIME_CASES = {
 def test_an_event_time_filter_keeps_the_rows_of_the_reporting_zone(adapter, case, session_zone):
     """Runs the generated filter over literal rows, so no table is read or
     written. The kept rows must not depend on the session's TIMEZONE."""
-    tz_kind, typ, row, stored, kept = EVENT_TIME_CASES[case]
-    form = {"kind": "snowflake", "event_time": "occurred_at", "event_time_tz": tz_kind,
+    mapping, typ, row, stored, kept = EVENT_TIME_CASES[case]
+    form = {"kind": "snowflake", "event_time": "occurred_at", **mapping,
             "reporting_timezone": "Europe/Berlin",
             "filters": [{"column": "occurred_at", "type": typ, **row}]}
     where = _filters_from_form(form)
     select = splice_placeholders(
         transpile(f"SELECT occurred_at FROM t WHERE {where}", "snowflake"), "snowflake"
     )
-    values = ", ".join(f"('{v}')" for v in stored)
-    utc = "CONVERT_TIMEZONE('UTC', occurred_at)" if typ == "TIMESTAMP_TZ" else "occurred_at"
+    values = ", ".join(f"({_literal(typ, v)})" for v in stored)
     sql = (
         f"WITH t AS (SELECT column1::{typ} AS occurred_at FROM VALUES {values}) "
-        f"SELECT TO_VARCHAR({utc}, 'YYYY-MM-DD HH24:MI') AS v "
+        f"SELECT TO_VARCHAR({SHOW_AS_WRITTEN[typ]}, 'YYYY-MM-DD HH24:MI') AS v "
         f"FROM ({select}) ORDER BY 1"
     )
     ctx = _open_connection(**adapter._connect_kwargs())

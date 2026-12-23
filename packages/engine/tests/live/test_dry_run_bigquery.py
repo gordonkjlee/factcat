@@ -28,8 +28,11 @@ from factcat.warehouses import (
     is_missing_relation,
 )
 from factcat_app import managed
+from factcat._emit import transpile
+from factcat.dialects import splice_placeholders
 from tests.test_filter_date_parts import DATE_PART_VALUES, HOUR_PARTS
 from factcat_app.query import (
+    _filters_from_form,
     event_name_cache_census_sql,
     event_name_cache_read_sql,
     event_name_cache_rebuild_sql,
@@ -374,6 +377,27 @@ EVENT_TIME_FILTERS = {
                       "value_time": "09:00", "value_to_time": "17:30"},
     "is-day": {"op": "is", "value": "2026-05-18"},
 }
+
+
+@pytest.mark.parametrize("tz", ["utc", "America/New_York", "reporting"])
+@pytest.mark.parametrize("shape", list(EVENT_TIME_FILTERS))
+def test_a_datetime_event_time_filter_dry_runs(tz, shape, live, sqlglot_warnings):
+    """A DATETIME event time, over a literal row so the sandbox's own type does
+    not matter: a converted TIMESTAMP compared with a DATETIME bound is refused."""
+    _ready("bigquery", live)
+    form = {"kind": "bigquery", "event_time": "occurred_at", "event_time_tz": tz,
+            "reporting_timezone": "Europe/Berlin",
+            "filters": [{"column": "occurred_at", "type": "DATETIME",
+                         **EVENT_TIME_FILTERS[shape]}]}
+    sql = splice_placeholders(
+        transpile(
+            "SELECT 1 AS n FROM (SELECT TIMESTAMP '2026-05-18 15:00:00' AS occurred_at) "
+            f"WHERE {_filters_from_form(form)}",
+            "bigquery",
+        ),
+        "bigquery",
+    )
+    _dry(live, sql, sqlglot_warnings)
 
 
 @pytest.mark.parametrize("kind", list(ADAPTERS))

@@ -246,6 +246,13 @@ TIME_OF_DAY: dict[tuple[str, str], str] = {
         "OCCURRED_AT > DATETIME(TIMESTAMP(CAST('2026-05-18 14:00:00' AS DATETIME), "
         "'EUROPE/BERLIN'))"
     ),
+    ("bigquery", "America/New_York"): (
+        "OCCURRED_AT > DATETIME(TIMESTAMP(CAST('2026-05-18 14:00:00' AS DATETIME), "
+        "'EUROPE/BERLIN'), 'AMERICA/NEW_YORK')"
+    ),
+    ("bigquery", "reporting"): (
+        "OCCURRED_AT > CAST(CAST('2026-05-18 14:00:00' AS DATETIME) AS DATETIME)"
+    ),
 }
 
 
