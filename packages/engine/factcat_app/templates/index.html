@@ -874,13 +874,11 @@ function entityWord() {
 }
 // The sentences are the server's (FILTER_UI.explain); the page fills in the
 // entity, the event name and N only.
-function anEntity(word) {
-  return (/^(?:[aeio]|u(?![sn]i|s|r))/i.test(word) ? "an " : "a ") + word;
-}
 function explainFill(text, words) {
   const w = entityWord();
+  const an = ENTITY_WORDS.an_one;
   const fill = Object.assign({
-    entity: w, an_entity: anEntity(w), An_entity: anEntity(w).replace(/^a/, "A"),
+    entity: w, an_entity: an, An_entity: an.replace(/^a/, "A"),
   }, words || {});
   return String(text == null ? "" : text).replace(/\{(\w+)\}/g, (m, k) => (k in fill ? String(fill[k]) : m));
 }

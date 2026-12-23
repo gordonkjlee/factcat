@@ -316,8 +316,11 @@ def entity_plural(singular: str) -> str:
 
 
 def with_article(word: str) -> str:
-    """"a" or "an" before a word, by its first letters, any case."""
-    return ("an " if re.match(r"(?:[aeio]|u(?![sn]i|s|r))", word, re.I) else "a ") + word
+    """"a" or "an" before a word, by its first letters, any case; nothing before no word."""
+    if not word:
+        return ""
+    vowel = re.match(r"(?:[ai]|e(?!u)|o(?!ne)|u(?![sn]i|s|r|u))", word, re.I)
+    return ("an " if vowel else "a ") + word
 
 
 def entity_words(cfg: dict[str, Any]) -> dict[str, Any]:

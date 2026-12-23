@@ -4051,6 +4051,14 @@ def _singular(word: str) -> str:
     return word
 
 
+def _retention_labelled(form: dict[str, Any]) -> bool:
+    """Whether the screen's entities carry a label, or are named by their id column."""
+    src = retention_source(form)
+    if src["mode"] == "setup":
+        return bool(entity_words(form)["labelled"])
+    return bool(str(src.get("entity_label_plural") or "").strip())
+
+
 def retention_entity_one(form: dict[str, Any]) -> str:
     """One of them, in a sentence: Setup's singular label, or another table's plural less its s."""
     src = retention_source(form)
@@ -4400,6 +4408,10 @@ def retention_caption(
     one clock reading."""
     sf = retention_source_form(form)
     who = retention_entities(form)
+    # An id column is one name: "Every account_id that ... was", never re-cased.
+    labelled = _retention_labelled(form)
+    head = who if labelled else f"Every {who}"
+    none = who.lower() if labelled else who
     first = date.fromisoformat(str(days["range_first"]))
     last = date.fromisoformat(str(days["range_last"])) if days.get("range_last") else today
     if first == last:
@@ -4422,7 +4434,7 @@ def retention_caption(
     elif _retention_entry_column(form, sf, event_time) != event_time:
         verb = ["started" + filtered(start)]
     else:
-        verb = ["were first seen" + filtered(start)]
+        verb = [("were" if labelled else "was") + " first seen" + filtered(start)]
     grouping = retention_grouping(form)
     grouped = (
         f"week starting {_week_start(form).capitalize()}" if grouping == "week" else grouping
@@ -4452,12 +4464,12 @@ def retention_caption(
         tail.append(" Because later returns count too, a finished period can still rise.")
     return {
         "caption": _segments(
-            f"{who} that ", *verb, f" {when}, grouped by {grouped}. ",
+            f"{head} that ", *verb, f" {when}, grouped by {grouped}. ",
             retention_entity_one(form)[:1].upper() + retention_entity_one(form)[1:],
             " counts in a period if " if rmode == "sql" else " comes back in a period if ",
             *rule, " after it started (24-hour days).", *tail,
         ),
-        "empty": _segments(f"No {who.lower()} ", *verb, f" {when}."),
+        "empty": _segments(f"No {none} ", *verb, f" {when}."),
     }
 
 

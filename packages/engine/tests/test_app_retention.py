@@ -557,6 +557,35 @@ def test_caption_names_entry_grouping_rule_and_marks():
     assert all("sql" not in seg for seg in got["caption"])
 
 
+@pytest.mark.parametrize(("extra", "caption", "empty"), [
+    ({}, "Accounts that were first seen between 1 Nov and 30 Nov, grouped by week starting Monday. An account comes back",
+     "No accounts were first seen between 1 Nov and 30 Nov."),
+    ({"entity_label": ""}, "Every account_id that was first seen between 1 Nov and 30 Nov, grouped by week starting Monday. "
+     "An account_id comes back", "No account_id was first seen between 1 Nov and 30 Nov."),
+    ({"entity_label": "", "entity": "ACCOUNT_ID"}, "Every ACCOUNT_ID that was first seen between 1 Nov and "
+     "30 Nov, grouped by week starting Monday. An ACCOUNT_ID comes back", "No ACCOUNT_ID was first seen between 1 Nov and 30 Nov."),
+], ids=["labelled", "unlabelled", "upper-case column"])
+def test_the_retention_caption_reads_as_a_sentence(extra, caption, empty):
+    """An id column is one name, spelled as mapped. Mutation: drop "Every", put back
+    "were" for a column, or lower-case the empty state's column -> red."""
+    form = _form(retention_start={"mode": "any"}, **extra)
+    days = {"range_first": "2026-11-01", "range_last": "2026-11-30"}
+    got = retention_caption(form, days, [], date(2026, 11, 30))
+    assert _plain(got["caption"]).startswith(caption), _plain(got["caption"])
+    assert _plain(got["empty"]) == empty
+
+
+@pytest.mark.parametrize(("word", "an"), [
+    ("account_id", "an account_id"), ("user_id", "a user_id"), ("uuid", "a uuid"),
+    ("eu_customer", "a eu_customer"), ("one_id", "a one_id"), ("ID", "an ID"), ("", ""),
+])
+def test_one_article_rule(word, an):
+    """Mutation: drop the uu, eu or one exceptions, or the empty-word guard -> red."""
+    from factcat_app.config import with_article
+
+    assert with_article(word) == an
+
+
 def test_caption_on_another_table_carries_the_sql_as_its_own_segment():
     form = _other(retention_cohort_bucket="month")
     days = {"range_first": "2026-06-01", "range_last": None}

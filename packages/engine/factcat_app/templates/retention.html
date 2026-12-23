@@ -333,6 +333,7 @@ const TYPE_SETS = {{ type_sets|tojson }};
 const SETUP_ENTITIES = {{ fc_entities|tojson }};
 {%- set fc_words = entity_words(config) %}
 const SETUP_ENTITY = {{ ((fc_words.one | lower) if fc_words.labelled else fc_words.one)|tojson }};
+const SETUP_AN = {{ fc_words.an_one|tojson }};
 const SETUP_EVENT_TIME = {{ (config.event_time or "")|tojson }};
 const TABLE_PARTS = {{ table_steps.parts|tojson }};
 const TABLE_PART_IDS = new Set(TABLE_PARTS.map((step) => step.id));
@@ -419,8 +420,14 @@ function singularToOne(word) {
   if (/s$/.test(word) && !/ss$/.test(word)) return word.slice(0, -1);
   return word;
 }
+// Another table's words are typed here; config.with_article is the same rule, change them together.
 function anEntityOne(word) {
-  return (/^(?:[aeio]|u(?![sn]i|s|r))/i.test(word) ? "an " : "a ") + word;
+  if (!word) return "";
+  return (/^(?:[ai]|e(?!u)|o(?!ne)|u(?![sn]i|s|r|u))/i.test(word) ? "an " : "a ") + word;
+}
+// Setup's table: the server's own words.
+function anEntityHere() {
+  return otherTable() ? anEntityOne(entityOne()) : SETUP_AN;
 }
 function entityOne() {
   if (!otherTable()) return SETUP_ENTITY;
@@ -767,7 +774,8 @@ function cardIncomplete(c) {
 }
 // The server says the same; this keeps Run and the estimate quiet until it would.
 function cardsIncomplete() {
-  const one = anEntityOne(entityOne());
+  // No id column picked yet: the sentence drops the noun rather than read "a ".
+  const one = anEntityHere() || "it";
   if (cardIncomplete(readCard(returnEl))) return "Pick what brings " + one + " back.";
   if (cardIncomplete(readCard(startEl))) return "Pick what starts " + one + ".";
   return "";
@@ -800,7 +808,7 @@ function syncCards() {
   });
   if (!otherTable()) fillEntryTime();
   const one = entityOne();
-  document.getElementById("start-title-text").textContent = "Starts when " + anEntityOne(one);
+  document.getElementById("start-title-text").textContent = one ? "Starts when " + anEntityHere() : "Starts when";
   const startHint = document.getElementById("start-hint-text");
   // Another date is offered only when the table has one; an entry already chosen shows its picker.
   const otherDates = !otherTable() && entryEl.options.length > 1;
@@ -809,9 +817,8 @@ function syncCards() {
   document.getElementById("entry-time-open").hidden = !otherDates || showPicker;
   if (otherTable()) {
     const at = source.entry_time || source.event_time;
-    startHint.textContent = at
-      ? "Each " + one + " counts once, from its first " + at + "."
-      : "Pick a table above.";
+    startHint.textContent = !at ? "Pick a table above."
+      : one ? "Each " + one + " counts once, from its first " + at + "." : "Pick an Entity above.";
   } else {
     startHint.textContent = "Each " + one + " counts once, from the first time it ever did this.";
   }

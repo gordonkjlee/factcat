@@ -5,6 +5,7 @@ Mutations that must fail:
 - leave Retention's SETUP_ENTITY blank without a label -> test_retention_names_the_id_column
 - put back "Entities" in Retention's entitiesWord -> test_another_unlabelled_table_names_its_id_column
 - read the hidden inputs again in pluralWord (label, no plural) -> test_events_words_agree_with_a_label_and_no_plural
+- let Retention say "a " before no id column -> test_another_table_with_no_id_column_drops_the_noun
 - start Funnel's caption with the bare id column -> test_the_funnel_caption_reads_as_a_sentence[unlabelled]
 """
 
@@ -97,4 +98,21 @@ def test_events_words_agree_with_a_label_and_no_plural(new_page, base_url):
       return {uniques: text("uniques"), active: text("active_7"), one: entityWord(), many: pluralWord()};
     }""")
     assert got == {"uniques": "Unique Kids", "active": "Weekly active kids", "one": "kid", "many": "kids"}
+    assert s.errors == []
+
+
+def test_another_table_with_no_id_column_drops_the_noun(new_page, base_url):
+    source = {**OTHER_SOURCE, "entity_label_plural": "", "entity": ""}
+    s = Screen(new_page, base_url, "retention", retention_source=source,
+               retention_return={"mode": "event", "event": "", "filters": [], "sql": ""})
+    page = s.page
+    assert page.text_content("#start-title-text") == "Starts when"
+    assert page.inner_text("#start-hint-text") == "Pick an Entity above."
+    assert page.evaluate("cardsIncomplete()") == "Pick what brings it back."
+    assert s.errors == []
+
+
+def test_setup_table_takes_the_servers_article(new_page, base_url):
+    s = Screen(new_page, base_url, "retention", entity="uuid", entity_label="", entity_label_plural="")
+    assert s.page.text_content("#start-title-text") == "Starts when a uuid"
     assert s.errors == []
