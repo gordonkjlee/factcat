@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from pathlib import Path
 
 import pytest
 
 from factcat.warehouses import is_missing_relation
-from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection, table_stats
+from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection, list_columns, table_stats
 from factcat_app.query import connection_from_form, events_sql_from_form
 
 CONFIG_ENV = "FACTCAT_SF_LIVE_CONFIG"
@@ -158,3 +159,24 @@ def test_table_stats_reads_a_table_and_names_a_missing_one(live_config):
     with pytest.raises(Exception) as missing:
         table_stats(**conn, table="FC_NO_SUCH_TABLE")
     assert is_missing_relation(missing.value), str(missing.value)
+
+
+def test_a_name_with_underscores_is_found_by_its_like_pattern(adapter, live_config):
+    """Factcat's own tables (fc_event_names, fc_column_index) have underscores,
+    which the LIKE pattern escapes; the escape must still match the name on
+    Snowflake. Reads a scratch table in the write destination, then drops it."""
+    database = str(live_config.get("write_database") or "").strip()
+    schema = str(live_config.get("write_schema") or "").strip()
+    if not (database and schema):
+        pytest.skip(f"{CONFIG_ENV} has no write destination")
+    name = f"FC_TS_PROBE_{uuid.uuid4().hex[:8].upper()}"
+    fq = f'"{database}"."{schema}"."{name}"'
+    conn = {**connection_from_form(live_config), "database": database, "schema": schema}
+    adapter.run(f"CREATE TABLE {fq} (event_name STRING)")
+    try:
+        stats = table_stats(**conn, table=name.lower())
+        relation = list_columns(**conn, table=name)["relation"]
+    finally:
+        adapter.run(f"DROP TABLE IF EXISTS {fq}")
+    assert stats["kind"] == "table" and stats["rows"] == 0
+    assert relation["name"] == name and relation["kind"] == "table"
