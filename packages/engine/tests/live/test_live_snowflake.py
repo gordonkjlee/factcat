@@ -19,8 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from factcat._emit import transpile
-from factcat.dialects import splice_placeholders
+from factcat._emit import elapsed_days, transpile
+from factcat.dialects import splice_elapsed_operands, splice_placeholders
 from factcat.warehouses import is_missing_relation
 from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection, list_columns, table_stats
 from factcat_app.layout import job_access_from_form, write_access_from_form
@@ -622,3 +622,33 @@ def test_a_range_in_hours_keeps_the_same_rows_in_every_session_zone(
 def _berlin_hour(at: datetime) -> datetime:
     local = at.astimezone(ZoneInfo("Europe/Berlin")).replace(tzinfo=None)
     return local.replace(minute=0, second=0, microsecond=0)
+
+
+@pytest.mark.parametrize("session_zone", ["America/Los_Angeles", "Asia/Tokyo"])
+def test_a_date_entry_is_midnight_utc_whatever_the_session_zone(adapter, session_zone):
+    """Retention's elapsed clock from a DATE entry to a zoned event reads the
+    DATE as midnight UTC, as BigQuery does. Literal rows only: nothing is read
+    from a table or written."""
+    days = splice_elapsed_operands(
+        transpile(f"SELECT {elapsed_days('d', 'e', 'snowflake')} AS n FROM t", "snowflake"),
+        "snowflake",
+    )
+    sql = (
+        "WITH t AS (SELECT CAST('2026-05-18' AS DATE) AS d, column1::TIMESTAMP_TZ AS e, "
+        "column2 AS k FROM VALUES ('2026-05-18 20:00:00 +0000', 1), "
+        "('2026-05-19 03:00:00 +0000', 2), ('2026-05-19 01:00:00 +0200', 3)) "
+        f"SELECT n FROM ({days.replace('FROM t', ', k FROM t')}) ORDER BY k"
+    )
+    ctx = _open_connection(**adapter._connect_kwargs())
+    try:
+        cur = ctx.cursor()
+        try:
+            cur.execute(f"ALTER SESSION SET TIMEZONE = '{session_zone}'")
+            cur.execute(sql)
+            got = [r[0] for r in cur.fetchall()]
+        finally:
+            cur.close()
+    finally:
+        ctx.close()
+    # 20 hours, 27 hours, and 23 hours (01:00 at +02:00 is 23:00 UTC).
+    assert got == [0, 1, 0], sql

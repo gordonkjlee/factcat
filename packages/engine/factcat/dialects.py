@@ -40,9 +40,10 @@ window functions. These constructs do not survive cleanly:
    in milliseconds (Trino and Presto refuse microseconds). Postgres is the
    exception: sqlglot's difference casts both operands to a naive TIMESTAMP,
    which reads a TIMESTAMPTZ as wall clock in the session zone, so the
-   difference there is taken between two epochs. Known gap: on Snowflake a
-   DATE meets a zoned timestamp at the session zone's midnight, while
-   BigQuery reads it as midnight UTC.
+   difference there is taken between two epochs. Snowflake's ``DATEDIFF``
+   would meet a DATE or a wall-clock ``entity_time`` and a zoned timestamp
+   in the session's zone, so each operand there goes through an epoch and a
+   DATE or wall clock is read as UTC, as on BigQuery.
 10. **ISO week of year.** DuckDB has no ``ISOWEEK`` specifier; its ISO week is
    ``EXTRACT(WEEK)``, which sqlglot passes to BigQuery as the Sunday-based
    ``WEEK``, and ``weekofyear`` becomes a BigQuery function that does not exist.
@@ -885,10 +886,18 @@ ELAPSED_OPERAND = "factcat_elapsed_operand"
 
 
 def elapsed_operand(expr: str, dialect: str) -> str:
-    """One side of an elapsed-time difference. On BigQuery a DATE becomes
-    midnight UTC; elsewhere nothing is added here."""
+    """One side of an elapsed-time difference. On BigQuery and Snowflake a
+    DATE becomes midnight UTC and a wall clock is read as UTC; elsewhere
+    nothing is added here."""
     if dialect == "bigquery":
         return f"CAST({expr} AS TIMESTAMP)"
+    if dialect == "snowflake":
+        # DATEDIFF meets a DATE and an instant in the session's zone; an epoch has
+        # none. The DATEADD makes a DATE a timestamp, which the epoch part needs.
+        return (
+            "TO_TIMESTAMP_NTZ(DATE_PART(EPOCH_MILLISECOND, "
+            f"DATEADD(MILLISECOND, 0, {expr})), 3)"
+        )
     return expr
 
 

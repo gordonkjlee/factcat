@@ -486,10 +486,17 @@ def test_retention_elapsed_clock_uses_a_unit_every_dialect_accepts(dialect):
         assert "MICROSECOND" not in sql and "NANOSECOND" not in sql
 
 
-def test_snowflake_elapsed_days_keep_the_operands_and_count_milliseconds():
-    """Pins Snowflake's shape: no operand cast, a millisecond DATEDIFF."""
+def test_snowflake_elapsed_days_read_each_operand_through_an_epoch():
+    """DATEDIFF meets a DATE and a zoned timestamp at the session zone's
+    midnight (seen on a live account), so each operand goes through an epoch
+    and a DATE is midnight UTC, as on BigQuery.
+    Mutation: drop the Snowflake branch of ``elapsed_operand`` -> red."""
     sql = "".join(retention_sql(RETENTION, dialect="snowflake").split()).upper()
-    assert "DATEDIFF(MILLISECOND,C.COHORT_TS,B.FC_EVENT_TS)" in sql
+    operand = "TO_TIMESTAMP_NTZ(DATE_PART(EPOCH_MILLISECOND,DATEADD(MILLISECOND,0,{})),3)"
+    assert (
+        f"DATEDIFF(MILLISECOND,{operand.format('C.COHORT_TS')},"
+        f"{operand.format('B.FC_EVENT_TS')})"
+    ) in sql
 
 
 def test_postgres_elapsed_days_subtract_epochs_with_no_naive_cast():
