@@ -425,7 +425,7 @@ function syncCostGate() {
   const blocked = capBlocked();
   document.getElementById("cap-override").hidden =
     !CAPABILITIES.has("scan_cap")
-    || (!blocked && !estimatePending && !document.getElementById("override_cap").checked);
+    || (!blocked && !document.getElementById("override_cap").checked);
   document.getElementById("run").disabled = !MAPPING_READY || runInFlight || blocked;
 }
 function setEstimatePending(on) {

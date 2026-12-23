@@ -13,6 +13,7 @@ Mutations that must fail:
 - colours as loose buttons, not a radio group -> test_the_colours_are_a_radio_group_with_one_tab_stop
 - a lower row's colours left below the list's fold -> test_a_lower_rows_colours_open_in_view
 - arrows that choose as they move -> test_arrowing_across_colours_moves_no_other_line
+- a focus ring wider than the gap between colours less a neighbour's own outward paint (an outline or outer shadow), or the palette's padding -> test_a_focused_colours_ring_clears_its_neighbours
 """
 
 from __future__ import annotations
@@ -289,4 +290,51 @@ def test_arrowing_across_colours_moves_no_other_line(new_page, base_url):
     assert page.evaluate("document.activeElement.dataset.c") == "3"
     assert page.evaluate(COLOURS) == before
     assert page.evaluate("() => Object.values(seriesColors).some((e) => e.picked)") is False
+    assert ev.errors == []
+
+
+_RING = r"""() => {
+  const reach = (el) => {
+    const cs = getComputedStyle(el);
+    let out = cs.outlineStyle === "none" ? 0 : parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset);
+    for (const m of cs.boxShadow.matchAll(/rgba?\([^)]*\)\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+([\d.]+)px\s+(-?[\d.]+)px(\s+inset)?/g)) {
+      if (!m[5]) out = Math.max(out, Math.max(Math.abs(+m[1]), Math.abs(+m[2])) + +m[3] + +m[4]);
+    }
+    return out;
+  };
+  const grow = (el) => {
+    const r = el.getBoundingClientRect(), d = reach(el);
+    return {left: r.left - d, right: r.right + d, top: r.top - d, bottom: r.bottom + d};
+  };
+  const el = document.activeElement, ring = reach(el), out = grow(el);
+  // A neighbour's own outward paint (an outline or outer shadow) counts as much as its box.
+  const hits = [...el.parentElement.children].filter((b) => b !== el).filter((b) => {
+    const n = grow(b);
+    return n.left < out.right && n.right > out.left && n.top < out.bottom && n.bottom > out.top;
+  }).map((b) => b.dataset.c);
+  const clip = document.getElementById("line-colour-list").getBoundingClientRect();
+  const clipped = out.left < clip.left || out.right > clip.right || out.top < clip.top || out.bottom > clip.bottom;
+  return {c: el.dataset.c, checked: el.getAttribute("aria-checked"), ring, hits, clipped};
+}"""
+
+
+def test_a_focused_colours_ring_clears_its_neighbours(new_page, base_url):
+    """The ring is drawn under the neighbouring colours and their own markings, so
+    one wider than the gap is cut by them; the list scrolls, so it clips one past
+    its own edge. Team's current colour is 2: 1, 3 and 12 sit beside it."""
+    ev = _open(new_page, base_url)
+    page = ev.page
+    _run(ev, THREE)
+    _open_colours(page, "team")
+    page.focus('#line-colour-list li[data-name="team"] .palette-swatch[aria-checked="true"]')
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("ArrowRight")
+    seen = [page.evaluate(_RING)]
+    for key in ("ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", "ArrowRight", "Home", "End", "ArrowUp"):
+        page.keyboard.press(key)
+        seen.append(page.evaluate(_RING))
+    assert [s["c"] for s in seen] == ["2", "1", "2", "12", "2", "3", "0", "19", "9"]
+    assert seen[0]["checked"] == "true" and seen[0]["ring"] > 0, seen[0]
+    for s in seen:
+        assert s["ring"] > 0 and not s["hits"] and not s["clipped"], s
     assert ev.errors == []
