@@ -8,6 +8,10 @@ Mutations that must fail:
 - a screen's list left native (its entry dropped from that page's ``fcComboboxes``) -> that screen's test
 - the field's own typing reaches the page (``stopPropagation`` off the field's input and change)
   -> test_typing_a_zone_does_not_save_until_one_is_picked, test_typing_a_dataset_does_not_save
+- a default with an empty value worded as a prompt ("the event's own time", "The timestamp")
+  -> test_retention_cards_and_the_start_date_take_typing, test_another_tables_parts_and_zone_take_typing
+- the zone row centred, so its label drops to the middle of an open list
+  -> test_another_tables_parts_and_zone_take_typing
 - a blank row drawn with no height -> test_a_blank_row_is_a_full_line
 - a disabled Setup field drawn like a live one -> test_a_disabled_setup_list_is_a_disabled_field
 """
@@ -22,7 +26,7 @@ import pytest
 
 from .combo import field, pick
 from .test_report_layout import MAPPING as SCREEN_MAPPING
-from .test_report_layout import Screen, _Fake
+from .test_report_layout import OTHER_SOURCE, Screen, _Fake
 from .test_setup_job_access import BQ, _open as _open_setup, every_driver_counts_as_installed  # noqa: F401
 
 pytestmark = pytest.mark.ui
@@ -131,13 +135,70 @@ def test_retention_cards_and_the_start_date_take_typing(new_page, base_url):
     page.keyboard.press("Enter")
     assert page.input_value(ret) == "report_shared"
     page.click("#entry-time-open")
-    pick(page, "#entry-time", "trial_started_at")
+    # The default is a real choice with an empty value: worded as a mode, it stays first while typing.
+    field(page, "#entry-time").click()
+    page.keyboard.type("trial")
+    assert _options(page, "#entry-time") == ["(the event's own time)", "trial_started_at"]
+    page.keyboard.press("Enter")
+    assert page.input_value("#entry-time") == "trial_started_at"
     assert s.saved("retention_start", lambda st: st["event"] == "invoice_closed" and st["entry_time"] == "trial_started_at")
     s.open()
     assert field(page, start).input_value() == "invoice_closed"
     assert field(page, ret).input_value() == "report_shared"
     assert page.input_value("#entry-time") == "trial_started_at"
     assert field(page, "#entry-time").input_value() == "trial_started_at"
+    assert s.errors == []
+
+
+WALLCLOCK_SOURCE = {
+    **OTHER_SOURCE, "event_time_tz": "UTC",
+    "columns": [{"name": "subscription_id", "type": "STRING"}, {"name": "paid_at", "type": "DATETIME"},
+                {"name": "renewed_at", "type": "DATETIME"}, {"name": "status", "type": "STRING"}],
+    "lists": {"dataset": ["analytics", "billing", "billing_archive", "crm", "finance"], "table_name": ["payments"]},
+}
+ZONE_ROW = """() => { const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+  return {label: r("#src-tz-wrap label").top, field: r("#src-tz + .fc-combo .fc-combo-input").top}; }"""
+
+
+def test_another_tables_parts_and_zone_take_typing(new_page, base_url):
+    s = _screen(new_page, base_url, "retention", retention_source=WALLCLOCK_SOURCE)
+    page = s.page
+    assert page.is_visible("#src-tz + .fc-combo")
+    # Started at's default is a mode row too: it stays while typing.
+    field(page, "#src-entry").click()
+    page.keyboard.type("renew")
+    assert _options(page, "#src-entry") == ["(the timestamp)", "renewed_at"]
+    page.keyboard.press("Escape")
+    closed = page.evaluate(ZONE_ROW)
+    _listen(page, "#src-tz")
+    field(page, "#src-tz").click()
+    opened = page.evaluate(ZONE_ROW)
+    # The label keeps its place on the field's line whether the list is open or not.
+    assert abs((opened["label"] - opened["field"]) - (closed["label"] - closed["field"])) <= 0.5, (closed, opened)
+    page.keyboard.type("tokyo")
+    assert _count(page, "#src-tz").endswith(" time zones") and _options(page, "#src-tz") == ["Asia/Tokyo"]
+    page.keyboard.press("Enter")
+    assert page.input_value("#src-tz") == "Asia/Tokyo" and page.evaluate("window.__heard") == 1
+    assert s.saved("retention_source", lambda src: src.get("event_time_tz") == "Asia/Tokyo")
+    _filter_then_pick(page, "#src-dataset", "arch", "datasets", "billing_archive")
+    # A second search straight after a pick, in the field that still has focus.
+    pick(page, "#src-dataset", "crm")
+    assert s.saved("retention_source", lambda src: src.get("dataset") == "crm")
+    assert s.errors == []
+
+
+def test_another_tables_fields_fit_the_narrowest_panel(new_page, base_url):
+    s = _screen(new_page, base_url, "retention", retention_source=WALLCLOCK_SOURCE)
+    page = s.page
+    page.evaluate("() => document.getElementById('f').style.setProperty('--fc-config-col', '256px')")
+    page.wait_for_timeout(200)
+    got = page.evaluate("""() => { const panel = document.querySelector(".filters");
+      const edge = panel.getBoundingClientRect().left + panel.clientWidth - parseFloat(getComputedStyle(panel).paddingRight);
+      return {edge, fields: [...document.querySelectorAll("#source-box .fc-combo")].filter((b) => !b.hidden)
+        .map((b) => [b.previousElementSibling.id, b.getBoundingClientRect().width, b.getBoundingClientRect().right])}; }""")
+    assert len(got["fields"]) == 6, got
+    assert all(right <= got["edge"] + 0.5 for _, _, right in got["fields"]), got
+    assert all(width >= 60 for _, width, _ in got["fields"]), got
     assert s.errors == []
 
 

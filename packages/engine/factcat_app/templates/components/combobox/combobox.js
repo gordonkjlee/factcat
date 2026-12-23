@@ -216,7 +216,10 @@ function fcCombobox(select, words) {
   input.addEventListener("focus", () => input.select());
   // Typing is a search, not an edit: the page hears only the select, so a search never autosaves.
   ["input", "change"].forEach((type) => input.addEventListener(type, (e) => e.stopPropagation()));
-  input.addEventListener("input", () => {
+  input.addEventListener("input", (e) => {
+    // The first key after a pick starts a new search: Chrome can drop the name's selection under a
+    // second click on the field, and the key would then be typed into the middle of the name.
+    if (!typed && e.inputType === "insertText" && e.data) input.value = e.data;
     typed = true;
     if (open) render();
     else openList();

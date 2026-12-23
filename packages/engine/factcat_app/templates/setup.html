@@ -239,7 +239,7 @@
 
   <h2>Columns</h2>
   <label for="entity">Who did it (id column) <span id="entity-loading" class="loading" hidden aria-label="Loading"></span> <span id="entity-checking" class="layout-checking" hidden>Checking what id filters read…</span> <button type="button" class="linkish catalog-refresh" data-catalog="_columns" hidden>Refresh</button></label>
-  <select id="entity" name="entity" required disabled>
+  <select id="entity" name="entity" disabled>
     <option value=""></option>
     {% if config.entity %}<option value="{{ config.entity }}" selected>{{ config.entity }}</option>{% endif %}
   </select>
@@ -262,7 +262,7 @@
   </div>
   <input type="hidden" name="entity_label" id="entity_label" value="{{ config.entity_label or 'User' }}">
   <label for="event_time">When it happened <span id="event_time-loading" class="loading" hidden aria-label="Loading"></span> <span id="event-time-checking" class="layout-checking" hidden>Checking what date filters read…</span> <button type="button" class="linkish" id="event-time-check" hidden>Check what date filters read</button></label>
-  <select id="event_time" name="event_time" required disabled>
+  <select id="event_time" name="event_time" disabled>
     <option value=""></option>
     {% if config.event_time %}<option value="{{ config.event_time }}" selected>{{ config.event_time }}</option>{% endif %}
   </select>
