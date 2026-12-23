@@ -691,12 +691,72 @@ def test_the_panel_edge_resizes_and_folds_from_the_keyboard(new_page, base_url, 
     assert page.locator(".filters").is_hidden()
     # Folded, the hairline is gone, so the tab must show where the focus is.
     assert page.evaluate("getComputedStyle(document.getElementById('config-toggle')).outlineStyle") == "solid"
-    assert page.get_attribute("#col-divider", "aria-valuenow") is None
+    assert page.get_attribute("#col-divider", "aria-valuenow") == "0"
     assert page.get_attribute("#col-divider", "aria-valuetext") == "Folded"
     cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_collapsed") is True)
     assert cfg[prefix + "layout_config_collapsed"] is True
     page.keyboard.press("Home")
     assert page.locator(".filters").is_visible()
+    assert s.errors == []
+
+
+EDGE_TAB_ORDER = ["col-divider", "config-toggle", "config-collapse", "config-default", "config-wide", "config-side"]
+SEPARATOR = """() => { const sep = document.getElementById("col-divider");
+  const panel = document.getElementById(sep.getAttribute("aria-controls"));
+  return {children: sep.childElementCount,
+    focusable: sep.querySelectorAll("button, a, input, select, textarea, [tabindex]").length,
+    insideSeparator: [...document.querySelectorAll(".col-handle button")].filter((b) => b.closest('[role="separator"]')).length,
+    controlsPanel: !!panel && panel.classList.contains("filters"),
+    min: sep.getAttribute("aria-valuemin"), max: sep.getAttribute("aria-valuemax"), now: sep.getAttribute("aria-valuenow"),
+    text: sep.getAttribute("aria-valuetext"), cap: configColMax(),
+    width: Math.round(document.querySelector(".filters").getBoundingClientRect().width)}; }"""
+
+
+@pytest.mark.parametrize("side", ("left", "right"))
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_the_panel_edge_is_a_bare_separator_with_its_buttons_beside_it(new_page, base_url, screen, side):
+    """The separator holds no buttons, its value is the panel's width, and Tab
+    goes separator, fold, then the width buttons. Mutations: put the handle back
+    inside ``#col-divider``; stop setting ``aria-valuenow`` when folded; drop
+    ``syncDividerValue()`` from ``setConfigWidth``; tab the width buttons before
+    the fold -> red."""
+    prefix = "" if screen == "events" else screen + "_"
+    s = _open(new_page, base_url, screen, layout_config_side=side, **{prefix + "layout_config_px": 320})
+    page = s.page
+    seen = page.evaluate(SEPARATOR)
+    assert seen["children"] == 0 and seen["focusable"] == 0 and seen["insideSeparator"] == 0, seen
+    assert seen["controlsPanel"], seen
+    assert (seen["min"], seen["max"], seen["now"], seen["text"]) == ("0", str(seen["cap"]), "320", None), seen
+    # Every way the width changes moves the value with it: arrow, drag, a width button, fold.
+    page.focus("#col-divider")
+    page.keyboard.press("ArrowLeft" if side == "right" else "ArrowRight")
+    seen = page.evaluate(SEPARATOR)
+    assert seen["now"] == str(seen["width"]) == "336", seen
+    d = page.locator("#col-divider").bounding_box()
+    x, y = d["x"] + d["width"] / 2, d["y"] + 40
+    page.mouse.move(x, y)
+    page.mouse.down()
+    for step in range(1, 5):
+        page.mouse.move(x + (10 * step if side == "left" else -10 * step), y)
+    page.mouse.up()
+    seen = page.evaluate(SEPARATOR)
+    assert seen["now"] == str(seen["width"]) and seen["width"] > 336, seen
+    page.evaluate("document.getElementById('config-wide').click()")
+    seen = page.evaluate(SEPARATOR)
+    assert seen["now"] == str(seen["width"]) and seen["width"] > 400, seen
+    page.evaluate("document.getElementById('config-collapse').click()")
+    seen = page.evaluate(SEPARATOR)
+    assert (seen["now"], seen["text"]) == ("0", "Folded"), seen
+    page.evaluate("document.getElementById('config-default').click()")
+    seen = page.evaluate(SEPARATOR)
+    assert seen["now"] == str(seen["width"]) and seen["text"] is None, seen
+    # The Tab key, pressed for real, walks the edge in order.
+    page.focus("#col-divider")
+    order = [page.evaluate("document.activeElement.id")]
+    for _ in EDGE_TAB_ORDER[1:]:
+        page.keyboard.press("Tab")
+        order.append(page.evaluate("document.activeElement.id"))
+    assert order == EDGE_TAB_ORDER, order
     assert s.errors == []
 
 

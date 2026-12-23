@@ -14,10 +14,10 @@
     .filters { background: var(--fc-snow); padding: 1.25rem; border-right: 1px solid var(--fc-line); overflow-y: auto; min-height: 0; grid-column: 1; grid-row: 1; }
     /* A select is as wide as its longest option: a long column name must not leave the panel. */
     .filters select, .filters input { max-width: 100%; }
-    .col-divider { grid-column: 2; grid-row: 1; }
+    .col-edge { grid-column: 2; grid-row: 1; }
     .results { grid-column: 3; grid-row: 1; }
-    .col-divider {
-      cursor: col-resize;
+    /* The edge holds the separator and, beside it, the buttons: a separator's children are not announced. */
+    .col-edge {
       position: relative;
       width: 9px;
       margin-left: -5px;
@@ -28,6 +28,9 @@
       touch-action: none;
       min-height: 0;
     }
+    .col-divider { position: absolute; inset: 0; cursor: col-resize; }
+    /* Shrinks with the edge, so the toggle inside it is squeezed and centred exactly as a direct child would be. */
+    .col-handle { display: flex; justify-content: center; min-width: 0; }
     .col-divider::before {
       content: "";
       position: absolute;
@@ -39,16 +42,16 @@
       background: var(--fc-ochre);
       opacity: 0;
     }
-    .col-divider:hover::before, .col-divider.dragging::before { opacity: 1; }
-    form.workspace-form.config-collapsed .col-divider {
-      cursor: default;
+    .col-edge:hover > .col-divider::before, .col-edge.dragging > .col-divider::before { opacity: 1; }
+    form.workspace-form.config-collapsed .col-edge {
       width: 1.5rem;
       margin-left: 0;
       justify-content: flex-start;
     }
+    form.workspace-form.config-collapsed .col-divider { cursor: default; }
     form.workspace-form.config-collapsed .col-divider::before { display: none; }
     /* Folded, the strip is only the tab: the results under it take their own clicks. */
-    form.workspace-form.config-collapsed .col-divider { pointer-events: none; }
+    form.workspace-form.config-collapsed .col-edge { pointer-events: none; }
     form.workspace-form.config-collapsed .col-toggle { pointer-events: auto; }
     /* A hit area from the tab to its flyout, so the pointer never crosses the click-through strip on the way. */
     form.workspace-form.config-collapsed .col-toggle::after {
@@ -81,11 +84,11 @@
       transition: opacity 0.12s ease 0.18s;
       z-index: 30;
     }
-    .col-divider:hover .col-flyout, .col-flyout:hover {
+    .col-edge:hover .col-flyout, .col-flyout:hover {
       opacity: 1;
       pointer-events: auto;
     }
-    .col-divider.dragging .col-flyout { opacity: 0; pointer-events: none; }
+    .col-edge.dragging .col-flyout { opacity: 0; pointer-events: none; }
     .col-flyout button {
       margin: 0;
       padding: 0.3rem;
@@ -126,17 +129,17 @@
     .col-divider:focus-visible { outline: none; }
     .col-divider:focus-visible::before { opacity: 1; }
     /* Folded, the hairline is gone: the tab carries the focus instead. */
-    form.workspace-form.config-collapsed .col-divider:focus-visible .col-toggle { outline: 2px solid var(--fc-ochre); outline-offset: 2px; }
+    form.workspace-form.config-collapsed .col-divider:focus-visible + .col-handle .col-toggle { outline: 2px solid var(--fc-ochre); outline-offset: 2px; }
     /* Against the window's right edge an outset ring is cut off: draw it inside. */
-    form.workspace-form.dock-right.config-collapsed .col-divider:focus-visible .col-toggle { outline-offset: -3px; }
+    form.workspace-form.dock-right.config-collapsed .col-divider:focus-visible + .col-handle .col-toggle { outline-offset: -3px; }
     /* Reached by Tab, the width buttons show as they do on hover; a mouse click's focus does not hold them open. */
-    .col-divider:focus-visible .col-flyout, .col-flyout:has(:focus-visible) { opacity: 1; pointer-events: auto; }
+    .col-divider:focus-visible + .col-handle .col-flyout, .col-flyout:has(:focus-visible) { opacity: 1; pointer-events: auto; }
     /* Docked right: the same three columns mirrored, so the divider still sits on the panel's edge. */
     form.workspace-form.dock-right { grid-template-columns: minmax(0, 1fr) 0 var(--fc-config-col, 22rem); }
     form.workspace-form.dock-right.config-collapsed { grid-template-columns: minmax(0, 1fr) 0 0; }
     form.dock-right .filters { grid-column: 3; border-right: 0; border-left: 1px solid var(--fc-line); }
     form.dock-right .results { grid-column: 1; }
-    form.workspace-form.dock-right.config-collapsed .col-divider { margin-left: -1.5rem; justify-content: flex-end; }
+    form.workspace-form.dock-right.config-collapsed .col-edge { margin-left: -1.5rem; justify-content: flex-end; }
     form.workspace-form.dock-right.config-collapsed .col-toggle {
       border-left: 1px solid var(--fc-slate);
       border-right: 0;

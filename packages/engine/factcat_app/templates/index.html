@@ -209,7 +209,7 @@
 {% block body %}
 <main class="workspace">
   <form id="f" class="workspace-form{% if config.layout_config_collapsed %} config-collapsed{% endif %}{% if config.layout_config_side == 'right' %} dock-right{% endif %}"{% if config.layout_config_px %} style="--fc-config-col: {{ config.layout_config_px }}px"{% endif %}>
-  <div class="filters">
+  <div id="query-panel" class="filters">
     <h1>Events</h1>
     {% if not mapping_ready %}
     <div id="needs-setup" class="callout">
