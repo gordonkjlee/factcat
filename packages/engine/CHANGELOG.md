@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.16.0](https://github.com/gordonkjlee/factcat/compare/v0.15.0...v0.16.0) (2026-12-23)
+
+
+### Features
+
+* **app:** keep each line's colour by name within a report, and let a colour be picked ([#210](https://github.com/gordonkjlee/factcat/issues/210)) ([55817ac](https://github.com/gordonkjlee/factcat/commit/55817acbac87236629d66181cc0b6fc49baa6158))
+* **app:** let the Events chart's y axis be log or a log that keeps zero ([#189](https://github.com/gordonkjlee/factcat/issues/189)) ([7c47592](https://github.com/gordonkjlee/factcat/commit/7c475920818d007e689c7483092b1b90dc0c017f))
+* **app:** show, place and order the Events chart's legend ([#205](https://github.com/gordonkjlee/factcat/issues/205)) ([080336b](https://github.com/gordonkjlee/factcat/commit/080336bb4aeff59c1c7b8caf706762e5708d1483))
+* **app:** type to filter the long dropdowns on Events ([#209](https://github.com/gordonkjlee/factcat/issues/209)) ([d14104e](https://github.com/gordonkjlee/factcat/commit/d14104e3de013b05618a55747ce2471b649909c4))
+
+
+### Bug Fixes
+
+* **app:** decide Funnel's "may still convert" from the window the query uses ([#193](https://github.com/gordonkjlee/factcat/issues/193)) ([d4389cd](https://github.com/gordonkjlee/factcat/commit/d4389cd894af8e383e2dcfaf4576aa2bc213170c))
+* **app:** give Snowflake columns their filters, and filter a non-event timestamp in UTC on both warehouses ([#201](https://github.com/gordonkjlee/factcat/issues/201)) ([a82862d](https://github.com/gordonkjlee/factcat/commit/a82862d3e41dde0d2fd771e958358920c82ee45b))
+* **app:** keep the query panel's buttons out of its resize separator, so screen readers reach them ([#211](https://github.com/gordonkjlee/factcat/issues/211)) ([a7c6a0d](https://github.com/gordonkjlee/factcat/commit/a7c6a0d7fb0eb890f1e2f5210d455a6721672470))
+* **app:** mark a week or month the range cuts short as partial, and name its days ([#207](https://github.com/gordonkjlee/factcat/issues/207)) ([9926937](https://github.com/gordonkjlee/factcat/commit/9926937c589a68a443fe9259864f3e81038b56eb))
+* **app:** price a change made just before Run ([#196](https://github.com/gordonkjlee/factcat/issues/196)) ([c552511](https://github.com/gordonkjlee/factcat/commit/c55251139f646170d43fbf0137c02a2087a5add8))
+* **app:** refuse a chart before Run touches the index ([#192](https://github.com/gordonkjlee/factcat/issues/192)) ([be3dbd0](https://github.com/gordonkjlee/factcat/commit/be3dbd027bbc5f72441dcef5175a41887057db02))
+* **app:** save Setup's picker lists one list at a time ([#195](https://github.com/gordonkjlee/factcat/issues/195)) ([27f8b9d](https://github.com/gordonkjlee/factcat/commit/27f8b9d0038769e05e464972e124aab640f1c9d3))
+* **app:** say what Retention, Events and Reports mean in plain, whole sentences ([#191](https://github.com/gordonkjlee/factcat/issues/191)) ([91ad1fa](https://github.com/gordonkjlee/factcat/commit/91ad1fa6c6cee4b76af6183fb995c0af70f499e5))
+* **app:** say what Setup, Preferences, Funnel and run messages mean in plain, whole sentences ([#208](https://github.com/gordonkjlee/factcat/issues/208)) ([996e5c6](https://github.com/gordonkjlee/factcat/commit/996e5c6f59f9b15f0a56561dc37b320feeecf99f))
+* **app:** sit the Preferences costume cats in the same cream disc as every other cat ([#204](https://github.com/gordonkjlee/factcat/issues/204)) ([7a0e8b7](https://github.com/gordonkjlee/factcat/commit/7a0e8b7445014be03b02ce27848afcff96e11dcd))
+* **dialects:** compare event-time filters and range edges at the right instant on Snowflake, and on BigQuery DATETIME ([#198](https://github.com/gordonkjlee/factcat/issues/198)) ([c86b7d3](https://github.com/gordonkjlee/factcat/commit/c86b7d35a1ba48630a02732afce6b567251da2d6))
+* **dialects:** keep a Snowflake event time an instant, so reports count in the reporting zone ([#206](https://github.com/gordonkjlee/factcat/issues/206)) ([06b0648](https://github.com/gordonkjlee/factcat/commit/06b064841cfefd1eac93b627701721096d227720))
+* **dialects:** read a DATE or wall-clock entry time as UTC on Snowflake, as on BigQuery ([#203](https://github.com/gordonkjlee/factcat/issues/203)) ([230f94b](https://github.com/gordonkjlee/factcat/commit/230f94bf0e3ba76a4edfdc895868f9f4dc5983ca))
+* **dialects:** refuse an unconverted zone in the fallback period start, and honour Sunday weeks ([#194](https://github.com/gordonkjlee/factcat/issues/194)) ([ea63199](https://github.com/gordonkjlee/factcat/commit/ea63199fcd5f3570053d5268a9db9d0d5892f8eb))
+* **engine:** read a managed table's size on Snowflake ([#199](https://github.com/gordonkjlee/factcat/issues/199)) ([b42c9f8](https://github.com/gordonkjlee/factcat/commit/b42c9f8c632d8f49f99deb8f9669485335946bc5))
+* **engine:** read Snowflake's automatic clustering, and say a live tier tests Snowflake ([#200](https://github.com/gordonkjlee/factcat/issues/200)) ([1333cb8](https://github.com/gordonkjlee/factcat/commit/1333cb8f2d6fab3ed8466efbe823e30820e4c000))
+
 ## [0.15.0](https://github.com/gordonkjlee/factcat/compare/v0.14.0...v0.15.0) (2026-12-22)
 
 
