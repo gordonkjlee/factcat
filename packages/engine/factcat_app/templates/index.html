@@ -2272,9 +2272,8 @@ const reportStrip = fcReportStrip({
 {% include "components/estimate-chip/estimate-chip.js" %}
 let estimateGen = 0;
 // True from the moment an estimate is sent until it settles. The cap
-// override is offered while it is true: until the answer lands we do not
-// know the query is under the cap, and an owner who knows it is not should
-// be able to pre-authorise instead of waiting for a refusal round trip.
+// override waits for a figure over the cap: offered beside "Estimating…" it
+// reads as a verdict the page has not reached.
 let estimatePending = false;
 function setEstimatePending(on) {
   if (estimatePending === !!on) return;
@@ -2330,7 +2329,6 @@ function syncCostGate() {
   document.getElementById("cap-override").hidden =
     !CAPABILITIES.has("scan_cap")
     || (!blocked
-        && !estimatePending
         && volumeCapBlock !== estimateKey(payload())
         && !document.getElementById("override_cap").checked);
   document.getElementById("run").disabled =

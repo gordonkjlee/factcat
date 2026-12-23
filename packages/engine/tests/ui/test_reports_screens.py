@@ -41,6 +41,7 @@ import pytest
 from factcat_app import reports
 from factcat_app.config import TITLE_KEYS, load
 
+from .combo import pick
 from .test_report_layout import MAPPING as SCREEN_MAPPING
 from .test_report_layout import OTHER_SOURCE, Screen, _Fake
 from .test_reports import _list, _row, _settle, _stored, _strip, _wait_state
@@ -278,11 +279,11 @@ FUNNEL_CONTROLS = [
     ("no limit", lambda p: p.click("#no-limit")),
     ("chart title", lambda p: (p.fill("#chart-title", "Typed"), p.press("#chart-title", "Tab"))),
     ("reset title", lambda p: p.click("#reset-title")),
-    ("step event", lambda p: p.select_option(".step:first-child .step-event", "workspace_created")),
-    ("add step", lambda p: (p.click("#add-step"), p.select_option(".step:last-child .step-event", "signup_completed"))),
+    ("step event", lambda p: pick(p, ".step:first-child .step-event", "workspace_created")),
+    ("add step", lambda p: (p.click("#add-step"), pick(p, ".step:last-child .step-event", "signup_completed"))),
     ("move step", lambda p: p.click(".step:first-child .step-down")),
     ("remove step", lambda p: p.click(".step:last-child .step-remove")),
-    ("add filter", lambda p: (p.click(".step:first-child .add-card-filter"), p.select_option(".step:first-child .filter-line .filter-column", "plan"), p.fill(".step:first-child .filter-line .filter-value", "pro"), p.press(".step:first-child .filter-line .filter-value", "Tab"))),
+    ("add filter", lambda p: (p.click(".step:first-child .add-card-filter"), pick(p, ".step:first-child .filter-line .filter-column", "plan"), p.fill(".step:first-child .filter-line .filter-value", "pro"), p.press(".step:first-child .filter-line .filter-value", "Tab"))),
     ("filter value", lambda p: (p.fill(".step:first-child .filter-line .filter-value", "team"), p.press(".step:first-child .filter-line .filter-value", "Tab"))),
     ("filter operator", lambda p: p.select_option(".step:first-child .filter-line .filter-op", index=1)),
     ("step as SQL", lambda p: p.click(".step:last-child .step-mode")),
@@ -298,10 +299,10 @@ RETENTION_CONTROLS = [
     ("group cohorts by", lambda p: p.select_option("#cohort_bucket", "month")),
     ("chart title", lambda p: (p.fill("#chart-title", "Typed"), p.press("#chart-title", "Tab"))),
     ("reset title", lambda p: p.click("#reset-title")),
-    ("start event", lambda p: p.select_option("#card-start .card-pick", "workspace_created")),
-    ("entry time", lambda p: (p.click("#entry-time-open"), p.select_option("#entry-time", "signed_up_at"))),
-    ("start filter", lambda p: (p.click("#card-start .add-card-filter"), p.select_option("#card-start .filter-line .filter-column", "plan"), p.fill("#card-start .filter-line .filter-value", "pro"), p.press("#card-start .filter-line .filter-value", "Tab"))),
-    ("retained event", lambda p: p.select_option("#card-return .card-pick", "invoice_paid")),
+    ("start event", lambda p: pick(p, "#card-start .card-pick", "workspace_created")),
+    ("entry time", lambda p: (p.click("#entry-time-open"), pick(p, "#entry-time", "signed_up_at"))),
+    ("start filter", lambda p: (p.click("#card-start .add-card-filter"), pick(p, "#card-start .filter-line .filter-column", "plan"), p.fill("#card-start .filter-line .filter-value", "pro"), p.press("#card-start .filter-line .filter-value", "Tab"))),
+    ("retained event", lambda p: pick(p, "#card-return .card-pick", "invoice_paid")),
     ("retained as SQL", lambda p: (p.click("#card-return .card-mode"), p.fill("#card-return .card-sql", "offset_days > 0"), p.press("#card-return .card-sql", "Tab"))),
     ("another table", lambda p: p.click("#source-other")),
     ("entity label", lambda p: (p.fill("#src-label", "Subscriptions"), p.press("#src-label", "Tab"))),

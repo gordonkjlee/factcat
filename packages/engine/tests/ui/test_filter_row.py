@@ -52,9 +52,9 @@ MAPPING = {
 }
 SCREENS = {
     "funnel": {"host": ".step:first-child .step-filters", "add": ".step:first-child .step-filters > .add-card-filter",
-               "event": ".step:first-child .step-event", "save": "/api/funnel/save"},
+               "event": ".step:first-child .step-event + .fc-combo", "save": "/api/funnel/save"},
     "retention": {"host": "#card-start .card-filters", "add": "#card-start .card-filters > .add-card-filter",
-                  "event": "#card-start .card-pick", "save": "/api/retention/save"},
+                  "event": "#card-start .card-pick + .fc-combo", "save": "/api/retention/save"},
 }
 
 
@@ -133,6 +133,14 @@ def _open(new_page, base_url, screen, filters=(), mapping=None, vocab="plain") -
     return s
 
 
+def _pick_column(row, name):
+    """Pick a column as a person does: click the row's column field, type its name, press Enter."""
+    row.locator(".fc-combo-input").click()
+    row.page.keyboard.type(name)
+    row.page.keyboard.press("Enter")
+    assert row.locator(".filter-column").input_value() == name
+
+
 @pytest.mark.parametrize("screen", SCREENS)
 def test_the_column_list_names_each_columns_type(new_page, base_url, screen):
     s = _open(new_page, base_url, screen)
@@ -140,7 +148,9 @@ def test_the_column_list_names_each_columns_type(new_page, base_url, screen):
     labels = row.locator(".filter-column option").all_inner_texts()
     assert "amount (FLOAT64)" in labels and "signup_date (DATE)" in labels and "plan (STRING)" in labels
     assert labels[-1] == "SQL expression…"
-    assert s.page.evaluate("document.activeElement.classList.contains('filter-column')")
+    # Focus lands in the type-to-filter field that stands for the new row's column list.
+    assert s.page.evaluate("""(host) => document.activeElement
+      === [...document.querySelectorAll(host + " .filter-line")].pop().querySelector(".fc-combo-input")""", s.host)
     assert s.errors == []
 
 
@@ -148,7 +158,7 @@ def test_the_column_list_names_each_columns_type(new_page, base_url, screen):
 def test_a_numeric_column_gives_a_number_input(new_page, base_url, screen):
     s = _open(new_page, base_url, screen)
     row = s.add()
-    row.locator(".filter-column").select_option("amount")
+    _pick_column(row, "amount")
     assert row.locator(".filter-value").get_attribute("type") == "number"
     ops = row.locator(".filter-op option").all_inner_texts()
     assert "at least (≥)" in ops and "contains" not in ops
@@ -159,7 +169,7 @@ def test_a_numeric_column_gives_a_number_input(new_page, base_url, screen):
 def test_a_date_column_offers_date_parts_and_a_period_picker(new_page, base_url, screen):
     s = _open(new_page, base_url, screen)
     row = s.add()
-    row.locator(".filter-column").select_option("signup_date")
+    _pick_column(row, "signup_date")
     part = row.locator(".filter-part")
     assert part.is_visible()
     assert row.locator(".filter-value").get_attribute("type") == "date"
@@ -175,7 +185,7 @@ def test_a_date_column_offers_date_parts_and_a_period_picker(new_page, base_url,
 def test_a_list_operator_makes_pills(new_page, base_url, screen):
     s = _open(new_page, base_url, screen)
     row = s.add()
-    row.locator(".filter-column").select_option("country")
+    _pick_column(row, "country")
     row.locator(".filter-op").select_option("is_any_of")
     box = row.locator(".filter-pills-input")
     for value in ("GB", "US"):
@@ -222,7 +232,7 @@ EDITS = [
      lambda f: f[2]["values"] == ["US", "DE"]),
     ("date part", lambda row: row(1).locator(".filter-part").select_option("month"),
      lambda f: f[1]["date_part"] == "month"),
-    ("column", lambda row: row(0).locator(".filter-column").select_option("plan"), lambda f: f[0]["column"] == "plan"),
+    ("column", lambda row: _pick_column(row(0), "plan"), lambda f: f[0]["column"] == "plan"),
     ("row removed", lambda row: row(4).locator(".filter-remove").click(), lambda f: len(f) == 4),
 ]
 
@@ -325,7 +335,7 @@ TWINS = {"plan": ("STRING", "VARCHAR"), "seats": ("INT64", "NUMBER"),
 
 def _row_offer(s: Screen, column: str) -> tuple[list[str], list[str] | None]:
     row = s.add()
-    row.locator(".filter-column").select_option(column)
+    _pick_column(row, column)
     ops = row.locator(".filter-op option").all_inner_texts()
     part = row.locator(".filter-part")
     parts = part.locator("option").all_inner_texts() if part.is_visible() else None

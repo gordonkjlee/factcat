@@ -23,6 +23,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from .combo import pick
+
 pytestmark = pytest.mark.ui
 
 SCREENS = ("funnel", "retention")
@@ -237,7 +239,7 @@ def test_funnel_steps_add_move_and_remove(new_page, base_url):
     page.click("#add-step")
     assert steps.count() == 3
     assert page.locator(".step-remove:visible").count() == 3
-    steps.nth(2).locator(".step-event").select_option("workspace_created")
+    pick(page, "#steps > .step:nth-child(3) .step-event", "workspace_created")
     steps.nth(2).locator(".step-up").click()
     assert [steps.nth(i).locator(".step-event").input_value() for i in range(3)] == [
         "signup_completed", "workspace_created", "invoice_paid"]

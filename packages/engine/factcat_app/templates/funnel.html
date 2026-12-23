@@ -26,6 +26,7 @@
 {% include "components/cfg-section/cfg-section.css" %}
 {% include "components/event-card/event-card.css" %}
 {% include "components/filter-row/filter-row.css" %}
+{% include "components/combobox/combobox.css" %}
 {% include "components/event-card/card-shell.css" %}
 {% include "components/range-control/range-fit.css" %}
 {% include "components/run-toolbar/label-tops.css" %}
@@ -236,6 +237,12 @@ function filterEventTime() {
   return document.getElementById("event_time").value;
 }
 {% include "components/filter-row/filter-row.js" %}
+{% include "components/combobox/combobox.js" %}
+// Long lists from the warehouse take typing; short fixed ones (operators) stay native.
+fcComboboxes(form, [
+  [".step-event", { one: "event", many: "events" }],
+  [".filter-column", { one: "column", many: "columns" }],
+]);
 function setStepMode(li, mode) {
   const sql = mode === "sql" || !HAS_EVENT_COLUMN;
   li.dataset.mode = sql ? "sql" : "event";
@@ -422,7 +429,7 @@ function syncCostGate() {
   const blocked = capBlocked();
   document.getElementById("cap-override").hidden =
     !CAPABILITIES.has("scan_cap")
-    || (!blocked && !estimatePending && !document.getElementById("override_cap").checked);
+    || (!blocked && !document.getElementById("override_cap").checked);
   document.getElementById("run").disabled = !MAPPING_READY || runInFlight || blocked;
 }
 function setEstimatePending(on) {
