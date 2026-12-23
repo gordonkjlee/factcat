@@ -442,7 +442,8 @@ def _today_sql(form: dict[str, Any]) -> str:
 
 
 def _as_event_time(date_sql: str, form: dict[str, Any]) -> str:
-    """Bound an event_time column with a DATE expression in the column's type."""
+    """Bound an event_time column with a DATE (midnight) or a wall-clock TIMESTAMP
+    in the reporting zone, in the column's type."""
     tz = _reporting_timezone(form)
     kind = _event_time_kind(form)
     return f"factcat_ts_at_date({date_sql}, {_sql_string(tz)}, '{kind}')"
@@ -1861,7 +1862,8 @@ def _filter_lhs(
     ident = _ident_column(column, "filter")
     family = _filter_family(row, form)
     if _is_event_time_col(row, form) and form is not None:
-        return _event_time_lhs(ident, form), "timestamp"
+        # The chart range's pair: the column as stored against a bound in its own type.
+        return _window_time_lhs(ident, form), "timestamp"
     return ident, family
 
 
@@ -1885,7 +1887,7 @@ def _part_source(
     column = _ident_column(str(row.get("column") or ""), "filter")
     if _is_event_time_col(row, form) and form is not None:
         return column, _reporting_timezone(form), _event_time_kind(form)
-    if str(row.get("type") or "").strip().upper() == "TIMESTAMP":
+    if _is_instant_type(row, form):
         # Same zone as a plain filter on this column, whose bound is a UTC literal.
         return column, "UTC", "instant"
     return column, "UTC", "reporting"
@@ -2152,6 +2154,9 @@ def _plain_stamp(iso_date: str, time_raw: str, typ: str) -> str:
     stamp = f"{_iso_date(iso_date, 'filter')} {clock}"
     if typ == "DATETIME":
         return "DATETIME " + _sql_string(stamp)
+    if typ == "INSTANT":
+        # An offset in the literal, so no warehouse reads it in a session zone.
+        return "TIMESTAMPTZ " + _sql_string(stamp + "+00")
     return "TIMESTAMP " + _sql_string(stamp)
 
 
@@ -2162,21 +2167,25 @@ def _next_iso(iso: str) -> str:
 def _event_time_bound(form: dict[str, Any], iso_date: str, time_raw: str) -> str:
     if time_raw:
         stamp = f"{_iso_date(iso_date, 'filter')} {_parse_time_value(time_raw)}"
-        if _event_time_kind(form) == "reporting":
-            return "DATETIME " + _sql_string(stamp)
-        return (
-            f"TIMESTAMP({_sql_string(stamp)}, "
-            f"{_sql_string(_reporting_timezone(form))})"
-        )
+        return _as_event_time("TIMESTAMP " + _sql_string(stamp), form)
     return _as_event_time(_date_lit(iso_date), form)
 
 
-def _stamp_typ(row: dict[str, Any], form: dict[str, Any] | None) -> str:
+def _is_instant_type(row: dict[str, Any], form: dict[str, Any] | None) -> bool:
+    from factcat_app.catalog import type_sets
+
     raw = str(row.get("type") or "").strip().upper()
-    if raw == "DATETIME":
+    return raw in type_sets(form_kind(form or {}))["event_time_instant"]
+
+
+def _stamp_typ(row: dict[str, Any], form: dict[str, Any] | None) -> str:
+    """A bound for a column other than the event time: an instant column
+    takes a UTC instant, a wall-clock one a wall clock."""
+    raw = str(row.get("type") or "").strip().upper()
+    if _is_instant_type(row, form):
+        return "INSTANT"
+    if raw:
         return "DATETIME"
-    if raw == "TIMESTAMP":
-        return "TIMESTAMP"
     if form and _event_time_kind(form) == "reporting":
         return "DATETIME"
     return "TIMESTAMP"
@@ -3735,6 +3744,30 @@ def funnel_range_days(
         "range_first": first.isoformat(),
         "range_last": (now.date() if last is None else last).isoformat(),
     }
+
+
+def funnel_provisional(form: dict[str, Any], now: datetime) -> bool:
+    """Whether an entrant's completion window may still be open at ``now``.
+
+    The window is 24-hour days added to the moment the range closes, the
+    way the query adds them: elapsed hours for an instant, wall-clock hours
+    for a column already in the reporting zone.
+    """
+    n = funnel_window_days(form)
+    if n is None:
+        return True
+    _first, stop = _window_instants(_funnel_range_form(form), now)
+    if stop is None:
+        return True
+    if type(stop) is date:
+        stop = datetime.combine(stop, datetime.min.time(), tzinfo=now.tzinfo)
+    if _event_time_kind(form) == "reporting":
+        # A wall-clock column's hours are wall-clock hours, so its window
+        # closes on the wall clock too.
+        wall = stop.replace(tzinfo=None) + timedelta(days=n)
+        return now.replace(tzinfo=None) < wall
+    closes = stop.astimezone(timezone.utc) + timedelta(days=n)
+    return now.astimezone(timezone.utc) < closes
 
 
 def funnel_window_days(form: dict[str, Any]) -> int | None:

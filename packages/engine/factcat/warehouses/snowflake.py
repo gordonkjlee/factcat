@@ -39,8 +39,9 @@ ENTITY_TYPES = frozenset(
         "BYTEINT",
     }
 )
-# Instants: UTC storage (LTZ) or UTC + offset (TZ). Session TIMEZONE is
-# display only. TIMESTAMP_NTZ / DATETIME are wall-clock with no zone.
+# Instants: UTC storage (LTZ) or UTC + offset (TZ). Session TIMEZONE is not
+# display only: any cast between a wall clock and an instant reads it, so
+# generated SQL must not. TIMESTAMP_NTZ / DATETIME are wall-clock with no zone.
 INSTANT_TIME_TYPES = frozenset({"TIMESTAMP_TZ", "TIMESTAMP_LTZ"})
 WALLCLOCK_TIME_TYPES = frozenset({"TIMESTAMP_NTZ", "TIMESTAMP", "DATETIME"})
 TIME_TYPES = INSTANT_TIME_TYPES | WALLCLOCK_TIME_TYPES
@@ -686,10 +687,6 @@ def list_columns(
                     "type": _normalise_type(str(raw_type)),
                 }
             )
-        cur.execute(
-            f"SHOW OBJECTS LIKE {_sql_like(table)} IN SCHEMA "
-            f"{_quote_ident(database)}.{_quote_ident(schema)}"
-        )
         relation = {
             "name": table,
             "kind": "table",
@@ -698,13 +695,27 @@ def list_columns(
             "require_partition_filter": False,
             "automatic_clustering": None,
         }
-        for row in _fetch_maps(cur):
-            name = _row_get(row, "name", "table_name")
-            if str(name or "") != table:
+        # SHOW TABLES carries automatic_clustering; SHOW OBJECTS (views too) does not.
+        for show in ("TABLES", "OBJECTS"):
+            cur.execute(
+                f"SHOW {show} LIKE {_sql_like(table)} IN SCHEMA "
+                f"{_quote_ident(database)}.{_quote_ident(schema)}"
+            )
+            row = next(
+                (
+                    r
+                    for r in _fetch_maps(cur)
+                    if str(_row_get(r, "name", "table_name") or "") == table
+                ),
+                None,
+            )
+            if row is None:
                 continue
             relation = _sf_relation(
                 name=table,
-                kind=_object_kind(_row_get(row, "kind", "table_type")),
+                kind="table" if show == "TABLES" else _object_kind(
+                    _row_get(row, "kind", "table_type")
+                ),
                 cluster_by=_row_get(row, "cluster_by", "clustering_key"),
                 automatic_clustering=_row_get(
                     row, "automatic_clustering", "auto_clustering_on"
@@ -759,7 +770,7 @@ def table_stats(
         )
         cur = ctx.cursor()
         cur.execute(
-            f"SHOW TABLES LIKE '{_sql_like(table)}' IN SCHEMA "
+            f"SHOW TABLES LIKE {_sql_like(table)} IN SCHEMA "
             f"{_quote_ident(database)}.{_quote_ident(schema)}"
         )
         rows = [

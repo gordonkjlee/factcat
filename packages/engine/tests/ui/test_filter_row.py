@@ -13,6 +13,8 @@ Mutations that must fail:
   -> test_a_saved_number_reopens_in_its_box_on_events (and the saved-chip test)
 - the add control is rendered with t() instead of tHtml() -> test_the_row_speaks_the_users_wording
 - the add control goes back into the card's head row -> test_the_add_control_sits_under_the_event_it_filters
+- a Snowflake type name dropped from FILTER_UI.type_family
+  -> test_snowflake_columns_get_the_same_row_as_their_bigquery_twins
 """
 
 from __future__ import annotations
@@ -314,3 +316,43 @@ def test_the_add_control_sits_under_the_event_it_filters(new_page, base_url, scr
       return add > kids.findLastIndex((e) => e.classList.contains("filter-line"))
         && kids.slice(add + 1).every((e) => !e.classList.contains("filter-line")); }}""")
     assert s.rows().count() == 2
+
+
+# Each Snowflake type beside the BigQuery type of the same family.
+TWINS = {"plan": ("STRING", "VARCHAR"), "seats": ("INT64", "NUMBER"),
+         "renewed_at": ("TIMESTAMP", "TIMESTAMP_TZ")}
+
+
+def _row_offer(s: Screen, column: str) -> tuple[list[str], list[str] | None]:
+    row = s.add()
+    row.locator(".filter-column").select_option(column)
+    ops = row.locator(".filter-op option").all_inner_texts()
+    part = row.locator(".filter-part")
+    parts = part.locator("option").all_inner_texts() if part.is_visible() else None
+    return ops, parts
+
+
+def test_snowflake_columns_get_the_same_row_as_their_bigquery_twins(new_page, base_url):
+    """A Snowflake VARCHAR, NUMBER or TIMESTAMP_TZ column offers the operators
+    and date parts of BigQuery's STRING, INT64 and TIMESTAMP, not is-null only."""
+    offers = {}
+    for side, mapping in (("bigquery", MAPPING), ("snowflake", {
+        "kind": "snowflake", "account": "acme-demo", "user": "ANALYST", "warehouse": "DEMO_WH",
+        "database": "ANALYTICS", "schema": "MARTS", "table": "ANALYTICS.MARTS.EVENTS",
+        "private_key_path": "rsa_key.p8", "entity": "ACCOUNT_ID", "event_time": "OCCURRED_AT",
+        "event_column": "EVENT_NAME", "event_time_tz": "instant",
+        "event_names": MAPPING["event_names"], "managed_mode": "off",
+    })):
+        idx = 0 if side == "bigquery" else 1
+        cols = [{"name": "account_id" if idx == 0 else "ACCOUNT_ID", "type": ("STRING", "VARCHAR")[idx]},
+                {"name": "occurred_at" if idx == 0 else "OCCURRED_AT", "type": ("TIMESTAMP", "TIMESTAMP_TZ")[idx]},
+                {"name": "event_name" if idx == 0 else "EVENT_NAME", "type": ("STRING", "VARCHAR")[idx]}]
+        cols += [{"name": name, "type": types[idx]} for name, types in TWINS.items()]
+        base = {**mapping, "columns": cols}
+        s = _open(new_page, base_url, "funnel", mapping={**_mapping("funnel", []), **base})
+        offers[side] = {name: _row_offer(s, name) for name in TWINS}
+        assert s.errors == [], (side, s.errors)
+    for name in TWINS:
+        assert offers["snowflake"][name] == offers["bigquery"][name], name
+    ops, parts = offers["snowflake"]["renewed_at"]
+    assert parts and len(ops) > 2

@@ -421,9 +421,24 @@ def period_start_shifted(
         return f"DATEADD('{unit}', {n}, {trunc})"
     if dialect not in SUPPORTED:
         raise ValueError(f"unsupported dialect {dialect!r}")
-    # Fallback: ISO week (Monday) via date_trunc.
+    # No zone conversion is written for the remaining dialects, so only a
+    # value whose wall clock is already the reporting day can be truncated;
+    # anything else would land on the session zone's boundaries.
+    if kind == "reporting":
+        civil = expr.lower() != "current_date" or tz == "UTC"
+    else:
+        civil = kind == "utc" and tz == "UTC"
+    if not civil:
+        raise ValueError(
+            f"{dialect} cannot yet bucket by period in time zone {tz!r} "
+            f"for time kind {kind!r}"
+        )
     if unit == "day":
         trunc = f"CAST({expr} AS DATE)"
+    elif unit == "week" and week_start == "sunday":
+        # date_trunc's week is the ISO (Monday) week: a Sunday opens the next one.
+        monday = f"CAST(date_trunc('week', {date_shift(expr, '1', dialect)}) AS DATE)"
+        trunc = date_shift(monday, "-1", dialect)
     else:
         trunc = f"CAST(date_trunc('{unit}', {expr}) AS DATE)"
     if n == 0:
@@ -500,7 +515,8 @@ def as_text(expr: str, dialect: str) -> str:
 def timestamp_at_date(
     date_sql: str, dialect: str, timezone: str, time_kind: str
 ) -> str:
-    """Midnight of ``date_sql`` as an instant comparable to event_time."""
+    """``date_sql`` (a DATE, or a wall-clock TIMESTAMP) read in ``timezone``,
+    as a value comparable to event_time."""
     tz = (timezone or "UTC").strip() or "UTC"
     if not re.fullmatch(r"[A-Za-z0-9_+\-/]+", tz):
         raise ValueError("timezone must be an IANA name")
@@ -526,9 +542,11 @@ def timestamp_at_date(
             )
         return f"DATETIME(TIMESTAMP({date_sql}, '{tz}'))"
     if dialect == "snowflake":
+        # A cast to TIMESTAMP_TZ reads the wall clock in the session's zone; an
+        # epoch has no zone, so the bound is the same instant in every session.
         return (
-            f"CONVERT_TIMEZONE('{tz}', "
-            f"CAST({date_sql} AS TIMESTAMP_TZ))"
+            "TO_TIMESTAMP_TZ(DATE_PART(EPOCH_NANOSECOND, "
+            f"CONVERT_TIMEZONE('{tz}', 'UTC', CAST({date_sql} AS TIMESTAMP_NTZ))), 9)"
         )
     return f"TIMESTAMP({date_sql}, '{tz}')"
 

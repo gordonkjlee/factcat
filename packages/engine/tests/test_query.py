@@ -1506,11 +1506,11 @@ def test_event_time_filter_is_that_day():
             ],
         )
     )
-    assert "factcat_as_instant(occurred_at) >= factcat_ts_at_date(DATE '2026-08-01', 'UTC', 'utc')" in spec.where
-    assert "factcat_as_instant(occurred_at) < factcat_ts_at_date(DATE '2026-08-02', 'UTC', 'utc')" in spec.where
+    assert "occurred_at >= factcat_ts_at_date(DATE '2026-08-01', 'UTC', 'utc')" in spec.where
+    assert "occurred_at < factcat_ts_at_date(DATE '2026-08-02', 'UTC', 'utc')" in spec.where
 
 
-def test_other_timestamp_is_stored_clock():
+def test_another_timestamp_column_is_bound_by_a_utc_instant():
     spec = spec_from_form(
         _form(
             event_column="event_name",
@@ -1525,7 +1525,7 @@ def test_other_timestamp_is_stored_clock():
             ],
         )
     )
-    assert "trial_ends_at >= TIMESTAMP '2026-08-01 00:00:00'" in spec.where
+    assert "trial_ends_at >= TIMESTAMPTZ '2026-08-01 00:00:00+00'" in spec.where
     assert "factcat_as_instant(trial_ends_at)" not in spec.where
 
 
@@ -1644,7 +1644,7 @@ def test_series_event_time_filter_uses_form_clock():
         )
     )
     assert "event_name = 'started'" in spec.where
-    assert "factcat_as_instant(occurred_at) < factcat_ts_at_date(DATE '2026-08-15', 'UTC', 'utc')" in spec.where
+    assert "occurred_at < factcat_ts_at_date(DATE '2026-08-15', 'UTC', 'utc')" in spec.where
 
 
 def test_day_of_week_filter_transpiles_without_sqlglot_warning(caplog):

@@ -69,7 +69,8 @@ def _combined_table(form: dict[str, Any]) -> str:
 
 # Bumped when a cached relation's meaning changes, so a slot from an older release is read again.
 # Shape 2: Snowflake's automatic clustering is None when unread (it was False).
-RELATION_SHAPE = "2"
+# Shape 3: it is read from SHOW TABLES, so a shape-2 None may now be ON or OFF.
+RELATION_SHAPE = "3"
 
 
 def relation_fingerprint(form: dict[str, Any]) -> dict[str, str]:
