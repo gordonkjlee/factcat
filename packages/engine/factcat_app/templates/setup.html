@@ -82,7 +82,9 @@
     #extra-install { margin: 0; }
     #extra-status { flex: 1 1 100%; font-size: 0.85rem; color: var(--fc-ink-soft); min-height: 0; margin: 0; }
     #extra-status:empty { display: none; }
-    .setup-form select:disabled {
+{% include "components/combobox/combobox.css" %}
+    .setup-form select:disabled,
+    .setup-form .fc-combo-input:disabled {
       opacity: 1;
       background: var(--fc-paper);
       color: var(--fc-ink);
@@ -420,6 +422,19 @@ const eventColumnEl = document.getElementById("event_column");
 const credentialsEl = document.getElementById("credentials");
 const warehouseEl = document.getElementById("warehouse");
 const roleEl = document.getElementById("role");
+{% include "components/combobox/combobox.js" %}
+// Lists the warehouse sends take typing; the short fixed ones (warehouse kind, sign-in, mode) stay native.
+const COLUMN_WORDS = { one: "column", many: "columns" };
+fcComboboxes(form, [
+  ["#dataset, #write_dataset", { one: "dataset", many: "datasets" }],
+  ["#database, #write_database", { one: "database", many: "databases" }],
+  ["#schema, #write_schema", { one: "schema", many: "schemas" }],
+  ["#table_name", { one: "table", many: "tables" }],
+  ["#role", { one: "role", many: "roles" }],
+  ["#warehouse", { one: "warehouse", many: "warehouses" }],
+  ["#entity, #event_time, #event_column", COLUMN_WORDS],
+  ["#event_time_storage_tz", { one: "time zone", many: "time zones" }],
+]);
 const TYPE_SETS = {{ type_sets|tojson }};
 const SETUP_DOCS = {{ setup_docs_by_kind|tojson }};
 const EXTRAS = {{ extras|tojson }};

@@ -24,6 +24,8 @@
       padding: 0.3rem 0.5rem; font-size: 0.8rem; line-height: 1.3; color: var(--fc-ink);
       cursor: pointer; overflow-wrap: anywhere;
     }
+    /* A blank row (an optional field's "nothing") keeps a full line, as a native list draws it. */
+    .fc-combo-pop li[role="option"]:empty::before { content: "\00a0"; }
     .fc-combo-pop li[aria-selected="true"] { font-weight: 600; }
     .fc-combo-pop li[aria-disabled="true"] { color: var(--fc-slate); cursor: not-allowed; }
     .fc-combo-pop li.active { background: var(--fc-paper); box-shadow: inset 2px 0 0 var(--fc-ochre); }

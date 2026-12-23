@@ -26,6 +26,7 @@
 {% include "components/cfg-section/cfg-section.css" %}
 {% include "components/event-card/event-card.css" %}
 {% include "components/filter-row/filter-row.css" %}
+{% include "components/combobox/combobox.css" %}
 {% include "components/event-card/card-shell.css" %}
 {% include "components/range-control/range-fit.css" %}
 {% include "components/run-toolbar/label-tops.css" %}
@@ -42,8 +43,12 @@
     #src-tz-wrap { margin-top: 0.45rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: 0.75rem; }
     #src-tz-wrap label { margin: 0; font-size: 0.75rem; }
     #src-tz-wrap select { width: auto; margin: 0; }
+    #src-tz-wrap select + .fc-combo { flex: 1 1 12rem; }
+    #src-tz-wrap:has(> .fc-combo.open) { align-items: flex-start; }
     #source-box .hint { margin: 0.45rem 0 0; }
     #entry-time { width: auto; min-width: 0; margin: 0; padding: 0.1rem 0.3rem; font-size: 0.72rem; }
+    /* The type-to-filter field takes the line under its words: inline, its list would have no room. */
+    #entry-time + .fc-combo { margin: 0.2rem 0 0; }
     #entry-time-wrap label { display: inline; font-weight: 400; margin: 0; }
     #entry-time-open { margin: 0; font-size: inherit; }
     /* .hint sets display, so [hidden] needs its own rule here. */
@@ -685,6 +690,17 @@ function setSourceMode(mode) {
 
 // --- Cards ------------------------------------------------------------
 {% include "components/filter-row/filter-row.js" %}
+{% include "components/combobox/combobox.js" %}
+// Long lists from the warehouse take typing; short fixed ones (period, rows per) stay native.
+const COLUMN_WORDS = { one: "column", many: "columns" };
+fcComboboxes(form, [
+  [".card-pick", { one: "event", many: "events" }],
+  [".filter-column, #src-entity, #src-time, #src-entry, #entry-time", COLUMN_WORDS],
+  {%- for step in table_steps.parts %}
+  ["#src-{{ step.id }}", { one: {{ step.table_part|lower|tojson }}, many: {{ (step.table_part|lower ~ "s")|tojson }} }],
+  {%- endfor %}
+  ["#src-tz", { one: "time zone", many: "time zones" }],
+]);
 const ANY = "__any__";
 function anyLabel() {
   return hasEventList() ? "(any event)" : "(any row)";
