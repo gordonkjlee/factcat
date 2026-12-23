@@ -856,8 +856,12 @@ def test_volume_sql_from_form_compiles(kind, variant, sqlglot_warnings):
     assert not re.search(r"(?i)factcat_\w+\s*\(", sql), sql
     assert "-- safety cap, not meant to be hit" in sql
     for bad in ("TIMESTAMP(fc_event_ts,", "TIMESTAMP_MILLIS(fc_event_ts",
-                "CONVERT_TIMEZONE('Europe/Berlin', fc_event_ts"):
+                "TO_TIMESTAMP_TZ(fc_event_ts"):
         assert bad not in sql, f"{kind}/{variant}: {bad} converts the instant twice"
+    # Three arguments read Snowflake's operand as a wall clock; it is an instant.
+    assert not re.search(r"CONVERT_TIMEZONE\('[^']*',\s*'[^']*',\s*fc_event_ts", sql), (
+        f"{kind}/{variant}: reads the instant as a wall clock"
+    )
     assert sqlglot_warnings.messages == [], (
         f"sqlglot warned for {kind}: {sqlglot_warnings.messages}"
     )

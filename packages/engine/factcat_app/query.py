@@ -34,7 +34,6 @@ from factcat.warehouses.bigquery import DEFAULT_MAXIMUM_BYTES_BILLED
 from factcat.warehouses.snowflake import passphrase_from_env
 from factcat._emit import transpile
 from factcat.dialects import (
-    UNIX_KINDS,
     as_text,
     create_or_replace_relation,
     json_value_sql,
@@ -460,7 +459,7 @@ def _event_time_lhs(event_time: str, form: dict[str, Any]) -> str:
     kind = _event_time_kind(form)
     if kind == "reporting":
         return event_time
-    if kind.startswith("unix_") or "/" in kind:
+    if kind.startswith("unix_") or "/" in kind or kind == "instant":
         return f"factcat_as_instant({event_time}, '{kind}')"
     return f"factcat_as_instant({event_time})"
 
@@ -482,7 +481,7 @@ def _window_time_lhs(event_time: str, form: dict[str, Any]) -> str:
 
 def _instant_kind(kind: str) -> str:
     """The time kind of a value ``_event_time_lhs`` has already converted."""
-    return "utc" if kind in UNIX_KINDS or "/" in kind else kind
+    return "reporting" if kind == "reporting" else "instant"
 
 
 def _ps(
@@ -2704,19 +2703,10 @@ def _bucket_expr(form: dict[str, Any], grain: str) -> str:
     """
     tz = _sql_string(_reporting_timezone(form))
     kind = _event_time_kind(form)
-    # `as_instant` has already applied the column's own zone or epoch one CTE
-    # earlier, so for those two kinds the bucket must not apply it again:
-    # BigQuery rejects `TIMESTAMP(TIMESTAMP, STRING)` outright, and a DATETIME
-    # with a named zone could not chart at all. The replacement is "utc", NOT
-    # "instant", and that is a dialect fact: on BigQuery `as_instant` yields a
-    # real TIMESTAMP, but on Snowflake it yields TIMESTAMP_NTZ holding UTC
-    # wall clock. "utc" describes both - a no-op cast on BigQuery, and
-    # Snowflake's explicit CONVERT_TIMEZONE('UTC', tz, x) - whereas "instant"
-    # would send Snowflake down the single-target form that reads NTZ as
-    # SESSION-local: silently wrong numbers rather than an error.
-    # Every other kind keeps its name. "reporting" denotes wall clock the cast
-    # preserves, and "instant" is a column that was already an instant, whose
-    # single-target CONVERT_TIMEZONE is deliberate and separately tested.
+    # `as_instant` has already applied the column's own zone or epoch, so the
+    # bucket must not apply it again: it reads an instant (a TIMESTAMP on
+    # BigQuery, a TIMESTAMP_TZ on Snowflake). "reporting" keeps its name,
+    # because its wall clock was never converted.
     bucket_kind = _instant_kind(kind)
     if grain == "hour":
         return f"factcat_hour_trunc(fc_event_ts, {tz}, '{bucket_kind}')"

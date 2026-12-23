@@ -349,10 +349,19 @@ def _events_essence(form: dict[str, Any]) -> dict[str, Any]:
         "chart": [form.get("chart_type"), form.get("chart_value_format"),
                   form.get("chart_axis_format") or form.get("chart_value_format"), form.get("chart_grid"),
                   form.get("chart_y_scale") or "linear"],
+        "legend": _legend(form),
         "labels": _on(form.get("chart_labels")),
         "top_n": form.get("top_n"),
         "other": _on(form.get("include_other")),
     }
+
+
+def _legend(form: dict[str, Any]) -> list[Any]:
+    """The legend's settings, with a missing key read as its default. Where a
+    hidden legend sits means nothing; the order still orders the lines and the table."""
+    show = form.get("chart_legend") or "auto"
+    position = None if show == "hide" else form.get("chart_legend_position") or "top"
+    return [show, position, form.get("chart_legend_order") or "largest"]
 
 
 def _when(form: dict[str, Any], grain: str) -> dict[str, Any]:

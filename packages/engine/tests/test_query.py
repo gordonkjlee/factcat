@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from datetime import date
@@ -71,7 +73,7 @@ def test_does_not_default_entity_to_user_id():
 
 def test_week_bucket_uses_explicit_week_start():
     spec = spec_from_form(_form(grain="week"))
-    assert _shifted("fc_event_ts", "week") in spec.bucket
+    assert _shifted("fc_event_ts", "week", kind="instant") in spec.bucket
     sql = events_sql(spec, dialect="bigquery")
     assert "WEEK(MONDAY)" in sql.upper().replace(" ", "")
     assert "factcat_period_start_shifted" not in sql
@@ -110,7 +112,7 @@ def test_today_is_current_calendar_day():
 def test_this_week_by_day_keeps_week_window():
     spec = spec_from_form(_form(grain="day", range_mode="this", range_unit="week"))
     assert _shifted("current_date", "week") in spec.where
-    assert spec.bucket == f"CAST({_shifted('fc_event_ts', 'day')} AS DATE)"
+    assert spec.bucket == f"CAST({_shifted('fc_event_ts', 'day', kind='instant')} AS DATE)"
 
 
 def test_week_grain_this_day_bumps_to_this_week():
@@ -633,12 +635,12 @@ def test_event_value_without_column_is_rejected():
 
 def test_month_bucket_is_date_trunc_sugar():
     spec = spec_from_form(_form(grain="month"))
-    assert spec.bucket == f"CAST({_shifted('fc_event_ts', 'month')} AS DATE)"
+    assert spec.bucket == f"CAST({_shifted('fc_event_ts', 'month', kind='instant')} AS DATE)"
 
 
 def test_day_bucket_casts_to_date():
     spec = spec_from_form(_form(grain="day"))
-    assert spec.bucket == f"CAST({_shifted('fc_event_ts', 'day')} AS DATE)"
+    assert spec.bucket == f"CAST({_shifted('fc_event_ts', 'day', kind='instant')} AS DATE)"
     sql = events_sql(spec, dialect="bigquery")
     assert "DATE(CAST(fc_event_ts AS TIMESTAMP), 'UTC')" in sql.replace("`", "")
     assert "DATE_TRUNC" not in sql.upper()
@@ -1963,7 +1965,7 @@ def test_no_breakdown_when_column_blank():
 
 def test_berlin_timestamp_uses_date_in_that_zone():
     spec = spec_from_form(_form(reporting_timezone="Europe/Berlin"))
-    assert _shifted("fc_event_ts", "day", tz="Europe/Berlin") in spec.bucket
+    assert _shifted("fc_event_ts", "day", tz="Europe/Berlin", kind="instant") in spec.bucket
     sql = events_sql(spec, dialect="bigquery")
     assert "DATE(CAST(fc_event_ts AS TIMESTAMP), 'Europe/Berlin')" in sql.replace("`", "")
     assert "CURRENT_DATE('Europe/Berlin')" in sql
@@ -2691,6 +2693,11 @@ def _tz_form(kind, tz="utc", epoch="", grain="day"):
     return form
 
 
+# Snowflake's three-argument CONVERT_TIMEZONE reads its operand as a wall clock;
+# the canonical instant is a TIMESTAMP_TZ, which only the two-argument form reads.
+SF_WALL_CLOCK_SOURCE = re.compile(r"CONVERT_TIMEZONE\('[^']*',\s*'[^']*',\s*fc_event_ts")
+
+
 def test_a_zoned_or_epoch_column_is_not_converted_twice_for_the_bucket():
     """`as_instant` already applied the column's zone or epoch one CTE
     earlier, so the bucket must not apply it again. On BigQuery the second
@@ -2709,29 +2716,28 @@ def test_a_zoned_or_epoch_column_is_not_converted_twice_for_the_bucket():
                 sql = events_sql_from_form(_tz_form(dialect, tz, epoch, grain))
                 where = f"{dialect}/{label}/{grain}"
                 for bad in ("TIMESTAMP(fc_event_ts,", "TIMESTAMP_SECONDS(fc_event_ts",
-                            "TIMESTAMP_MILLIS(fc_event_ts",
-                            "CONVERT_TIMEZONE('Europe/Berlin', fc_event_ts"):
+                            "TIMESTAMP_MILLIS(fc_event_ts", "TO_TIMESTAMP_TZ(fc_event_ts"):
                     assert bad not in sql, f"{where}: {bad} converts the instant twice"
+                assert not SF_WALL_CLOCK_SOURCE.search(sql), (
+                    f"{where}: reads the instant as a wall clock"
+                )
 
 
-def test_the_bucket_normalises_only_the_kinds_as_instant_converted():
-    """"utc" is the right downstream kind, not "instant", and that is a
-    dialect fact: on BigQuery `as_instant` yields a real TIMESTAMP, but on
-    Snowflake it yields TIMESTAMP_NTZ holding UTC wall clock. "utc" reads
-    both correctly; "instant" would send Snowflake down the single-target
-    CONVERT_TIMEZONE that treats NTZ as SESSION-local - silently wrong
-    numbers rather than an error.
+def test_the_bucket_reads_every_converted_kind_as_an_instant():
+    """`as_instant` turns every kind but "reporting" into an instant: a
+    TIMESTAMP on BigQuery, a TIMESTAMP_TZ at UTC on Snowflake. The bucket
+    reads it as one (Snowflake's two-argument CONVERT_TIMEZONE), whatever
+    the column was; "reporting" was never converted and stays wall clock.
 
-    The kinds `as_instant` did NOT convert keep their own name: a column that
-    was already an instant still gets the single-target form (pinned by
-    test_snowflake_instant_kind_emits_two_arg_convert), and "reporting" still
-    reads wall clock.
+    Mutation: return "utc" from `_instant_kind` for a converted kind -> red.
     """
-    sf_named = events_sql_from_form(_tz_form("snowflake", "Europe/Berlin"))
-    assert "CONVERT_TIMEZONE('UTC', 'Europe/Berlin', fc_event_ts)" in sf_named
-    sf_instant = events_sql_from_form(_tz_form("snowflake", "instant"))
-    assert "CONVERT_TIMEZONE('Europe/Berlin', fc_event_ts)" in sf_instant
-    assert "CONVERT_TIMEZONE('UTC', 'Europe/Berlin', fc_event_ts)" not in sf_instant
+    for tz, epoch in (("utc", ""), ("instant", ""), ("Europe/Berlin", ""),
+                      ("utc", "milliseconds")):
+        sf = events_sql_from_form(_tz_form("snowflake", tz, epoch))
+        assert "CAST(CONVERT_TIMEZONE('Europe/Berlin', fc_event_ts) AS DATE)" in sf, (tz, epoch)
+        assert not SF_WALL_CLOCK_SOURCE.search(sf), (tz, epoch)
+        bq = events_sql_from_form(_tz_form("bigquery", tz, epoch))
+        assert "DATE(CAST(fc_event_ts AS TIMESTAMP), 'Europe/Berlin')" in bq, (tz, epoch)
     for dialect in ("bigquery", "snowflake"):
         reporting = events_sql_from_form(_tz_form(dialect, "reporting"))
         assert "CAST(fc_event_ts AS DATE)" in reporting, dialect
