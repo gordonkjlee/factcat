@@ -684,7 +684,7 @@ def test_the_panel_edge_resizes_and_folds_from_the_keyboard(new_page, base_url, 
     assert width() == 336
     page.keyboard.press("Shift+" + narrow)
     assert width() == 272
-    assert page.get_attribute("#col-divider", "aria-valuenow") == "272"
+    assert page.get_attribute("#col-divider", "aria-valuenow") == str(round(272 / page.evaluate("window.innerWidth") * 100))
     cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_px") == 272)
     assert cfg[prefix + "layout_config_px"] == 272
     page.keyboard.press("Enter")
@@ -708,14 +708,15 @@ SEPARATOR = """() => { const sep = document.getElementById("col-divider");
     insideSeparator: [...document.querySelectorAll(".col-handle button")].filter((b) => b.closest('[role="separator"]')).length,
     controlsPanel: !!panel && panel.classList.contains("filters"),
     min: sep.getAttribute("aria-valuemin"), max: sep.getAttribute("aria-valuemax"), now: sep.getAttribute("aria-valuenow"),
-    text: sep.getAttribute("aria-valuetext"), cap: configColMax(),
-    width: Math.round(document.querySelector(".filters").getBoundingClientRect().width)}; }"""
+    text: sep.getAttribute("aria-valuetext"), cap: String(Math.round(configColMax() / window.innerWidth * 100)),
+    width: Math.round(document.querySelector(".filters").getBoundingClientRect().width),
+    share: String(Math.round(document.querySelector(".filters").getBoundingClientRect().width / window.innerWidth * 100))}; }"""
 
 
 @pytest.mark.parametrize("side", ("left", "right"))
 @pytest.mark.parametrize("screen", ("events",) + SCREENS)
 def test_the_panel_edge_is_a_bare_separator_with_its_buttons_beside_it(new_page, base_url, screen, side):
-    """The separator holds no buttons, its value is the panel's width, and Tab
+    """The separator holds no buttons, its value is the panel's share of the window, and Tab
     goes separator, fold, then the width buttons. Mutations: put the handle back
     inside ``#col-divider``; drop its ``aria-controls``; stop setting
     ``aria-valuenow`` when folded; drop ``syncDividerValue()`` from
@@ -726,12 +727,13 @@ def test_the_panel_edge_is_a_bare_separator_with_its_buttons_beside_it(new_page,
     seen = page.evaluate(SEPARATOR)
     assert seen["children"] == 0 and seen["focusable"] == 0 and seen["insideSeparator"] == 0, seen
     assert seen["controlsPanel"], seen
-    assert (seen["min"], seen["max"], seen["now"], seen["text"]) == ("0", str(seen["cap"]), "320", None), seen
+    assert (seen["min"], seen["max"], seen["now"], seen["text"]) == ("0", seen["cap"], seen["share"], None), seen
+    assert seen["width"] == 320 and seen["now"] == "22", seen
     # Every way the width changes moves the value with it: arrow, drag, a width button, fold.
     page.focus("#col-divider")
     page.keyboard.press("ArrowLeft" if side == "right" else "ArrowRight")
     seen = page.evaluate(SEPARATOR)
-    assert seen["now"] == str(seen["width"]) == "336", seen
+    assert seen["width"] == 336 and seen["now"] == seen["share"] == "23", seen
     d = page.locator("#col-divider").bounding_box()
     x, y = d["x"] + d["width"] / 2, d["y"] + 40
     page.mouse.move(x, y)
@@ -740,16 +742,16 @@ def test_the_panel_edge_is_a_bare_separator_with_its_buttons_beside_it(new_page,
         page.mouse.move(x + (10 * step if side == "left" else -10 * step), y)
     page.mouse.up()
     seen = page.evaluate(SEPARATOR)
-    assert seen["now"] == str(seen["width"]) and seen["width"] > 336, seen
+    assert seen["now"] == seen["share"] and seen["width"] > 336, seen
     page.evaluate("document.getElementById('config-wide').click()")
     seen = page.evaluate(SEPARATOR)
-    assert seen["now"] == str(seen["width"]) and seen["width"] > 400, seen
+    assert seen["now"] == seen["share"] and seen["width"] > 400, seen
     page.evaluate("document.getElementById('config-collapse').click()")
     seen = page.evaluate(SEPARATOR)
     assert (seen["now"], seen["text"]) == ("0", "Folded"), seen
     page.evaluate("document.getElementById('config-default').click()")
     seen = page.evaluate(SEPARATOR)
-    assert seen["now"] == str(seen["width"]) and seen["text"] is None, seen
+    assert seen["now"] == seen["share"] and seen["text"] is None, seen
     # The Tab key, pressed for real, walks the edge in order.
     page.focus("#col-divider")
     order = [page.evaluate("document.activeElement.id")]

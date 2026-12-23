@@ -2,8 +2,8 @@
     Requires: #f, .col-edge, #col-divider, #config-toggle, #config-collapse, #config-default, #config-wide, #config-side, #query-panel (on .filters), .results, post
     Context: layout_prefix, layout_save_url
     Provides: layoutForm, resultsEl, configColMax, saveLayout, setConfigCollapsed, bindDivider, setConfigWidth, setConfigSide, CONFIG_COL_MIN, .col-edge, .col-divider, .col-handle, .col-toggle, .col-flyout, .filters
-    The edge is the separator (the only resize role, focusable, with its width as aria values) and a sibling
-    group of buttons; the pointer drags from anywhere on the edge but the flyout, as before.
+    The edge is the separator (the only resize role, focusable, its value the panel's share of the window) and a
+    sibling group of buttons; the pointer drags from anywhere on the edge but the flyout, as before.
     Used by: index.html, funnel.html, retention.html
 -#}
 // --- Layout: collapsible panes, draggable dividers. Persisted via {{ layout_save_url }}.
@@ -133,11 +133,12 @@ function shownConfigPx() {
 function syncDividerValue() {
   // Looked up here, not through colDivider: the setters above may run before that line does.
   const colDivider = document.getElementById("col-divider");
-  // A window splitter's minimum is its folded position, so the value is never missing: 0 is folded.
+  // A window splitter's value is the share of the window the panel takes, and its minimum is folded (0).
+  const pct = (px) => String(Math.round((px / window.innerWidth) * 100));
   colDivider.setAttribute("aria-valuemin", "0");
-  colDivider.setAttribute("aria-valuemax", String(configColMax()));
+  colDivider.setAttribute("aria-valuemax", pct(configColMax()));
   const shown = shownConfigPx();
-  colDivider.setAttribute("aria-valuenow", String(shown));
+  colDivider.setAttribute("aria-valuenow", pct(shown));
   if (shown) colDivider.removeAttribute("aria-valuetext");
   else colDivider.setAttribute("aria-valuetext", "Folded");
 }
