@@ -2580,6 +2580,26 @@ class _ManagedWarehouse:
         return QueryResult(rows=[])
 
 
+def test_a_chart_the_server_refuses_builds_no_index_first(monkeypatch, tmp_path):
+    """A refusal that compiling the chart raises comes before any warehouse
+    write: a comparison on a chart grouped by a name the comparison uses would
+    otherwise build the index for its other group column and then refuse.
+    Mutation: drop the compile ahead of the managed steps in /api/run."""
+    monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
+    wh = _ManagedWarehouse()
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: wh)
+    body = _managed_body(compare="previous")
+    body["breakdowns"] = [*body["breakdowns"], {"breakdown_column": "fc_prev"}]
+    res = TestClient(app).post("/api/run", json=body)
+    assert res.status_code == 400
+    assert "cannot carry a comparison" in res.json()["error"]
+    assert wh.calls == []
+    # The same chart without the comparison does build, so the guard is not vacuous.
+    del body["compare"]
+    assert TestClient(app).post("/api/run", json=body).status_code == 200
+    assert any(sql.upper().startswith("CREATE TABLE IF NOT EXISTS") for sql, _ in wh.calls)
+
+
 def test_run_builds_the_index_first_then_queries_through_it(monkeypatch, tmp_path):
     """First Run on a sparse column: probe, CREATE, INSERT, bookmarks,
     comment, then the chart query reads fc_column_index. Sequential, one
@@ -3267,14 +3287,13 @@ def test_a_run_note_outranks_a_late_estimate_for_the_same_query(monkeypatch, tmp
     query may replace it. Executes the page's own setRunNote under node.
     Mutation: drop the estimate-key check in setRunNote, or stop the run
     response passing its key."""
-    import shutil
     import subprocess
 
     import pytest
 
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node is not installed")
+    from tests._node import require_node
+
+    node = require_node()
     monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
     events = TestClient(app).get("/events").text
     start = events.index("function appendMarked(")

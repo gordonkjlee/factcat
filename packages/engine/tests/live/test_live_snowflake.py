@@ -19,6 +19,7 @@ import pytest
 from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection
 from factcat._emit import transpile
 from factcat.dialects import splice_placeholders
+from factcat_app.layout import job_access_from_form, write_access_from_form
 from factcat_app.query import _filters_from_form, connection_from_form, events_sql_from_form
 
 CONFIG_ENV = "FACTCAT_SF_LIVE_CONFIG"
@@ -243,3 +244,59 @@ def test_an_event_time_filter_keeps_the_rows_of_the_reporting_zone(adapter, case
     finally:
         ctx.close()
     assert got == kept, sql
+
+
+def _upper_ident(name: str) -> str:
+    return name.strip().strip('"').upper()
+
+
+def test_job_access_passes_on_the_sandbox_role_and_warehouse(live_config):
+    """Setup's job check on a login that can run queries: the session comes
+    up on the mapped role and warehouse, and the probe says so."""
+    out = job_access_from_form(live_config)
+    assert out["status"] == "ok", {k: v for k, v in out.items() if k != "error"}
+    assert out["warehouse"] == _upper_ident(live_config["warehouse"])
+    if str(live_config.get("role") or "").strip():
+        assert out["role"] == _upper_ident(live_config["role"])
+
+
+def test_job_access_takes_a_quoted_role_and_warehouse(live_config):
+    """The driver puts both names verbatim into the login; a quoted spelling
+    of the stored upper-case names must still bind them."""
+    role = str(live_config.get("role") or "").strip()
+    if not role:
+        pytest.skip(f"{CONFIG_ENV} maps no role")
+    warehouse = _upper_ident(live_config["warehouse"])
+    out = job_access_from_form(
+        {**live_config, "warehouse": f'"{warehouse}"', "role": f'"{_upper_ident(role)}"'}
+    )
+    assert out["status"] == "ok", {k: v for k, v in out.items() if k != "error"}
+    assert out["warehouse"] == warehouse
+    assert out["role"] == _upper_ident(role)
+
+
+@pytest.mark.parametrize("pick", ["FC_NO_SUCH_WAREHOUSE", "quoted lower-case twin"])
+def test_job_access_denies_a_warehouse_the_role_cannot_use(live_config, pick):
+    """A role without USAGE still connects, with no warehouse bound; the probe
+    must read that back as a denial, not a pass. A warehouse the role cannot
+    see answers the same as one that does not exist. The quoted lower-case
+    twin of the mapped name is another warehouse."""
+    warehouse = (
+        f'"{_upper_ident(live_config["warehouse"]).lower()}"'
+        if pick.startswith("quoted") else pick
+    )
+    out = job_access_from_form({**live_config, "warehouse": warehouse})
+    assert out["status"] == "denied", {k: v for k, v in out.items() if k != "error"}
+    assert out["reason"] == "no_usage"
+    assert "no current warehouse" in out["error"]
+
+
+def test_write_access_reads_the_grants_on_the_write_destination(live_config):
+    """SHOW GRANTS reports grantee_name as the stored role name, which the
+    grant check compares exactly; a quoted or lower-cased mismatch would read
+    as no privileges."""
+    if not str(live_config.get("write_schema") or "").strip():
+        pytest.skip(f"{CONFIG_ENV} has no write destination")
+    out = write_access_from_form(live_config)
+    assert out["status"] == "ok", {k: v for k, v in out.items() if k != "error"}
+    assert out["create_table"] is True
