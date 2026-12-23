@@ -13,7 +13,7 @@ Mutations that must fail:
 - colours as loose buttons, not a radio group -> test_the_colours_are_a_radio_group_with_one_tab_stop
 - a lower row's colours left below the list's fold -> test_a_lower_rows_colours_open_in_view
 - arrows that choose as they move -> test_arrowing_across_colours_moves_no_other_line
-- a focus ring wider than the gap between colours, or the palette's padding -> test_a_focused_colours_ring_clears_its_neighbours
+- a focus ring wider than the gap between colours less a neighbour's own outward marking (the current colour's outline), or the palette's padding -> test_a_focused_colours_ring_clears_its_neighbours
 """
 
 from __future__ import annotations
@@ -294,15 +294,22 @@ def test_arrowing_across_colours_moves_no_other_line(new_page, base_url):
 
 
 _RING = r"""() => {
-  const el = document.activeElement, cs = getComputedStyle(el);
-  let ring = cs.outlineStyle === "none" ? 0 : parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset);
-  for (const m of cs.boxShadow.matchAll(/rgba?\([^)]*\)\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+([\d.]+)px\s+(-?[\d.]+)px(\s+inset)?/g)) {
-    if (!m[5]) ring = Math.max(ring, Math.max(Math.abs(+m[1]), Math.abs(+m[2])) + +m[3] + +m[4]);
-  }
-  const r = el.getBoundingClientRect();
-  const out = {left: r.left - ring, right: r.right + ring, top: r.top - ring, bottom: r.bottom + ring};
+  const reach = (el) => {
+    const cs = getComputedStyle(el);
+    let out = cs.outlineStyle === "none" ? 0 : parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset);
+    for (const m of cs.boxShadow.matchAll(/rgba?\([^)]*\)\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+([\d.]+)px\s+(-?[\d.]+)px(\s+inset)?/g)) {
+      if (!m[5]) out = Math.max(out, Math.max(Math.abs(+m[1]), Math.abs(+m[2])) + +m[3] + +m[4]);
+    }
+    return out;
+  };
+  const grow = (el) => {
+    const r = el.getBoundingClientRect(), d = reach(el);
+    return {left: r.left - d, right: r.right + d, top: r.top - d, bottom: r.bottom + d};
+  };
+  const el = document.activeElement, ring = reach(el), out = grow(el);
+  // A neighbour's own outward paint (the current colour's marker) counts as much as its box.
   const hits = [...el.parentElement.children].filter((b) => b !== el).filter((b) => {
-    const n = b.getBoundingClientRect();
+    const n = grow(b);
     return n.left < out.right && n.right > out.left && n.top < out.bottom && n.bottom > out.top;
   }).map((b) => b.dataset.c);
   const clip = document.getElementById("line-colour-list").getBoundingClientRect();
@@ -312,8 +319,9 @@ _RING = r"""() => {
 
 
 def test_a_focused_colours_ring_clears_its_neighbours(new_page, base_url):
-    """The ring is drawn under the neighbouring colours, so one wider than the
-    gap is cut by them; the list scrolls, so it clips one past its own edge."""
+    """The ring is drawn under the neighbouring colours and their own markings, so
+    one wider than the gap is cut by them; the list scrolls, so it clips one past
+    its own edge. Team's current colour is 2: 1, 3 and 12 sit beside it."""
     ev = _open(new_page, base_url)
     page = ev.page
     _run(ev, THREE)
@@ -322,10 +330,10 @@ def test_a_focused_colours_ring_clears_its_neighbours(new_page, base_url):
     page.keyboard.press("ArrowLeft")
     page.keyboard.press("ArrowRight")
     seen = [page.evaluate(_RING)]
-    for key in ("ArrowRight", "Home", "End", "ArrowUp"):
+    for key in ("ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", "ArrowRight", "Home", "End", "ArrowUp"):
         page.keyboard.press(key)
         seen.append(page.evaluate(_RING))
-    assert [s["c"] for s in seen] == ["2", "3", "0", "19", "9"]
+    assert [s["c"] for s in seen] == ["2", "1", "2", "12", "2", "3", "0", "19", "9"]
     assert seen[0]["checked"] == "true" and seen[0]["ring"] > 0, seen[0]
     for s in seen:
         assert s["ring"] > 0 and not s["hits"] and not s["clipped"], s
