@@ -435,3 +435,60 @@ def test_date_part_filter_selects_the_right_rows_on_duckdb(case, con, sqlglot_wa
     )
     assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
     assert {r[0] for r in con.execute(sql).fetchall()} == expected, sql
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_every_column_type_the_catalog_offers_has_a_filter_family(kind):
+    """Snowflake's VARCHAR, NUMBER and TIMESTAMP_* fell into "other", which
+    offers only is-null: no value, no date input, no date part.
+    Mutation: drop the Snowflake names from FILTER_TYPE_FAMILY -> red."""
+    from factcat_app.catalog import type_sets
+    from factcat_app.filters import FILTER_TYPE_FAMILY
+
+    sets = type_sets(kind)
+    offered = frozenset().union(*sets.values()) - (sets["json"] if kind == "snowflake" else frozenset())
+    assert sorted(offered - set(FILTER_TYPE_FAMILY)) == []
+
+
+SF_TYPES = {
+    "VARCHAR": "string", "NUMBER": "numeric", "FLOAT": "numeric", "BOOLEAN": "boolean",
+    "DATE": "date", "TIME": "time", "TIMESTAMP_NTZ": "timestamp",
+    "TIMESTAMP_TZ": "timestamp", "TIMESTAMP_LTZ": "timestamp",
+}
+
+
+@pytest.mark.parametrize(("typ", "family"), list(SF_TYPES.items()))
+def test_snowflake_type_names_reach_their_family(typ, family):
+    assert filter_ui()["type_family"].get(typ) == family
+
+
+# A column other than the event time: an instant type takes a UTC instant
+# with its offset written in; a wall-clock type takes a wall clock.
+OTHER_TIME: dict[tuple[str, str], str] = {
+    ("snowflake", "TIMESTAMP_TZ"): "RENEWED_AT > CAST('2026-05-18 14:00:00+00' AS TIMESTAMPTZ)",
+    ("snowflake", "TIMESTAMP_LTZ"): "RENEWED_AT > CAST('2026-05-18 14:00:00+00' AS TIMESTAMPTZ)",
+    ("snowflake", "TIMESTAMP_NTZ"): "RENEWED_AT > CAST('2026-05-18 14:00:00' AS TIMESTAMPNTZ)",
+    ("bigquery", "TIMESTAMP"): "RENEWED_AT > CAST('2026-05-18 14:00:00+00' AS TIMESTAMP)",
+    ("bigquery", "DATETIME"): "RENEWED_AT > CAST('2026-05-18 14:00:00' AS DATETIME)",
+}
+
+
+@pytest.mark.parametrize(("kind", "typ"), list(OTHER_TIME))
+def test_a_timestamp_column_bound_matches_its_type(kind, typ, sqlglot_warnings):
+    """BigQuery refuses TIMESTAMP > DATETIME (dry run), and Snowflake reads a
+    wall-clock literal against an instant in the session's zone.
+    Mutation: give an instant column the wall-clock literal again -> red."""
+    row = {"column": "renewed_at", "type": typ, "op": "after",
+           "value": "2026-05-18", "value_time": "14:00"}
+    sql = _flat(events_sql_from_form(_form(kind, filters=[row])))
+    assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
+    assert OTHER_TIME[(kind, typ)] in sql, sql
+
+
+def test_a_snowflake_instant_column_takes_its_date_parts_in_utc(sqlglot_warnings):
+    """Same zone as its plain bound: UTC, read from the instant itself."""
+    row = {"column": "renewed_at", "type": "TIMESTAMP_TZ", "date_part": "day_of_week",
+           "op": "is", "value": "Monday"}
+    sql = _flat(events_sql_from_form(_form("snowflake", filters=[row])))
+    assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
+    assert "(DAYOFWEEKISO(CAST(CONVERT_TIMEZONE('UTC', RENEWED_AT) AS DATE)) - 1) = 0" in sql, sql

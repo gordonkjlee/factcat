@@ -795,3 +795,24 @@ def test_select_one(kind, live):
     _ready(kind, live)
     result = live.adapter.run("SELECT 1 AS n")
     assert result.rows[0]["n"] == 1
+
+
+@pytest.mark.parametrize("typ", ["TIMESTAMP", "DATETIME"])
+def test_a_filter_on_another_timestamp_column_dry_runs(typ, live, sqlglot_warnings):
+    """A column other than the event time, over a literal row so the sandbox
+    needs no such column: BigQuery refuses TIMESTAMP compared with DATETIME."""
+    _ready("bigquery", live)
+    value = "TIMESTAMPTZ '2026-05-18 15:00:00+00'" if typ == "TIMESTAMP" else "TIMESTAMP '2026-05-18 15:00:00'"
+    form = {"kind": "bigquery", "event_time": "occurred_at",
+            "filters": [{"column": "renewed_at", "type": typ, "op": "after",
+                         "value": "2026-05-18", "value_time": "14:00"},
+                        {"column": "renewed_at", "type": typ, "date_part": "day_of_week",
+                         "op": "is", "value": "Monday"}]}
+    sql = splice_placeholders(
+        transpile(
+            f"SELECT 1 AS n FROM (SELECT {value} AS renewed_at) WHERE {_filters_from_form(form)}",
+            "bigquery",
+        ),
+        "bigquery",
+    )
+    _dry(live, sql, sqlglot_warnings)

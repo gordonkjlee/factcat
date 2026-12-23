@@ -578,6 +578,26 @@ FILTER_TYPE_FAMILY: dict[str, str] = {
     "TIMESTAMP": "timestamp",
     "DATETIME": "timestamp",
     "JSON": "string",
+    # Snowflake's names, as DESCRIBE TABLE reports them without precision.
+    "VARCHAR": "string",
+    "TEXT": "string",
+    "CHAR": "string",
+    "CHARACTER": "string",
+    "NUMBER": "numeric",
+    "DECIMAL": "numeric",
+    "INT": "numeric",
+    "BIGINT": "numeric",
+    "SMALLINT": "numeric",
+    "TINYINT": "numeric",
+    "BYTEINT": "numeric",
+    "DOUBLE": "numeric",
+    "DOUBLE PRECISION": "numeric",
+    "REAL": "numeric",
+    "FLOAT4": "numeric",
+    "FLOAT8": "numeric",
+    "TIMESTAMP_NTZ": "timestamp",
+    "TIMESTAMP_TZ": "timestamp",
+    "TIMESTAMP_LTZ": "timestamp",
 }
 
 DATE_PART_GROUP_SQL = {

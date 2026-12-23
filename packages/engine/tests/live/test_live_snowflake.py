@@ -360,3 +360,41 @@ def test_automatic_clustering_is_read_as_on_then_off(adapter, live_config):
     assert [c.upper() for c in first["clustering"]] == ["EVENT_NAME"]
     assert first["automatic_clustering"] is True
     assert second["automatic_clustering"] is False
+
+
+@pytest.mark.parametrize("session_zone", ["America/Los_Angeles", "Asia/Tokyo"])
+@pytest.mark.parametrize("typ", ["TIMESTAMP_TZ", "TIMESTAMP_LTZ"])
+def test_a_filter_on_another_instant_column_is_read_in_utc(adapter, typ, session_zone):
+    """A timestamp column that is not the event time is filtered in UTC, as on
+    BigQuery, and the kept rows do not move with the session's TIMEZONE.
+    Literal rows only: nothing is read from a table or written."""
+    form = {"kind": "snowflake", "event_time": "occurred_at",
+            "filters": [{"column": "renewed_at", "type": typ, "op": "after",
+                         "value": "2026-05-18", "value_time": "14:00"},
+                        {"column": "renewed_at", "type": typ, "date_part": "day_of_month",
+                         "op": "is", "value": "18"}]}
+    select = splice_placeholders(
+        transpile(f"SELECT renewed_at FROM t WHERE {_filters_from_form(form)}", "snowflake"),
+        "snowflake",
+    )
+    rows = ["2026-05-18 13:30:00 +0000", "2026-05-18 14:30:00 +0000",
+            "2026-05-18 15:30:00 +0200", "2026-05-18 23:30:00 +0000",
+            "2026-05-19 00:30:00 +0000"]
+    values = ", ".join(f"('{v}')" for v in rows)
+    sql = (
+        f"WITH t AS (SELECT column1::{typ} AS renewed_at FROM VALUES {values}) "
+        "SELECT TO_VARCHAR(CONVERT_TIMEZONE('UTC', renewed_at), 'YYYY-MM-DD HH24:MI') "
+        f"FROM ({select}) ORDER BY 1"
+    )
+    ctx = _open_connection(**adapter._connect_kwargs())
+    try:
+        cur = ctx.cursor()
+        try:
+            cur.execute(f"ALTER SESSION SET TIMEZONE = '{session_zone}'")
+            cur.execute(sql)
+            got = [r[0] for r in cur.fetchall()]
+        finally:
+            cur.close()
+    finally:
+        ctx.close()
+    assert got == ["2026-05-18 14:30", "2026-05-18 23:30"], sql
