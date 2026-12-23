@@ -69,6 +69,7 @@ from .config import (
     merged_with,
     save,
     warehouse_kind,
+    with_article,
 )
 from .build import BUILD_ID, build_info
 from .filters import filter_ui
@@ -729,7 +730,7 @@ def source_line(cfg: dict, whose: str = "") -> str:
     when = str(cfg.get("event_time") or "")
     label = str(cfg.get("entity_label") or "").strip().lower()
     head = f"Reading {table}, {whose}." if whose else f"Reading {table}."
-    who = f"Each {label} is a {entity}" if label else f"Each event's id is {entity}"
+    who = f"Each {label} is {with_article(entity)}" if label else f"Each event's id is {entity}"
     return f"{head} {who}; each event's time is {when}."
 
 

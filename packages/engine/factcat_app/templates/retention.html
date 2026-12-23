@@ -818,7 +818,7 @@ function syncCards() {
   if (otherTable()) {
     const at = source.entry_time || source.event_time;
     startHint.textContent = !at ? "Pick a table above."
-      : one ? "Each " + one + " counts once, from its first " + at + "." : "Pick an Entity above.";
+      : one ? "Each " + one + " counts once, from its first " + at + "." : "Pick an entity above.";
   } else {
     startHint.textContent = "Each " + one + " counts once, from the first time it ever did this.";
   }

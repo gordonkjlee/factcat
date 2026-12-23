@@ -79,6 +79,13 @@ def test_the_source_line_is_one_sentence_on_every_report(tmp_path):
         assert "· {{ config" not in (TEMPLATES / name).read_text(encoding="utf-8"), name
 
 
+def test_the_source_line_takes_the_columns_article():
+    """Mutation: hard-code "a" before the id column again -> red."""
+    line = source_line({**MAPPED, "entity_label": "Account", "entity": "account_id"})
+    assert "Each account is an account_id;" in line
+    assert "Each account is a user_id;" in source_line({**MAPPED, "entity_label": "Account", "entity": "user_id"})
+
+
 def test_a_blank_label_names_the_id_column_not_a_guess():
     line = source_line({**MAPPED, "entity_label": ""})
     assert line == "Reading analytics.events. Each event's id is workspace_id; each event's time is occurred_at."

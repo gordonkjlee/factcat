@@ -107,7 +107,7 @@ def test_another_table_with_no_id_column_drops_the_noun(new_page, base_url):
                retention_return={"mode": "event", "event": "", "filters": [], "sql": ""})
     page = s.page
     assert page.text_content("#start-title-text") == "Starts when"
-    assert page.inner_text("#start-hint-text") == "Pick an Entity above."
+    assert page.inner_text("#start-hint-text") == "Pick an entity above."
     assert page.evaluate("cardsIncomplete()") == "Pick what brings it back."
     assert s.errors == []
 
