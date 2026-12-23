@@ -157,7 +157,8 @@ WALLCLOCK_SOURCE = {
     "lists": {"dataset": ["analytics", "billing", "billing_archive", "crm", "finance"], "table_name": ["payments"]},
 }
 ZONE_ROW = """() => { const r = (sel) => document.querySelector(sel).getBoundingClientRect();
-  return {label: r("#src-tz-wrap label").top, field: r("#src-tz + .fc-combo .fc-combo-input").top}; }"""
+  return {label: r("#src-tz-wrap label").top, field: r("#src-tz + .fc-combo .fc-combo-input").top,
+          combo: r("#src-tz + .fc-combo").height}; }"""
 
 
 def test_another_tables_parts_and_zone_take_typing(new_page, base_url):
@@ -169,7 +170,11 @@ def test_another_tables_parts_and_zone_take_typing(new_page, base_url):
     page.keyboard.type("renew")
     assert _options(page, "#src-entry") == ["(the timestamp)", "renewed_at"]
     page.keyboard.press("Escape")
+    # Wide enough that the label and the field share a line (narrower, the field wraps under it).
+    page.evaluate("() => document.getElementById('f').style.setProperty('--fc-config-col', '560px')")
+    page.wait_for_timeout(200)
     closed = page.evaluate(ZONE_ROW)
+    assert closed["field"] <= closed["label"] < closed["field"] + 20, closed
     _listen(page, "#src-tz")
     field(page, "#src-tz").click()
     opened = page.evaluate(ZONE_ROW)
