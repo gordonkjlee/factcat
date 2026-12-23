@@ -41,8 +41,8 @@ Use the issue forms; they ask for what makes a report actionable.
 
 ## The thesis, as a constraint on contributions
 
-Every other product analytics tool hard-codes `entity = user`, `period = calendar bucket`,
-`retained = did any event`. Factcat makes all three caller-supplied SQL. That is the product,
+Other product analytics tools start from `entity = user`, `period = a day, week or month`,
+`retained = did an event`. Factcat makes all three caller-supplied SQL. That is the product,
 so a PR that re-introduces one of them will be declined, kindly, with a pointer at the Never
 table in [ROADMAP.md](ROADMAP.md): a default `user_id` entity, a `period` enum replacing
 `period_days`, or a `retained` default of "any event". Sugar over the general form is

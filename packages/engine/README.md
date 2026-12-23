@@ -34,9 +34,10 @@ settings, never its results) and Reports lists what you have saved. Opening a
 report runs nothing. Saved reports live in `.factcat.reports.json` beside your
 mapping, not in your warehouse; Events, Funnel and Retention can all be saved.
 
-Product analytics tools make your modelling decisions for you: `entity = a user`,
-`period = a calendar bucket`, `retained = did an event`. Real definitions violate
-all three, so Factcat makes all three yours:
+Product analytics tools start from modelling decisions made for you: `entity = a user`,
+`period = a day, a week or a month`, `retained = did an event`. Real definitions violate
+all three, so Factcat makes all three yours. Here a subscription is billed every 30 days
+and has 5 days of grace to pay:
 
 ```python
 from factcat import RetentionSpec, retention_sql
@@ -46,16 +47,18 @@ spec = RetentionSpec(
     entity="subscription_id",   # not the user
     entity_time="sub_start",
     event_time="paid_at",
-    period_days=35,             # a billing cycle plus dunning, not a calendar bucket
+    period_days=30,             # how often the bill falls due
     n_periods=12,
-    retained="status = 'collected' AND within_period_offset <= 5",
+    retained="status = 'collected' AND within_period_offset <= 5",  # 5 days of dunning
 )
 
 print(retention_sql(spec, dialect="snowflake"))
 ```
 
 `retained` is arbitrary SQL over any column in your table, plus the derived columns
-`offset_days`, `period_index` and `within_period_offset`. Periods are elapsed 24-hour days
+`offset_days`, `period_index` and `within_period_offset`. The grace belongs in `retained`,
+not in `period_days`, because it does not move the next bill: with 35-day periods the
+day-60 payment lands on day 25 of period 1 and does not count. Periods are elapsed 24-hour days
 from each entity's first entry ever; `entry_where` picks the start event, `cohort_where`
 the cohorts reported, and `on_or_after=True` counts a later return in every earlier period.
 
