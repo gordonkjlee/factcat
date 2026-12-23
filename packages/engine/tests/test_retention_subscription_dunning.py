@@ -82,5 +82,5 @@ def test_failed_payments_never_retain(con):
 
     assert got[("2026-02-01", 1)] == 100.00, (
         "the naive 'any event retains' model counts a FAILED payment as "
-        "retention - this is the number the incumbent tools report"
+        "retention - this is the number an 'any event' definition reports"
     )

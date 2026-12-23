@@ -58,7 +58,8 @@ print(retention_sql(spec, dialect="snowflake"))
 `retained` is arbitrary SQL over any column in your table, plus the derived columns
 `offset_days`, `period_index` and `within_period_offset`. The grace belongs in `retained`,
 not in `period_days`, because it does not move the next bill: with 35-day periods the
-day-60 payment lands on day 25 of period 1 and does not count. Periods are elapsed
+day-60 payment lands on day 25 of period 1 and does not count. `period_days` is any whole
+number of days: if the bill fell every 35 days, it would be 35. Periods are elapsed
 24-hour days from each entity's first entry ever; `entry_where` picks the start event,
 `cohort_where` the cohorts reported, and `on_or_after=True` counts a later return in every
 earlier period.

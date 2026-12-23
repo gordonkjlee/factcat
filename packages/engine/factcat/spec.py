@@ -1,7 +1,7 @@
 """Analysis definitions.
 
-Every field that other product analytics tools hard-code is a parameter here.
-That is the whole point of the library, so the dataclasses are the design
+The entity, the period and what counts as retained are parameters here, not
+presets. That is the whole point of the library, so the dataclasses are the design
 document as much as the code is.
 """
 
