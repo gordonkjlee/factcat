@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection
+from factcat.warehouses import is_missing_relation
+from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection, table_stats
 from factcat_app.query import connection_from_form, events_sql_from_form
 
 CONFIG_ENV = "FACTCAT_SF_LIVE_CONFIG"
@@ -143,3 +144,17 @@ def test_cross_adapter_shapes_run_on_an_empty_table(adapter, live_config, index)
     form = _shapes(live_config)[index]
     result = adapter.run(events_sql_from_form(form))
     assert result.rows == []
+
+
+def test_table_stats_reads_a_table_and_names_a_missing_one(live_config):
+    """Setup's managed-tables list sizes each table with SHOW TABLES; a table
+    that is not there must read as missing, not as a failed read."""
+    conn = {**connection_from_form(live_config)}
+    database, schema, table = str(live_config["table"]).split(".")
+    conn.update(database=database, schema=schema)
+    got = table_stats(**conn, table=table)
+    assert got["name"] == table and got["kind"] == "table"
+    assert got["rows"] == 0
+    with pytest.raises(Exception) as missing:
+        table_stats(**conn, table="FC_NO_SUCH_TABLE")
+    assert is_missing_relation(missing.value), str(missing.value)

@@ -759,7 +759,7 @@ def table_stats(
         )
         cur = ctx.cursor()
         cur.execute(
-            f"SHOW TABLES LIKE '{_sql_like(table)}' IN SCHEMA "
+            f"SHOW TABLES LIKE {_sql_like(table)} IN SCHEMA "
             f"{_quote_ident(database)}.{_quote_ident(schema)}"
         )
         rows = [
