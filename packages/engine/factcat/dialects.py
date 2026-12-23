@@ -514,7 +514,8 @@ def as_text(expr: str, dialect: str) -> str:
 def timestamp_at_date(
     date_sql: str, dialect: str, timezone: str, time_kind: str
 ) -> str:
-    """Midnight of ``date_sql`` as an instant comparable to event_time."""
+    """``date_sql`` (a DATE, or a wall-clock TIMESTAMP) read in ``timezone``,
+    as a value comparable to event_time."""
     tz = (timezone or "UTC").strip() or "UTC"
     if not re.fullmatch(r"[A-Za-z0-9_+\-/]+", tz):
         raise ValueError("timezone must be an IANA name")
@@ -540,9 +541,11 @@ def timestamp_at_date(
             )
         return f"DATETIME(TIMESTAMP({date_sql}, '{tz}'))"
     if dialect == "snowflake":
+        # A cast to TIMESTAMP_TZ reads the wall clock in the session's zone; an
+        # epoch has no zone, so the bound is the same instant in every session.
         return (
-            f"CONVERT_TIMEZONE('{tz}', "
-            f"CAST({date_sql} AS TIMESTAMP_TZ))"
+            "TO_TIMESTAMP_TZ(DATE_PART(EPOCH_NANOSECOND, "
+            f"CONVERT_TIMEZONE('{tz}', 'UTC', CAST({date_sql} AS TIMESTAMP_NTZ))), 9)"
         )
     return f"TIMESTAMP({date_sql}, '{tz}')"
 

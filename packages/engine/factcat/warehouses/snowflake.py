@@ -39,8 +39,9 @@ ENTITY_TYPES = frozenset(
         "BYTEINT",
     }
 )
-# Instants: UTC storage (LTZ) or UTC + offset (TZ). Session TIMEZONE is
-# display only. TIMESTAMP_NTZ / DATETIME are wall-clock with no zone.
+# Instants: UTC storage (LTZ) or UTC + offset (TZ). Session TIMEZONE is not
+# display only: any cast between a wall clock and an instant reads it, so
+# generated SQL must not. TIMESTAMP_NTZ / DATETIME are wall-clock with no zone.
 INSTANT_TIME_TYPES = frozenset({"TIMESTAMP_TZ", "TIMESTAMP_LTZ"})
 WALLCLOCK_TIME_TYPES = frozenset({"TIMESTAMP_NTZ", "TIMESTAMP", "DATETIME"})
 TIME_TYPES = INSTANT_TIME_TYPES | WALLCLOCK_TIME_TYPES

@@ -245,6 +245,62 @@ def test_snowflake_instant_event_time_spelling(part, needle, sqlglot_warnings):
     assert needle in sql, sql
 
 
+# A time of day on the event time is read in the reporting zone, against the
+# column as stored (the chart range's pair), never a converted copy of it.
+SF_EPOCH_BOUND = (
+    "TO_TIMESTAMP_TZ(DATE_PART(EPOCH_NANOSECOND, CONVERT_TIMEZONE('EUROPE/BERLIN', 'UTC', "
+    "CAST(CAST('2026-05-18 14:00:00' AS TIMESTAMPNTZ) AS TIMESTAMP_NTZ))), 9)"
+)
+TIME_OF_DAY: dict[tuple[str, str], str] = {
+    ("snowflake", "instant"): f"OCCURRED_AT > {SF_EPOCH_BOUND}",
+    ("snowflake", "utc"): (
+        "OCCURRED_AT > CONVERT_TIMEZONE('EUROPE/BERLIN', 'UTC', "
+        "CAST(CAST('2026-05-18 14:00:00' AS TIMESTAMPNTZ) AS TIMESTAMP_NTZ))"
+    ),
+    ("bigquery", "instant"): (
+        "OCCURRED_AT > TIMESTAMP(CAST('2026-05-18 14:00:00' AS DATETIME), 'EUROPE/BERLIN')"
+    ),
+    ("bigquery", "utc"): (
+        "OCCURRED_AT > DATETIME(TIMESTAMP(CAST('2026-05-18 14:00:00' AS DATETIME), "
+        "'EUROPE/BERLIN'))"
+    ),
+    ("bigquery", "America/New_York"): (
+        "OCCURRED_AT > DATETIME(TIMESTAMP(CAST('2026-05-18 14:00:00' AS DATETIME), "
+        "'EUROPE/BERLIN'), 'AMERICA/NEW_YORK')"
+    ),
+    ("bigquery", "reporting"): (
+        "OCCURRED_AT > CAST(CAST('2026-05-18 14:00:00' AS DATETIME) AS DATETIME)"
+    ),
+}
+
+
+@pytest.mark.parametrize(("kind", "tz"), list(TIME_OF_DAY))
+def test_a_time_of_day_on_the_event_time_is_read_in_the_reporting_zone(kind, tz, sqlglot_warnings):
+    """Snowflake once got BigQuery's TIMESTAMP(stamp, zone), which it reads as
+    a conversion into the zone from the session's zone: the bound moved by
+    the gap between the two (proven on a live account).
+
+    Mutation: give the time-of-day bound its own spelling again -> red.
+    """
+    row = {"column": "occurred_at", "type": "TIMESTAMP", "op": "after",
+           "value": "2026-05-18", "value_time": "14:00"}
+    sql = _flat(events_sql_from_form(_form(kind, event_time_tz=tz, filters=[row])))
+    assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
+    assert TIME_OF_DAY[(kind, tz)] in sql, sql
+
+
+def test_a_snowflake_instant_bound_does_not_read_the_session_zone(sqlglot_warnings):
+    """A cast of a wall clock to TIMESTAMP_TZ takes the session's zone, so
+    the chart's own range moved with the account's TIMEZONE.
+
+    Mutation: restore CONVERT_TIMEZONE(zone, CAST(day AS TIMESTAMP_TZ)) -> red.
+    """
+    sql = _flat(events_sql_from_form(_form("snowflake", event_time_tz="instant")))
+    assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
+    assert "AS TIMESTAMP_TZ)" not in sql, sql
+    assert "OCCURRED_AT >= TO_TIMESTAMP_TZ(DATE_PART(EPOCH_NANOSECOND, " in sql, sql
+
+
 def test_every_adapter_has_expected_spellings():
     assert set(ADAPTERS) <= set(EXPECTED)
 
