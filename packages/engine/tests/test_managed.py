@@ -535,6 +535,18 @@ def test_a_snowflake_index_from_before_the_instant_changed_is_rebuilt():
     assert "instant" not in config_fingerprint(_form())
 
 
+def test_a_snowflake_index_on_a_reporting_wall_clock_is_not_rebuilt():
+    """A reporting wall clock is never converted to the instant, so its
+    recorded type did not change and its index still attaches. Mutation:
+    add the instant revision whatever the time kind."""
+    form = _form("snowflake", event_time_tz="reporting")
+    assert "instant" not in config_fingerprint(form)
+    before = _registry(form)
+    before["fp"].pop("instant", None)  # as written before the revision existed
+    plan = build_plan({**form, "managed_tables": before}, _Run(), now=NOW, allow_probe=True)
+    assert plan.columns[0].action != "rebuild"
+
+
 def test_refresh_folds_in_rows_with_no_event_name():
     """Rows whose event name is NULL have no name bookmark; they must still
     fold in (on the NULL bookmark, else the overall floor)."""

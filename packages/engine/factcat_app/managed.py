@@ -179,8 +179,9 @@ def config_fingerprint(form: dict[str, Any]) -> dict[str, Any]:
     }
     # The recorded instants take the type of `as_instant`; a table holding
     # the old type would be compared with the new one in the session's zone.
+    # A reporting wall clock is never converted, so its tables keep their type.
     revision = instant_revision(form_kind(form))
-    if revision:
+    if revision and _event_time_kind(form) != "reporting":
         fp["instant"] = revision
     return fp
 
