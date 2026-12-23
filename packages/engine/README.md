@@ -68,8 +68,9 @@ the top of its release notes; a patch release never does. Pin with `factcat~=0.5
 Funnel and Retention screens) and includes no warehouse SDK; `factcat[bigquery]` and `factcat[snowflake]` add the
 official driver, `factcat[all]` adds every shipped one. BigQuery ships today;
 **Snowflake is experimental** — its SQL is generated and compiled in CI against
-Snowflake's grammar, but no live Snowflake account has ever executed it, so treat a
-first run as a test. SQL generation alone also targets DuckDB, Postgres, Databricks,
+Snowflake's grammar, and a live test tier runs it against a real Snowflake account
+before a release, but it has had far less use than BigQuery, so treat a first run as
+a test. SQL generation alone also targets DuckDB, Postgres, Databricks,
 Spark, Trino, Presto, ClickHouse and Redshift.
 
 **Managed tables.** Factcat may create `fc_` tables in a write dataset you choose,

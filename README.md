@@ -313,7 +313,8 @@ integers for the period grid - and it lives in
 **Execute adapters** push that SQL into the caller's warehouse through its official
 client. Factcat has no warehouse of its own. BigQuery ships today; **Snowflake is
 experimental** — its SQL is generated and compiled in CI against Snowflake's grammar,
-but no live Snowflake account has ever executed it, so treat a first run as a test.
+and a live test tier runs it against a real Snowflake account before a release, but it
+has had far less use than BigQuery, so treat a first run as a test.
 The
 contract is `dialect` plus `run(sql)` — identity, auth, and cost knobs stay on the
 concrete class so Snowflake does not inherit `project` / `location` /
