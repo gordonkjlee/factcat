@@ -10,6 +10,10 @@ Mutations that must fail:
 - colour by place in the chosen order -> test_each_order_sorts_the_legend_the_lines_and_the_table
 - ignore Position -> test_right_puts_the_legend_beside_the_plot
 - stop cutting long names -> test_a_long_name_is_cut_and_shown_whole_on_hover
+- hide Order with the legend -> test_order_stays_under_hide_and_still_orders_the_table
+
+test_the_right_legend_keeps_its_cap_when_the_chart_is_resized checks an outcome Chart.js's layout
+provides (side boxes share half the width); no code of ours owns it, so it has no mutation.
 """
 
 from __future__ import annotations
@@ -140,18 +144,47 @@ def test_a_long_name_is_cut_and_shown_whole_on_hover(new_page, base_url):
     assert ev.errors == []
 
 
-def test_hide_takes_the_legend_and_its_settings_away(new_page, base_url):
+def test_hide_takes_the_legend_and_where_it_sits_away(new_page, base_url):
     ev = _drawn(new_page, base_url)
     page = ev.page
     page.click("#format-pop > summary")
-    assert page.inner_text("#desc-legend") == "Shown when the chart has more than one line, or compares an earlier period."
+    assert page.inner_text("#desc-legend") == "The legend shows when the chart has more than one line or compares an earlier period."
+    assert page.inner_text("#desc-order") == "Lines with the biggest total come first."
     page.select_option("#chart_legend", "hide")
     page.wait_for_timeout(150)
-    assert page.is_hidden("#legend-position-row") and page.is_hidden("#legend-order-row")
+    assert page.is_hidden("#legend-position-row") and page.is_visible("#legend-order-row")
     assert page.evaluate("() => Chart.getChart('chart').legend.options.display") is False
     page.select_option("#chart_legend", "show")
     page.wait_for_timeout(150)
     assert page.is_visible("#legend-position-row") and page.is_visible("#legend-order-row")
+    assert ev.errors == []
+
+
+def test_order_stays_under_hide_and_still_orders_the_table(new_page, base_url):
+    ev = _drawn(new_page, base_url)
+    page = ev.page
+    _choose(page, "#chart_legend", "hide")
+    assert page.is_visible("#legend-order-row")
+    _choose(page, "#chart_legend_order", "za")
+    assert page.inner_text("#desc-order") == ""
+    seen = page.evaluate(SEEN)
+    assert seen["table"] == ["team", "free", "business", "(null)", "(other)"], seen
+    assert seen["lines"] == seen["table"], seen
+    assert ev.errors == []
+
+
+def test_the_right_legend_keeps_its_cap_when_the_chart_is_resized(new_page, base_url):
+    long = {f"enterprise-plan-number-{i}-with-a-long-name": 10 + i for i in range(4)}
+    ev = _drawn(new_page, base_url, rows=_rows(long), chart_legend_position="right")
+    page = ev.page
+    cap = "() => { const c = Chart.getChart('chart'); return [c.legend.width, c.width]; }"
+    width, canvas = page.evaluate(cap)
+    assert width <= canvas / 4 + 1, (width, canvas)
+    page.set_viewport_size({"width": 900, "height": 1000})
+    page.wait_for_timeout(500)
+    width, narrow = page.evaluate(cap)
+    assert narrow < canvas, (narrow, canvas)
+    assert width <= narrow / 4 + 1, (width, narrow)
     assert ev.errors == []
 
 

@@ -466,7 +466,7 @@
                   <option value="bottom" {% if config.chart_legend_position == "bottom" %}selected{% endif %}>Bottom</option>
                 </select>
               </label>
-              <label id="legend-order-row"{% if legend_show == "hide" %} hidden{% endif %}>Order
+              <label id="legend-order-row">Order
                 <select id="chart_legend_order" name="chart_legend_order">
                   <option value="largest" {% if config.chart_legend_order not in ("smallest", "az", "za") %}selected{% endif %}>Largest first</option>
                   <option value="smallest" {% if config.chart_legend_order == "smallest" %}selected{% endif %}>Smallest first</option>
@@ -474,6 +474,7 @@
                   <option value="za" {% if config.chart_legend_order == "za" %}selected{% endif %}>Z to A</option>
                 </select>
               </label>
+              <p class="hint control-desc format-note" id="desc-order"></p>
               {# paintLineColours() fills one row per line once the chart is drawn. #}
               <div id="line-colours" hidden>
                 <hr class="format-rule">
@@ -3740,9 +3741,9 @@ function drawChart() {
         legend: {
           display: legendShow === "show" || (legendShow === "auto" && (multi || compared)),
           position: legendPos,
-          // A list down the side starts at the top and keeps the plot at least three quarters of the width.
+          // A list down the side starts at the top. Chart.js gives a side legend at most a quarter of the
+          // width (the side boxes share half), at every layout, so a resize keeps the plot three quarters.
           align: legendPos === "right" ? "start" : "center",
-          maxWidth: legendPos === "right" ? Math.round(ctx.parentElement.clientWidth / 4) : undefined,
           onHover: (e, item, legend) => { legend.chart.canvas.title = item.fcFull || ""; },
           onLeave: (e, item, legend) => { legend.chart.canvas.title = ""; },
           // A series and its earlier mark hide together; the key that names the mark is not a switch.
@@ -3847,15 +3848,17 @@ function syncScaleDesc() {
 }
 syncScaleDesc();
 document.getElementById("chart_y_scale").addEventListener("change", syncScaleDesc);
+// Order stays under Hide: it still orders the lines and the table.
 function syncLegendRows() {
   const show = document.getElementById("chart_legend").value || "auto";
   setDesc(document.getElementById("desc-legend"), "desc_legend_" + show);
   document.getElementById("legend-position-row").hidden = show === "hide";
-  document.getElementById("legend-order-row").hidden = show === "hide";
+  setDesc(document.getElementById("desc-order"), "desc_order_" + legendOrder());
 }
 syncLegendRows();
 document.getElementById("chart_legend").addEventListener("change", syncLegendRows);
 document.getElementById("chart_legend_order").addEventListener("change", () => {
+  syncLegendRows();
   tableRows = orderRowsByCard(tableRows);
 });
 ["chart_labels", "chart_value_format", "chart_axis_format", "chart_y_scale", "chart_grid",

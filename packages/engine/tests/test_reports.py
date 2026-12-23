@@ -1454,9 +1454,11 @@ def test_a_chart_saved_before_the_scale_setting_is_linear():
 
 
 def test_a_chart_saved_before_the_legend_settings_has_the_default_legend():
-    """Missing legend keys read as Auto, Top, Largest first; where a hidden legend sits is not a change.
+    """Missing legend keys read as Auto, Top, Largest first; where a hidden legend sits is not a change,
+    but its order is, because the order still sorts the lines and the table.
 
     Mutation: leave the legend out of the essence -> red. Compare position while hidden -> red.
+    Drop the order while hidden -> red.
     """
     old = dict(LEGACY)
     assert not {"chart_legend", "chart_legend_position", "chart_legend_order"} & set(old)
@@ -1466,7 +1468,8 @@ def test_a_chart_saved_before_the_legend_settings_has_the_default_legend():
         assert not reports.same_form("events", old, {**old, key: value}), key
     hidden = {**old, "chart_legend": "hide"}
     assert not reports.same_form("events", old, hidden)
-    assert reports.same_form("events", hidden, {**hidden, "chart_legend_position": "bottom", "chart_legend_order": "za"})
+    assert reports.same_form("events", hidden, {**hidden, "chart_legend_position": "bottom"})
+    assert not reports.same_form("events", hidden, {**hidden, "chart_legend_order": "za"})
 
 
 def test_only_a_picked_colour_marks_a_report_changed():
