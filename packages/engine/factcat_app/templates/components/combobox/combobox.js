@@ -21,7 +21,7 @@ function fcCombobox(select, words) {
   box.className = "fc-combo";
   box.innerHTML = '<div class="fc-combo-field"><input type="text" class="fc-combo-input" role="combobox"'
     + ' aria-autocomplete="list" aria-expanded="false" autocomplete="off" spellcheck="false">'
-    + '<svg class="fc-combo-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"'
+    + '<svg class="fc-combo-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"'
     + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div>'
     + '<div class="fc-combo-pop" hidden><ul role="listbox"></ul><p class="fc-combo-count" role="status"></p></div>';
   const input = box.querySelector("input");

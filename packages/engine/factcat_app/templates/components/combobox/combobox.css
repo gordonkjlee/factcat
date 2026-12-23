@@ -10,7 +10,7 @@
     .fc-combo-input:focus { cursor: text; }
     .fc-combo-chev {
       position: absolute; right: 0.45rem; top: 50%; width: 0.75rem; height: 0.75rem;
-      transform: translateY(-50%); color: var(--fc-slate); pointer-events: none;
+      transform: translateY(-50%); color: var(--fc-ink); pointer-events: none;
     }
     .fc-combo.open .fc-combo-chev { transform: translateY(-50%) rotate(180deg); }
     /* In flow under the field: the query panel scrolls and would clip an overlay. */
