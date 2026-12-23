@@ -1451,3 +1451,19 @@ def test_a_chart_saved_before_the_scale_setting_is_linear():
     assert "chart_y_scale" not in old
     assert reports.same_form("events", old, {**old, "chart_y_scale": "linear"})
     assert not reports.same_form("events", old, {**old, "chart_y_scale": "log10"})
+
+
+def test_a_chart_saved_before_the_legend_settings_has_the_default_legend():
+    """Missing legend keys read as Auto, Top, Largest first; where a hidden legend sits is not a change.
+
+    Mutation: leave the legend out of the essence -> red. Compare position while hidden -> red.
+    """
+    old = dict(LEGACY)
+    assert not {"chart_legend", "chart_legend_position", "chart_legend_order"} & set(old)
+    assert reports.same_form("events", old, {**old, "chart_legend": "auto", "chart_legend_position": "top",
+                                             "chart_legend_order": "largest"})
+    for key, value in (("chart_legend", "show"), ("chart_legend_position", "right"), ("chart_legend_order", "az")):
+        assert not reports.same_form("events", old, {**old, key: value}), key
+    hidden = {**old, "chart_legend": "hide"}
+    assert not reports.same_form("events", old, hidden)
+    assert reports.same_form("events", hidden, {**hidden, "chart_legend_position": "bottom", "chart_legend_order": "za"})

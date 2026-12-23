@@ -13,7 +13,9 @@
       display: flex; justify-content: space-between; align-items: center;
       gap: 0.6rem; margin: 0.4rem 0; font-weight: 400; font-size: 0.7rem;
     }
+    .format-body label[hidden] { display: none; }
     .format-body select { width: auto; font-size: 0.7rem; padding: 0.15rem 0.3rem; }
+    .format-body .format-rule { border: 0; border-top: 1px solid var(--fc-line); margin: 0.55rem 0 0.25rem; }
     /* Outranks .hint.control-desc, so a line that follows its choice is sized like the static ones. */
     .format-body .hint.format-note { margin: -0.2rem 0 0.4rem; font-size: 0.65rem; line-height: 1.35; }
     /* An empty line still lends its margins to the rows around it. */

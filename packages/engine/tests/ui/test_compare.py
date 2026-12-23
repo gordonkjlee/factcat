@@ -144,7 +144,8 @@ def test_a_line_chart_draws_the_earlier_period_fainter_and_under(new_page, base_
     assert ev.page.evaluate("() => chart.data.datasets.map((d) => d.order)") == [0, 0]
     legend = ev.page.evaluate("() => chart.legend.legendItems.map((i) => i.text)")
     # One series has no legend of its own; with a comparison there are two marks to name.
-    assert legend == [ev.page.input_value("#chart-title"), "fainter line: previous period"]
+    title = ev.page.input_value("#chart-title")
+    assert legend == [title if len(title) <= 32 else title[:31] + "\u2026", "fainter line: previous period"]
     assert ev.page.inner_text("#compare-note") == SENTENCE
 
     tip = _tooltip(ev.page, 0, 0)

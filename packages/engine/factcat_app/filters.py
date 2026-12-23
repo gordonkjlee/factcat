@@ -442,6 +442,10 @@ _EXPLAIN_COMMON: dict[str, Any] = {
     "desc_scale_linear": "",
     "desc_scale_log10": "Each labelled line is ten times the one below. Values at 0 or below are left out.",
     "desc_scale_asinh": "Like a log scale, but 0 and negative values still have a place (asinh).",
+    # The chart's legend: what Auto does; Show and Hide say it themselves.
+    "desc_legend_auto": "Shown when the chart has more than one line, or compares an earlier period.",
+    "desc_legend_show": "",
+    "desc_legend_hide": "",
     "note_scale_left_one": "1 {unit} at 0 or below is left out, because a log scale has no place for it. To show it, choose Scale \u201cLog, keeps zero\u201d under Format.",
     "note_scale_left": "{n} {units} at 0 or below are left out, because a log scale has no place for them. To show them, choose Scale \u201cLog, keeps zero\u201d under Format.",
 }
