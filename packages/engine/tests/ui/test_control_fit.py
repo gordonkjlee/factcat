@@ -79,7 +79,7 @@ def test_a_long_name_stays_inside_the_query_panel(new_page, base_url, screen, pa
     if screen == "retention":
         # The date picker is offered behind a link; opened, it must fit too.
         page.click("#entry-time-open")
-        assert page.is_visible("#entry-time")
+        assert page.is_visible("#entry-time + .fc-combo")
     found = page.evaluate(PANEL)
     assert found["count"] >= 6 and found["long"] >= 1
     assert found["past"] == []
