@@ -466,7 +466,7 @@
                   <option value="bottom" {% if config.chart_legend_position == "bottom" %}selected{% endif %}>Bottom</option>
                 </select>
               </label>
-              <label id="legend-order-row"{% if legend_show == "hide" %} hidden{% endif %}>Order
+              <label id="legend-order-row">Order
                 <select id="chart_legend_order" name="chart_legend_order">
                   <option value="largest" {% if config.chart_legend_order not in ("smallest", "az", "za") %}selected{% endif %}>Largest first</option>
                   <option value="smallest" {% if config.chart_legend_order == "smallest" %}selected{% endif %}>Smallest first</option>
@@ -474,6 +474,7 @@
                   <option value="za" {% if config.chart_legend_order == "za" %}selected{% endif %}>Z to A</option>
                 </select>
               </label>
+              <p class="hint control-desc format-note" id="desc-order"></p>
             </div>
           </details>
 {% include "components/report-pane/chart-actions.html" %}
@@ -3573,7 +3574,6 @@ function drawChart() {
           position: legendPos,
           // A list down the side starts at the top and keeps the plot at least three quarters of the width.
           align: legendPos === "right" ? "start" : "center",
-          maxWidth: legendPos === "right" ? Math.round(ctx.parentElement.clientWidth / 4) : undefined,
           onHover: (e, item, legend) => { legend.chart.canvas.title = item.fcFull || ""; },
           onLeave: (e, item, legend) => { legend.chart.canvas.title = ""; },
           // A series and its earlier mark hide together; the key that names the mark is not a switch.
@@ -3649,6 +3649,12 @@ function drawChart() {
       },
     },
     plugins: [volumeChartBand(furn), {
+      // At layout, not at draw: a resize or a panel drag changes the width the cap is a quarter of.
+      id: "fcLegendCap",
+      beforeLayout(c) {
+        if (c.legend && c.legend.options) c.legend.options.maxWidth = c.options.plugins.legend.position === "right" ? c.width / 4 : undefined;
+      },
+    }, {
       id: "fcLabels",
       afterDatasetsDraw(c) {
         if (!showLabels) return;
@@ -3677,15 +3683,17 @@ function syncScaleDesc() {
 }
 syncScaleDesc();
 document.getElementById("chart_y_scale").addEventListener("change", syncScaleDesc);
+// Order stays under Hide: it still orders the lines and the table.
 function syncLegendRows() {
   const show = document.getElementById("chart_legend").value || "auto";
   setDesc(document.getElementById("desc-legend"), "desc_legend_" + show);
   document.getElementById("legend-position-row").hidden = show === "hide";
-  document.getElementById("legend-order-row").hidden = show === "hide";
+  setDesc(document.getElementById("desc-order"), "desc_order_" + legendOrder());
 }
 syncLegendRows();
 document.getElementById("chart_legend").addEventListener("change", syncLegendRows);
 document.getElementById("chart_legend_order").addEventListener("change", () => {
+  syncLegendRows();
   tableRows = orderRowsByCard(tableRows);
 });
 ["chart_labels", "chart_value_format", "chart_axis_format", "chart_y_scale", "chart_grid",
