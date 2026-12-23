@@ -26,6 +26,7 @@
 {% include "components/cfg-section/cfg-section.css" %}
 {% include "components/event-card/event-card.css" %}
 {% include "components/filter-row/filter-row.css" %}
+{% include "components/combobox/combobox.css" %}
 {% include "components/event-card/card-shell.css" %}
 {% include "components/range-control/range-fit.css" %}
 {% include "components/run-toolbar/label-tops.css" %}
@@ -39,11 +40,17 @@
     .source-grid label { margin: 0 0 0.2rem; font-size: 0.72rem; }
     .source-grid select, .source-grid input { width: 100%; margin: 0; }
     .src-field[hidden], #src-tz-wrap[hidden] { display: none !important; }
-    #src-tz-wrap { margin-top: 0.45rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: 0.75rem; }
+    /* Baseline, not centre: the label stays on the field's line when its list opens under it. */
+    #src-tz-wrap { margin-top: 0.45rem; display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; font-size: 0.75rem; }
     #src-tz-wrap label { margin: 0; font-size: 0.75rem; }
     #src-tz-wrap select { width: auto; margin: 0; }
+    #src-tz-wrap select + .fc-combo { flex: 1 1 12rem; }
     #source-box .hint { margin: 0.45rem 0 0; }
-    #entry-time { width: auto; min-width: 0; margin: 0; padding: 0.1rem 0.3rem; font-size: 0.72rem; }
+    #entry-time { width: auto; min-width: 0; margin: 0; padding: 0.1rem 0.3rem; }
+    /* The field keeps the component's padding: the compact one would run the name under the chevron. */
+    #entry-time, #entry-time + .fc-combo .fc-combo-input { font-size: 0.72rem; }
+    /* The type-to-filter field takes the line under its words: inline, its list would have no room. */
+    #entry-time + .fc-combo { margin: 0.2rem 0 0; }
     #entry-time-wrap label { display: inline; font-weight: 400; margin: 0; }
     #entry-time-open { margin: 0; font-size: inherit; }
     /* .hint sets display, so [hidden] needs its own rule here. */
@@ -491,7 +498,7 @@ function paintSource() {
   fillSelect(document.getElementById("src-entity"), columnsOf(source.columns, ["entity"]), source.entity, "Pick a column");
   fillSelect(document.getElementById("src-time"), columnsOf(source.columns, ["event_time"]), source.event_time, "Pick a column");
   const entryCols = columnsOf(source.columns, ["event_time"], ["DATE"]).filter((c) => c.name !== source.event_time);
-  fillSelect(document.getElementById("src-entry"), entryCols, source.entry_time, "The timestamp");
+  fillSelect(document.getElementById("src-entry"), entryCols, source.entry_time, "(the timestamp)");
   syncSourceTimeKind();
 }
 function syncSourceTimeKind() {
@@ -685,6 +692,17 @@ function setSourceMode(mode) {
 
 // --- Cards ------------------------------------------------------------
 {% include "components/filter-row/filter-row.js" %}
+{% include "components/combobox/combobox.js" %}
+// Long lists from the warehouse take typing; short fixed ones (period, rows per) stay native.
+const COLUMN_WORDS = { one: "column", many: "columns" };
+fcComboboxes(form, [
+  [".card-pick", { one: "event", many: "events" }],
+  [".filter-column, #src-entity, #src-time, #src-entry, #entry-time", COLUMN_WORDS],
+  {%- for step in table_steps.parts %}
+  ["#src-{{ step.id }}", { one: {{ step.table_part|lower|tojson }}, many: {{ (step.table_part|lower ~ "s")|tojson }} }],
+  {%- endfor %}
+  ["#src-tz", { one: "time zone", many: "time zones" }],
+]);
 const ANY = "__any__";
 function anyLabel() {
   return hasEventList() ? "(any event)" : "(any row)";
@@ -775,7 +793,8 @@ function fillEntryTime() {
   entryEl.innerHTML = "";
   const own = document.createElement("option");
   own.value = "";
-  own.textContent = start.mode === "event" ? "the event's own time" : (SETUP_EVENT_TIME || "the timestamp");
+  // A real default, so it is worded as a mode: it stays at the top of the list while typing.
+  own.textContent = "(" + (start.mode === "event" ? "the event's own time" : (SETUP_EVENT_TIME || "the timestamp")) + ")";
   entryEl.appendChild(own);
   const names = columnsOf(cachedColumns, ["event_time"], ["DATE"])
     .map((c) => c.name).filter((n) => n !== SETUP_EVENT_TIME);
@@ -934,7 +953,7 @@ function syncCostGate() {
   const blocked = capBlocked();
   document.getElementById("cap-override").hidden =
     !CAPABILITIES.has("scan_cap")
-    || (!blocked && !estimatePending && !document.getElementById("override_cap").checked);
+    || (!blocked && !document.getElementById("override_cap").checked);
   document.getElementById("run").disabled =
     !MAPPING_READY || runInFlight || blocked || !!cardsIncomplete();
 }

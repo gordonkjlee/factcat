@@ -88,17 +88,17 @@
     .line-colour .swatch { flex: none; width: 0.8rem; height: 0.8rem; border-radius: 0.15rem; }
     .line-colour .line-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .line-colour .line-how { flex: none; color: var(--fc-slate); font-size: 0.65rem; }
-    .line-colour-list .palette { padding: 0.2rem 0.2rem 0.4rem; }
+    .line-colour-list .palette { padding: 0.35rem 0.35rem 0.4rem; }
     .line-colour-list .palette[hidden] { display: none; }
-    .line-colour-list .palette-colours { display: grid; grid-template-columns: repeat(10, 1fr); gap: 0.2rem; }
+    .line-colour-list .palette-colours { display: grid; grid-template-columns: repeat(10, 1fr); gap: 0.35rem; }
     .format-body button.palette-swatch {
       width: 100%; height: auto; aspect-ratio: 1; min-width: 0; margin: 0; padding: 0;
       border: 0; border-radius: 0.15rem; cursor: pointer;
     }
-    /* The current colour owns the outline (an ink ring and a snow gap); keyboard focus owns the outer shadow,
-       an ochre ring beyond it, so a focused current colour shows both. */
-    .format-body button.palette-swatch[aria-checked="true"] { outline: 2px solid var(--fc-ink); outline-offset: 1px; box-shadow: inset 0 0 0 2px var(--fc-snow); }
+    /* The current colour is marked inside the swatch (an ink ring, then a snow line), so it paints nothing
+       outward; focus is the only outward ring, and the gap and padding clear it plus any neighbour's outward paint. */
+    .format-body button.palette-swatch[aria-checked="true"] { outline: none; box-shadow: inset 0 0 0 2px var(--fc-ink), inset 0 0 0 3px var(--fc-snow); }
     .format-body button.palette-swatch:focus-visible { outline: none; box-shadow: 0 0 0 5px var(--fc-ochre); }
-    .format-body button.palette-swatch[aria-checked="true"]:focus-visible { outline: 2px solid var(--fc-ink); box-shadow: inset 0 0 0 2px var(--fc-snow), 0 0 0 5px var(--fc-ochre); }
+    .format-body button.palette-swatch[aria-checked="true"]:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--fc-ink), inset 0 0 0 3px var(--fc-snow), 0 0 0 5px var(--fc-ochre); }
     .line-colour-list button.palette-auto { display: inline-block; margin: 0.35rem 0 0; font-size: 0.65rem; }
     .line-colour-list button.palette-auto[hidden] { display: none; }

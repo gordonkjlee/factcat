@@ -4,7 +4,7 @@
     combobox with a listbox, opened in flow under the field.
     Requires: none
     Provides: fcCombobox, fcComboboxes, .fc-combo
-    Used by: index.html
+    Used by: index.html, funnel.html, retention.html, setup.html, preferences.html
 -#}
 let fcComboSeq = 0;
 const FC_SELECT_VALUE = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
@@ -214,7 +214,12 @@ function fcCombobox(select, words) {
     input.select();
   });
   input.addEventListener("focus", () => input.select());
-  input.addEventListener("input", () => {
+  // Typing is a search, not an edit: the page hears only the select, so a search never autosaves.
+  ["input", "change"].forEach((type) => input.addEventListener(type, (e) => e.stopPropagation()));
+  input.addEventListener("input", (e) => {
+    // The first key after a pick starts a new search: Chrome can drop the name's selection under a
+    // second click on the field, and the key would then be typed into the middle of the name.
+    if (!typed && e.inputType === "insertText" && e.data) input.value = e.data;
     typed = true;
     if (open) render();
     else openList();

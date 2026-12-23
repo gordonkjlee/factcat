@@ -14,6 +14,7 @@ import json
 
 import pytest
 
+from .combo import pick
 from .test_setup_job_access import SF, _open, every_driver_counts_as_installed  # noqa: F401
 
 pytestmark = pytest.mark.ui
@@ -54,7 +55,7 @@ def test_a_new_database_drops_the_lists_under_it(new_page, base_url):
     s.page.wait_for_function("() => document.querySelectorAll('#database option[value=\"BILLING\"]').length")
     s.page.wait_for_timeout(500)
     posted.clear()
-    s.page.select_option("#database", "BILLING")
+    pick(s.page, "#database", "BILLING")
     s.page.wait_for_timeout(1000)
     drops = [lists for lists in posted if all(v is None for v in lists.values())]
     assert drops == [{"schema": None, "table_name": None, "_columns": None}], posted
