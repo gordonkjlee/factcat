@@ -35,9 +35,9 @@ report runs nothing. Saved reports live in `.factcat.reports.json` beside your
 mapping, not in your warehouse; Events, Funnel and Retention can all be saved.
 
 Product analytics tools start from modelling decisions made for you: `entity = a user`,
-`period = a day, a week or a month`, `retained = did an event`. Real definitions violate
-all three, so Factcat makes all three yours. Here a subscription is billed every 30 days
-and has 5 days of grace to pay:
+`period = a day, a week or a month`, `retained = did an event`. Real definitions
+often do not fit, so Factcat makes all three yours. Here a subscription is billed every
+30 days and has 5 days of grace to pay:
 
 ```python
 from factcat import RetentionSpec, retention_sql
@@ -58,9 +58,10 @@ print(retention_sql(spec, dialect="snowflake"))
 `retained` is arbitrary SQL over any column in your table, plus the derived columns
 `offset_days`, `period_index` and `within_period_offset`. The grace belongs in `retained`,
 not in `period_days`, because it does not move the next bill: with 35-day periods the
-day-60 payment lands on day 25 of period 1 and does not count. Periods are elapsed 24-hour days
-from each entity's first entry ever; `entry_where` picks the start event, `cohort_where`
-the cohorts reported, and `on_or_after=True` counts a later return in every earlier period.
+day-60 payment lands on day 25 of period 1 and does not count. Periods are elapsed
+24-hour days from each entity's first entry ever; `entry_where` picks the start event,
+`cohort_where` the cohorts reported, and `on_or_after=True` counts a later return in every
+earlier period.
 
 **Status.** Factcat is 0.x. The SQL-generation API — `RetentionSpec`, `FunnelSpec`,
 `EventsSpec` and the `*_sql` functions — is the surface that stays stable. A minor

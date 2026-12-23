@@ -6,7 +6,7 @@ Product analytics tools start from three assumptions:
     period   = a day, a week or a month
     retained = did an event
 
-Real retention definitions violate all three. This module fixes none of them in
+Real retention definitions often do not fit them. This module fixes none of them in
 place, so a definition like
 
     "the subscription is retained in a 30-day billing period if payment is

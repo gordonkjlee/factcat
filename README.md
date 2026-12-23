@@ -59,7 +59,7 @@ definition from an actual room, for an actual subscription business:
 > 3. How is retention measured: considered churned if we didn't collect payment from dunning
 >    in 5 days
 
-None of that is what a product analytics tool gives you by default. Amplitude and Mixpanel
+A product analytics tool does not give you that definition by default. Amplitude and Mixpanel
 count users, and counting subscriptions takes a paid add-on. Both let you set custom
 retention brackets, but the payments have to be loaded into the tool first. So it gets built
 by hand, in SQL, by a consultant, again.
