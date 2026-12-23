@@ -8,6 +8,10 @@ Mutations that must fail:
 - a run's own colours mark a saved report changed (picks-only essence dropped) -> test_a_run_alone_leaves_a_saved_report_saved
 - a pick leaves the automatic line on its colour -> test_a_pick_moves_the_automatic_line_that_had_its_colour
 - the 40-name cap drops a pick -> test_the_map_keeps_forty_names_and_every_pick
+- remembered colours never reach the saved report -> test_a_reopened_report_keeps_its_colours
+- Escape heard only inside the palette -> test_escape_from_the_row_or_a_colour_closes_the_colours
+- colours as loose buttons, not a radio group -> test_the_colours_are_a_radio_group_with_one_tab_stop
+- a lower row's colours left below the list's fold -> test_a_lower_rows_colours_open_in_view
 """
 
 from __future__ import annotations
@@ -168,4 +172,100 @@ def test_a_run_alone_leaves_a_saved_report_saved(new_page, base_url):
     page.wait_for_function("document.getElementById('report-state').textContent.startsWith('Saved ')")
     saved = json.loads(reports.reports_path().read_text(encoding="utf-8"))["reports"][0]["form"]
     assert (saved["chart_series_colors"]["free"]["c"], saved["chart_series_colors"]["free"]["picked"]) == (9, True)
+    assert ev.errors == []
+
+
+def test_a_reopened_report_keeps_its_colours(new_page, base_url):
+    """Run, start another report, open this one again: removing a value must still recolour nothing."""
+    ev = _open(new_page, base_url)
+    page = ev.page
+    palette = page.evaluate(PALETTE)
+    page.wait_for_timeout(900)
+    page.click("#report-name")
+    page.fill("#report-name", "Plans")
+    page.click("#report-save")
+    page.wait_for_function("document.getElementById('report-state').textContent.startsWith('Saved ')")
+    _run(ev, THREE)
+    assert ev.page.evaluate(COLOURS)["team"] == palette[2]
+    page.wait_for_timeout(1200)
+    assert page.inner_text("#report-state").startswith("Saved ")
+    page.click("#report-menu-btn")
+    page.click('#report-menu [data-action="new"]')
+    page.wait_for_load_state("load")
+    page.wait_for_timeout(600)
+    page.goto(base_url + "/reports")
+    page.wait_for_load_state("load")
+    page.click('#reports-list tbody tr[data-name="Plans"] .report-open')
+    page.wait_for_url(base_url + "/events")
+    page.wait_for_load_state("load")
+    page.wait_for_timeout(600)
+    _run(ev, {"business": 90, "team": 30})
+    assert ev.page.evaluate(COLOURS) == {"business": palette[0], "team": palette[2]}
+    assert ev.errors == []
+
+
+def _open_colours(page, name):
+    _open_menu(page)
+    page.click(f'#line-colour-list li[data-name="{name}"] button.line-colour')
+
+
+def test_escape_from_the_row_or_a_colour_closes_the_colours(new_page, base_url):
+    ev = _open(new_page, base_url)
+    page = ev.page
+    _run(ev, THREE)
+    row = '#line-colour-list li[data-name="free"]'
+    for start in ("button.line-colour", '.palette-swatch[aria-checked="true"]'):
+        _open_colours(page, "free")
+        assert page.is_visible(f"{row} .palette")
+        page.focus(f"{row} {start}")
+        page.keyboard.press("Escape")
+        assert page.is_hidden(f"{row} .palette"), start
+        assert page.evaluate("document.activeElement.matches('#line-colour-list li[data-name=\"free\"] button.line-colour')"), start
+        assert page.get_attribute(f"{row} button.line-colour", "aria-expanded") == "false"
+        assert page.evaluate("document.getElementById('format-pop').open"), start
+    assert ev.errors == []
+
+
+def test_the_colours_are_a_radio_group_with_one_tab_stop(new_page, base_url):
+    ev = _open(new_page, base_url)
+    page = ev.page
+    palette = page.evaluate(PALETTE)
+    _run(ev, THREE)
+    _open_colours(page, "team")
+    row = '#line-colour-list li[data-name="team"]'
+    btn = page.locator(f"{row} button.line-colour")
+    group = page.locator(f"{row} [role=radiogroup]")
+    assert btn.get_attribute("aria-controls") == page.locator(f"{row} .palette").get_attribute("id")
+    assert group.get_attribute("aria-label") == "Colours for team"
+    radios = group.locator("[role=radio]")
+    assert radios.count() == 20
+    assert radios.nth(2).get_attribute("aria-label") == "pink"
+    assert radios.nth(2).get_attribute("aria-checked") == "true"
+    assert page.evaluate(f"[...document.querySelectorAll('{row} [role=radio]')].filter((b) => b.tabIndex === 0).length") == 1
+    # Tab from the row lands on the current colour; arrows move along and choose.
+    btn.focus()
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "pink"
+    page.keyboard.press("ArrowRight")
+    assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "green"
+    assert page.evaluate(COLOURS)["team"] == palette[3]
+    assert radios.nth(3).get_attribute("aria-checked") == "true" and radios.nth(3).get_attribute("tabindex") == "0"
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate(COLOURS)["team"] == palette[13]
+    assert ev.errors == []
+
+
+def test_a_lower_rows_colours_open_in_view(new_page, base_url):
+    ev = _open(new_page, base_url)
+    page = ev.page
+    plans = {f"plan_{i:02d}": 100 - i for i in range(10)}
+    _run(ev, plans)
+    _open_colours(page, "plan_09")
+    got = page.evaluate("""() => { const list = document.getElementById('line-colour-list');
+      const pal = document.querySelector('#line-colour-list li[data-name="plan_09"] .palette');
+      const l = list.getBoundingClientRect(), p = pal.getBoundingClientRect();
+      return {top: list.scrollTop, height: list.scrollHeight, view: list.clientHeight, inside: p.top >= l.top - 0.5 && p.bottom <= l.bottom + 0.5}; }""")
+    assert got["height"] > got["view"] and got["top"] > 0, got
+    assert got["inside"], got
+    assert page.inner_text("#desc-line-colours") == "Each line keeps its colour on every run of this report."
     assert ev.errors == []

@@ -479,6 +479,7 @@
               <div id="line-colours" hidden>
                 <hr class="format-rule">
                 <p class="format-head">Line colours</p>
+                <p class="hint control-desc format-note" id="desc-line-colours"></p>
                 <ul id="line-colour-list" class="line-colour-list"></ul>
               </div>
             </div>
@@ -579,10 +580,11 @@ let tableRows = [];
 // The last run's comparison, as the server described it; null without one.
 let compareRun = null;
 let compareRunName = "";
-// The run's arm labels in card order: card 1 is always line 1 and its colour.
+// The run's arm labels in card order.
 let seriesOrder = [];
 // Each line name's colour on this report; see rememberSeriesColors.
 let seriesColors = {{ (config.chart_series_colors or {})|tojson }};
+let paletteSeq = 0;
 let lastRun = null;
 let sortKey = "";
 let sortDir = 1;
@@ -3105,6 +3107,10 @@ const SERIES_COLORS = [
 const MUTED = "#8A8178";
 const LEGEND_NAME_MAX = 32;
 const SERIES_COLORS_KEPT = 40;
+// What a screen reader says for each chart colour, in SERIES_COLORS order.
+const SERIES_COLOR_NAMES = ["ochre", "blue", "pink", "green", "sky blue", "vermilion", "purple", "olive",
+  "teal", "wine", "slate", "salmon", "forest green", "indigo", "plum", "sea blue", "brick", "lavender",
+  "copper", "steel blue"];
 seriesColors = seriesColorMap(seriesColors);
 const EARLIER_ALPHA = 0.55;
 // A row's card: its series cell is the arm label, or the label then its
@@ -3281,9 +3287,15 @@ function paintLineColours() {
   }
   list.querySelectorAll("li").forEach((li) => {
     const e = seriesColors[li.dataset.name];
+    const current = e ? e.c : -1;
     li.querySelector(".swatch").style.background = lineColor(li.dataset.name, 0);
     li.querySelector(".line-how").textContent = e && e.picked ? "picked" : "automatic";
-    li.querySelectorAll(".palette-swatch").forEach((b) => b.setAttribute("aria-pressed", String(!!e && e.c === Number(b.dataset.c))));
+    li.querySelectorAll(".palette-swatch").forEach((b) => {
+      const on = Number(b.dataset.c) === current;
+      b.setAttribute("aria-checked", String(on));
+      // One stop in the tab order: the current colour, or the first when there is none yet.
+      b.tabIndex = on || (current < 0 && b.dataset.c === "0") ? 0 : -1;
+    });
     li.querySelector(".palette-auto").hidden = !(e && e.picked);
   });
 }
@@ -3300,23 +3312,42 @@ function lineColourRow(name) {
   btn.title = "Colour of " + shown;
   const palette = document.createElement("div");
   palette.className = "palette";
+  palette.id = "palette-" + (++paletteSeq);
   palette.hidden = true;
+  btn.setAttribute("aria-controls", palette.id);
+  const colours = document.createElement("div");
+  colours.className = "palette-colours";
+  colours.setAttribute("role", "radiogroup");
+  colours.setAttribute("aria-label", "Colours for " + shown);
   SERIES_COLORS.forEach((hex, c) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "palette-swatch";
     b.dataset.c = String(c);
     b.style.background = hex;
-    b.setAttribute("aria-label", "Colour " + (c + 1));
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-label", SERIES_COLOR_NAMES[c]);
     b.addEventListener("click", () => pickSeriesColor(name, c));
-    palette.appendChild(b);
+    colours.appendChild(b);
+  });
+  // Arrow keys move along the colours and choose, as a radio group does; up and down move a row.
+  colours.addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 10, ArrowUp: -10 }[e.key];
+    const at = Number(document.activeElement && document.activeElement.dataset.c);
+    if (step == null && e.key !== "Home" && e.key !== "End") return;
+    if (!Number.isInteger(at)) return;
+    e.preventDefault();
+    const n = SERIES_COLORS.length;
+    const to = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : (at + step + n) % n;
+    pickSeriesColor(name, to);
+    colours.querySelector('[data-c="' + to + '"]').focus();
   });
   const auto = document.createElement("button");
   auto.type = "button";
   auto.className = "linkish palette-auto";
   auto.textContent = "Back to automatic";
   auto.addEventListener("click", () => unpickSeriesColor(name));
-  palette.appendChild(auto);
+  palette.append(colours, auto);
   btn.addEventListener("click", () => {
     const open = palette.hidden;
     li.parentElement.querySelectorAll(".palette").forEach((p) => {
@@ -3325,10 +3356,14 @@ function lineColourRow(name) {
     });
     palette.hidden = !open;
     btn.setAttribute("aria-expanded", String(open));
+    // A lower row's colours open under the list's fold; bring them into the list's view.
+    if (open) palette.scrollIntoView({ block: "nearest" });
   });
-  palette.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
+  // Escape from the row or its colours closes them and leaves the format menu open.
+  li.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || palette.hidden) return;
     e.preventDefault();
+    e.stopPropagation();
     palette.hidden = true;
     btn.setAttribute("aria-expanded", "false");
     btn.focus();
@@ -3336,9 +3371,7 @@ function lineColourRow(name) {
   li.append(btn, palette);
   return li;
 }
-// With one line per card the card picks the colour, so a card that came
-// back empty does not hand its colour to the next one. Otherwise a line's
-// colour is its place in the default order, so choosing an order moves no colour.
+// The colour a name gets the first time a report sees it: its card's, else its place in the default order.
 function seriesColorSlots(names) {
   const rank = new Map();
   for (const row of tableRows) {
@@ -3849,6 +3882,7 @@ function syncScaleDesc() {
 syncScaleDesc();
 document.getElementById("chart_y_scale").addEventListener("change", syncScaleDesc);
 // Order stays under Hide: it still orders the lines and the table.
+setDesc(document.getElementById("desc-line-colours"), "desc_line_colours");
 function syncLegendRows() {
   const show = document.getElementById("chart_legend").value || "auto";
   setDesc(document.getElementById("desc-legend"), "desc_legend_" + show);
