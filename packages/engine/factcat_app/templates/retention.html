@@ -43,6 +43,10 @@
     #src-tz-wrap select { width: auto; margin: 0; }
     #source-box .hint { margin: 0.45rem 0 0; }
     #entry-time { width: auto; min-width: 0; margin: 0; padding: 0.1rem 0.3rem; font-size: 0.72rem; }
+    #entry-time-wrap label { display: inline; font-weight: 400; margin: 0; }
+    #entry-time-open { margin: 0; font-size: inherit; }
+    /* .hint sets display, so [hidden] needs its own rule here. */
+    #entry-time-wrap[hidden], #entry-time-open[hidden], #return-hint[hidden] { display: none; }
     .results-toolbar .toolbar-field .toolbar-cluster input[type="number"] { width: 4rem; margin: 0; }
     .seg { display: inline-flex; border: 1px solid var(--fc-line); border-radius: 0.4rem; overflow: hidden; }
     .seg button {
@@ -138,7 +142,7 @@
           <select id="src-time"></select>
         </div>
         <div class="src-field">
-          <label for="src-entry">Entry time</label>
+          <label for="src-entry">Started at</label>
           <select id="src-entry"></select>
         </div>
         <div class="src-field">
@@ -155,13 +159,13 @@
         </select>
         <span class="hint">{{ (type_sets[config.kind or "bigquery"].event_time_wallclock or [])|join(" / ") }} values have no zone on the column.</span>
       </div>
-      <p class="hint">Saved with this screen only; Events, Funnel and Setup keep their table. The event-name list belongs to Setup's table, so both cards below are SQL conditions here.</p>
+      <p class="hint">Only this report reads this table. Describe each step as a SQL condition: the event list comes from Setup's table.</p>
       </div>
     </section>
 
     <section class="cfg-section" id="start-band" aria-labelledby="card-start-title">
       <div class="cfg-section-head">
-        <span class="cfg-section-title" id="card-start-title">Entered when <span id="event_value-loading" class="loading" hidden aria-label="Loading"></span></span>
+        <span class="cfg-section-title" id="card-start-title"><span id="start-title-text">Starts when</span> <span id="event_value-loading" class="loading" hidden aria-label="Loading"></span></span>
         <span id="event_value" hidden></span>
         <span class="cfg-section-actions">
           <button type="button" id="refresh-events" class="linkish"{% if not config.event_column or other %} hidden{% endif %}>Refresh event names</button>
@@ -172,25 +176,26 @@
       <section class="event-card" id="card-start">
         <div class="event-card-head">
           <span class="card-n" aria-hidden="true">1</span>
-          <select class="card-pick event-card-name" aria-label="Entered when"></select>
-          <input class="card-sql" autocomplete="off" spellcheck="false" placeholder="event_name = 'signup_completed'" aria-label="Entered when, SQL condition">
+          <select class="card-pick event-card-name" aria-label="Starts when"></select>
+          <input class="card-sql" autocomplete="off" spellcheck="false" placeholder="event_name = 'signup_completed'" aria-label="Starts when, SQL condition">
         </div>
         <div class="card-filters event-card-filters"></div>
       </section>
-      <p class="hint" id="start-hint"><span id="entry-time-wrap">Entry time: <select id="entry-time" aria-label="Entry time"></select>· </span><span id="start-hint-text"></span></p>
+      <p class="hint" id="start-hint"><span id="start-hint-text"></span> <button type="button" class="linkish" id="entry-time-open" hidden>Use another date…</button></p>
+      <p class="hint" id="entry-time-wrap" hidden><label for="entry-time">Its first time is read from</label> <select id="entry-time"></select></p>
       </div>
     </section>
 
     <section class="cfg-section" id="return-band" aria-labelledby="card-return-title">
       <div class="cfg-section-head">
-        <span class="cfg-section-title" id="card-return-title">Counts as retained when</span>
+        <span class="cfg-section-title" id="card-return-title">Comes back when it</span>
       </div>
       <div class="cfg-section-body">
       <section class="event-card" id="card-return">
         <div class="event-card-head">
           <span class="card-n" aria-hidden="true">2</span>
-          <select class="card-pick event-card-name" aria-label="Counts as retained when"></select>
-          <input class="card-sql" autocomplete="off" spellcheck="false" placeholder="status = 'collected' AND within_period_offset <= 5" aria-label="Counts as retained when, SQL condition">
+          <select class="card-pick event-card-name" aria-label="Comes back when"></select>
+          <input class="card-sql" autocomplete="off" spellcheck="false" placeholder="status = 'collected' AND within_period_offset <= 5" aria-label="Comes back when, SQL condition">
         </div>
         <div class="card-filters event-card-filters"></div>
       </section>
@@ -205,7 +210,7 @@
     <div class="results-head">
 {% include "components/report-strip/report-strip.html" %}
     <div class="results-toolbar label-tops">
-{% set range_label = "Cohorts entered" %}{% include "components/range-control/range-field.html" %}
+{% set range_label = "Started in" %}{% include "components/range-control/range-field.html" %}
 {% set rng = config.retention_range %}{% set range_fit = true %}{% include "components/range-control/range-extras.html" %}
       <div class="toolbar-field">
         <label for="period_choice">Period</label>
@@ -229,10 +234,10 @@
         <span class="toolbar-cluster"><span>0 to</span><input id="n_periods" type="number" min="1" max="60" step="1"></span>
       </div>
       <div class="toolbar-field">
-        <label id="retained-mode-label">Retained</label>
+        <label id="retained-mode-label">Comes back</label>
         <span class="seg" role="group" aria-labelledby="retained-mode-label">
-          <button type="button" id="mode-on" aria-pressed="true">On</button>
-          <button type="button" id="mode-after" aria-pressed="false">On or after</button>
+          <button type="button" id="mode-on" aria-pressed="true">In that period</button>
+          <button type="button" id="mode-after" aria-pressed="false">Or later</button>
         </span>
       </div>
       <div class="toolbar-field">
@@ -408,11 +413,22 @@ function entitiesWord() {
   const raw = (source.entity_label_plural || "").trim() || "Entities";
   return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
+let entryOpened = false;
+// The server's _singular does the same; change them together.
+function singularToOne(word) {
+  if (/ies$/.test(word) && word.length > 3) return word.slice(0, -3) + "y";
+  if (/(sses|shes|ches|xes|zes)$/.test(word)) return word.slice(0, -2);
+  if (/s$/.test(word) && !/ss$/.test(word)) return word.slice(0, -1);
+  return word;
+}
+function anEntityOne(word) {
+  return (/^(?:[aeio]|u(?![sn]i|s|r))/i.test(word) ? "an " : "a ") + word;
+}
 function entityOne() {
   const raw = otherTable() ? entitiesWord() : (SETUP_ENTITY || "");
   if (!raw || raw === "Entities") return "entity";
   const word = raw.toLowerCase();
-  return otherTable() && word.endsWith("s") ? word.slice(0, -1) : word;
+  return otherTable() ? singularToOne(word) : word;
 }
 // Filters read the table the cards read: another table's own columns, never Setup's.
 function filterColumns() {
@@ -752,8 +768,9 @@ function cardIncomplete(c) {
 }
 // The server says the same; this keeps Run and the estimate quiet until it would.
 function cardsIncomplete() {
-  if (cardIncomplete(readCard(returnEl))) return "Say what counts as retained.";
-  if (cardIncomplete(readCard(startEl))) return "Say who enters a cohort.";
+  const one = anEntityOne(entityOne());
+  if (cardIncomplete(readCard(returnEl))) return "Pick what brings " + one + " back.";
+  if (cardIncomplete(readCard(startEl))) return "Pick what starts " + one + ".";
   return "";
 }
 function fillEntryTime() {
@@ -762,7 +779,7 @@ function fillEntryTime() {
   entryEl.innerHTML = "";
   const own = document.createElement("option");
   own.value = "";
-  own.textContent = start.mode === "event" ? "that event's time" : "the row's time";
+  own.textContent = start.mode === "event" ? "the event's own time" : (SETUP_EVENT_TIME || "the timestamp");
   entryEl.appendChild(own);
   const names = columnsOf(cachedColumns, ["event_time"], ["DATE"])
     .map((c) => c.name).filter((n) => n !== SETUP_EVENT_TIME);
@@ -782,28 +799,33 @@ function syncCards() {
     card.classList.toggle("no-filters", card.dataset.mode === "sql" || otherTable());
     card.querySelectorAll(".filter-line").forEach(syncFilterLine);
   });
-  document.getElementById("entry-time-wrap").hidden = otherTable();
   if (!otherTable()) fillEntryTime();
   const one = entityOne();
+  document.getElementById("start-title-text").textContent = "Starts when " + anEntityOne(one);
   const startHint = document.getElementById("start-hint-text");
+  // Another date is offered only when the table has one; an entry already chosen shows its picker.
+  const otherDates = !otherTable() && entryEl.options.length > 1;
+  const showPicker = otherDates && (entryChoice !== "" || entryOpened);
+  document.getElementById("entry-time-wrap").hidden = !showPicker;
+  document.getElementById("entry-time-open").hidden = !otherDates || showPicker;
   if (otherTable()) {
     const at = source.entry_time || source.event_time;
     startHint.textContent = at
-      ? "Each " + one + " enters at its first " + at + ", counted if it falls in the range."
+      ? "Each " + one + " counts once, from its first " + at + "."
       : "Pick a table above.";
   } else {
-    startHint.textContent = "each " + one + "'s first ever, counted if it falls in the range";
+    startHint.textContent = "Each " + one + " counts once, from the first time it ever did this.";
   }
-  const derived = ["offset_days", "period_index", "within_period_offset"];
+  // For SQL writers only: shown while the "comes back" card is a SQL condition.
   const returnHint = document.getElementById("return-hint");
-  if (hasEventList()) {
-    setMarked(returnHint, "Event list includes `(any event)`. SQL can use "
-      + derived.map((n) => "`" + n + "`").join(", ") + ".");
-  } else {
-    const names = (filterColumns() || []).map((c) => c && c.name).filter(Boolean);
+  const sqlReturn = returnEl.dataset.mode === "sql";
+  returnHint.hidden = !sqlReturn;
+  if (sqlReturn) {
+    const names = hasEventList() ? [] : (filterColumns() || []).map((c) => c && c.name).filter(Boolean);
     const shown = names.slice(0, 6).join(", ") + (names.length > 6 ? " …" : "");
-    setMarked(returnHint, (shown ? "Columns: " + shown + " plus " : "SQL can use ")
-      + derived.map((n) => "`" + n + "`").join(", ") + " (whole days since this period opened).");
+    setMarked(returnHint, (shown ? "Columns: " + shown + ". " : "")
+      + "Your SQL can also use `offset_days` (days since it started), `period_index` (which period) "
+      + "and `within_period_offset` (days into that period).");
   }
 }
 
@@ -1047,6 +1069,11 @@ form.addEventListener("change", (e) => {
     syncCards();
   }
   formChanged();
+});
+document.getElementById("entry-time-open").addEventListener("click", () => {
+  entryOpened = true;
+  syncCards();
+  entryEl.focus();
 });
 form.addEventListener("input", (e) => {
   if (e.target === periodDaysEl) syncBucket();

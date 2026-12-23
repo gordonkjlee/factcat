@@ -420,9 +420,24 @@ def period_start_shifted(
         return f"DATEADD('{unit}', {n}, {trunc})"
     if dialect not in SUPPORTED:
         raise ValueError(f"unsupported dialect {dialect!r}")
-    # Fallback: ISO week (Monday) via date_trunc.
+    # No zone conversion is written for the remaining dialects, so only a
+    # value whose wall clock is already the reporting day can be truncated;
+    # anything else would land on the session zone's boundaries.
+    if kind == "reporting":
+        civil = expr.lower() != "current_date" or tz == "UTC"
+    else:
+        civil = kind == "utc" and tz == "UTC"
+    if not civil:
+        raise ValueError(
+            f"{dialect} cannot yet bucket by period in time zone {tz!r} "
+            f"for time kind {kind!r}"
+        )
     if unit == "day":
         trunc = f"CAST({expr} AS DATE)"
+    elif unit == "week" and week_start == "sunday":
+        # date_trunc's week is the ISO (Monday) week: a Sunday opens the next one.
+        monday = f"CAST(date_trunc('week', {date_shift(expr, '1', dialect)}) AS DATE)"
+        trunc = date_shift(monday, "-1", dialect)
     else:
         trunc = f"CAST(date_trunc('{unit}', {expr}) AS DATE)"
     if n == 0:

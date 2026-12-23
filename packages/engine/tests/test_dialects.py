@@ -425,6 +425,11 @@ EVENTS_HOD = EventsSpec(
     bucket="factcat_hour_of_day(fc_event_ts, 'UTC', 'utc')",
 )
 
+# Dialects that keep their own period-start branch; the rest refuse a zone.
+# DuckDB's branch ignores the zone too (tracked separately).
+ZONED_DIALECTS = ("bigquery", "snowflake", "duckdb")
+FALLBACK_DIALECTS = tuple(d for d in SUPPORTED if d not in ZONED_DIALECTS)
+
 EVENTS_TZ = EventsSpec(
     table="events",
     entity="entity_id",
@@ -533,7 +538,8 @@ def test_events_emits_without_warnings(dialect, sqlglot_warnings):
     events_sql(EVENTS_DISTINCT, dialect=dialect)
     events_sql(EVENTS_UNIQUES_EXACT, dialect=dialect)
     events_sql(EVENTS_WEEK, dialect=dialect)
-    events_sql(EVENTS_TZ, dialect=dialect)
+    if dialect in ZONED_DIALECTS:
+        events_sql(EVENTS_TZ, dialect=dialect)
     events_sql(EVENTS_HOUR, dialect=dialect)
     events_sql(EVENTS_DOW, dialect=dialect)
     events_sql(EVENTS_HOD, dialect=dialect)
@@ -922,6 +928,84 @@ def test_every_interval_shift_lands_on_the_hand_counted_day(dialect):
             f"SELECT {sql} FROM (SELECT TIMESTAMP '2026-05-17 13:45:00' AS ts)"
         ).fetchone()[0]
         assert got == datetime.date.fromisoformat(expected), (unit, n, sql)
+
+
+# Worked by hand: Sunday 2026-05-17 opens its own Sunday week, Saturday
+# 2026-05-23 closes it, and Saturday 2026-05-16 belongs to the week of 05-10.
+SUNDAY_STARTS = [
+    ("2026-05-17 13:45:00", 0, "2026-05-17"),
+    ("2026-05-17 13:45:00", -2, "2026-05-03"),
+    ("2026-05-17 13:45:00", 3, "2026-06-07"),
+    ("2026-05-23 23:59:00", 0, "2026-05-17"),
+    ("2026-05-16 12:00:00", 0, "2026-05-10"),
+]
+
+
+# DuckDB parses the day shift of postgres, databricks and spark as written;
+# trino, presto and redshift are transpiled to DuckDB first. clickhouse is
+# unverified: its date_trunc('week') start day is not checked here.
+@pytest.mark.parametrize(
+    "dialect", ("postgres", "databricks", "spark", "trino", "presto", "redshift")
+)
+def test_a_sunday_week_lands_on_the_hand_counted_sunday(dialect, sqlglot_warnings):
+    """The fallback honours a Sunday week start, checked by value on DuckDB.
+    Mutation: drop the Sunday branch (ISO Monday weeks) -> red."""
+    import datetime
+
+    import duckdb
+    import sqlglot
+
+    con = duckdb.connect()
+    for ts, n, expected in SUNDAY_STARTS:
+        sql = period_start_shifted("ts", "week", "sunday", n, dialect)
+        if dialect in ("trino", "presto", "redshift"):
+            sql = sqlglot.transpile(f"SELECT {sql}", read=dialect, write="duckdb")[0][len("SELECT "):]
+        got = con.execute(
+            f"SELECT {sql} FROM (SELECT TIMESTAMP '{ts}' AS ts)"
+        ).fetchone()[0]
+        if isinstance(got, datetime.datetime):
+            got = got.date()
+        assert got == datetime.date.fromisoformat(expected), (ts, n, sql)
+    assert sqlglot_warnings.messages == []
+
+
+@pytest.mark.parametrize("dialect", FALLBACK_DIALECTS)
+@pytest.mark.parametrize(
+    ("expr", "tz", "kind"),
+    [
+        ("ts", "Europe/Berlin", "utc"),
+        ("ts", "UTC", "instant"),
+        ("ts", "UTC", "unix_s"),
+        ("ts", "UTC", "unix_ms"),
+        ("ts", "UTC", "America/New_York"),
+        ("current_date", "Europe/Berlin", "reporting"),
+    ],
+)
+def test_the_fallback_refuses_a_zone_it_cannot_convert(dialect, expr, tz, kind):
+    """No zone conversion is written for these dialects, so a value that
+    needs one is refused rather than truncated on the session zone.
+    Mutation: drop the refusal -> red."""
+    with pytest.raises(ValueError, match="cannot yet bucket by period"):
+        period_start_shifted(expr, "week", "monday", 0, dialect, tz, kind)
+
+
+@pytest.mark.parametrize("dialect", FALLBACK_DIALECTS)
+def test_the_fallback_keeps_a_wall_clock_it_can_truncate(dialect):
+    """A reporting-zone column truncates as it is, in any zone; a UTC wall
+    clock truncates when the report is in UTC."""
+    assert period_start_shifted(
+        "ts", "day", "monday", 0, dialect, "Europe/Berlin", "reporting"
+    ) == "CAST(ts AS DATE)"
+    assert period_start_shifted(
+        "ts", "day", "monday", 0, dialect, "UTC", "utc"
+    ) == "CAST(ts AS DATE)"
+
+
+def test_a_zoned_events_spec_is_refused_where_no_zone_is_written(sqlglot_warnings):
+    for dialect in FALLBACK_DIALECTS:
+        with pytest.raises(ValueError, match="cannot yet bucket by period"):
+            events_sql(EVENTS_TZ, dialect=dialect)
+    assert sqlglot_warnings.messages == []
 
 
 @pytest.mark.parametrize("n", [0, -1])
