@@ -303,7 +303,7 @@ dbt before you point Factcat at it.
 ## Supported warehouses
 
 **SQL generation:** DuckDB, Postgres, BigQuery, Snowflake, Databricks, Spark, Trino,
-Presto, ClickHouse and Redshift.
+Presto, ClickHouse and Redshift. Report time zones are honoured on BigQuery and Snowflake. DuckDB ignores the report's time zone. On the other dialects, charts are correct when the report and the warehouse session are in UTC and event times are stored without a time zone, in UTC. With that setup, a timestamp with a time zone or a Unix epoch column cannot yet be charted by day or longer. In any other setup, a chart may raise an error or count by the session's time zone.
 
 Portability comes from [sqlglot](https://github.com/tobymao/sqlglot) rather than from ten
 hand-written backends. Exactly one construct needs per-dialect SQL - generating a series of
@@ -313,7 +313,8 @@ integers for the period grid - and it lives in
 **Execute adapters** push that SQL into the caller's warehouse through its official
 client. Factcat has no warehouse of its own. BigQuery ships today; **Snowflake is
 experimental** — its SQL is generated and compiled in CI against Snowflake's grammar,
-but no live Snowflake account has ever executed it, so treat a first run as a test.
+and a live test tier runs it against a real Snowflake account before a release, but it
+has had far less use than BigQuery, so treat a first run as a test.
 The
 contract is `dialect` plus `run(sql)` — identity, auth, and cost knobs stay on the
 concrete class so Snowflake does not inherit `project` / `location` /

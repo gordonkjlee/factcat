@@ -6,8 +6,9 @@ runs it there. It does not ingest rows. The mapping is written to
 `.factcat.json` to that repository's `.gitignore`.
 
 **Snowflake is experimental.** The SQL is compiled against Snowflake's
-grammar in the test suite, but no live Snowflake account has executed it, so
-treat a first run as a test rather than a routine setup.
+grammar in the test suite, and a live test tier runs it against a real
+Snowflake account before a release, but it has had far less use than
+BigQuery, so treat a first run as a test rather than a routine setup.
 
 Events, Funnel and Retention all run on this mapping. Retention can also read
 another table (database, schema and table picked on that screen, saved with it
@@ -84,7 +85,7 @@ Must be an **event time**, not a calendar DATE and not a TIME-of-day.
 | Type | What Snowflake stores | Factcat |
 |---|---|---|
 | `TIMESTAMP_TZ` | UTC + the **offset** from the value (not the IANA name) | Instant. Reporting timezone is whose midnight is a day. |
-| `TIMESTAMP_LTZ` | UTC. Session `TIMEZONE` is display only | Instant. Same. |
+| `TIMESTAMP_LTZ` | UTC. Session `TIMEZONE` decides how it displays, and any cast between it and a wall clock | Instant. Same. |
 | `TIMESTAMP_NTZ` / `DATETIME` | Wall-clock numbers, **no zone** | Pick the zone those numbers are in (shown under Timestamp). |
 | Bare `TIMESTAMP` | Alias; default mapping is NTZ | Treat as NTZ. |
 | `NUMBER` / `INT` / `BIGINT` | Unix epoch | Instant. Unit (seconds / ms / µs) is inferred from a sample of values. |
@@ -198,8 +199,8 @@ that already existed starts carrying a column it never carried before, the
 index does not pick that up on its own — Drop the column and let the next
 chart rebuild it. The build
 statements for Snowflake are verified by compiling them against Snowflake's
-grammar in the test suite; no live Snowflake account ran them for this
-release. Result columns are lower-cased on the way back, because Snowflake
+grammar in the test suite; the live Snowflake test tier does not run them
+yet. Result columns are lower-cased on the way back, because Snowflake
 reports unquoted identifiers upper-cased and every identifier Factcat
 generates is unquoted; a chart that comes back empty rather than wrong is the
 symptom of that going missing. If a build fails, the chart reads the full history and the Setup

@@ -436,3 +436,81 @@ def test_automatic_clustering_is_unknown_unless_snowflake_says_on_or_off():
     assert auto("OFF") is False
     assert auto(None) is None
     assert auto("") is None
+
+
+def _show_answers(snowflake_stack, answers):
+    """Each statement gets the (columns, rows) its leading words name; unnamed ones get none."""
+    state = {}
+
+    def execute(sql, *args, **kwargs):
+        cols, rows = next(
+            (a for prefix, a in answers.items() if sql.startswith(prefix)), ([], [])
+        )
+        state["cols"], state["rows"] = cols, rows
+
+    snowflake_stack.cur.execute.side_effect = execute
+    type(snowflake_stack.cur).description = property(
+        lambda _self: [(c,) for c in state.get("cols", [])]
+    )
+    snowflake_stack.cur.fetchall.side_effect = lambda: state.get("rows", [])
+
+
+def _list_columns(snowflake_stack):
+    from factcat.warehouses.snowflake import list_columns
+
+    return list_columns(
+        account="xy12345", user="ANALYST", database="ANALYTICS", schema="MARTS",
+        table="EVENTS", private_key_path=snowflake_stack.key,
+    )
+
+
+def test_a_tables_automatic_clustering_is_read_from_show_tables(snowflake_stack):
+    """SHOW OBJECTS has no automatic_clustering column, so the relation is read from
+    SHOW TABLES, where a suspended table says OFF (seen on a live account).
+
+    Mutation: read the relation from SHOW OBJECTS only -> None, red.
+    """
+    _show_answers(snowflake_stack, {
+        "DESCRIBE": (["name", "type"], [("EVENT_NAME", "VARCHAR(16777216)")]),
+        "SHOW TABLES": (["name", "kind", "cluster_by", "automatic_clustering"],
+                        [("EVENTS", "TABLE", "LINEAR(event_name)", "OFF")]),
+        "SHOW OBJECTS": (["name", "kind", "cluster_by"],
+                         [("EVENTS", "TABLE", "LINEAR(event_name)")]),
+    })
+    rel = _list_columns(snowflake_stack)["relation"]
+    assert rel["kind"] == "table"
+    assert rel["clustering"] == ["event_name"]
+    assert rel["automatic_clustering"] is False
+
+
+def test_a_view_is_still_found_through_show_objects(snowflake_stack):
+    """SHOW TABLES lists no views; the view's kind comes from SHOW OBJECTS and its
+    automatic clustering stays unknown.
+
+    Mutation: drop the SHOW OBJECTS fallback -> the view reads as a table, red.
+    """
+    _show_answers(snowflake_stack, {
+        "DESCRIBE": (["name", "type"], [("EVENT_NAME", "VARCHAR(16777216)")]),
+        "SHOW TABLES": (["name", "kind"], []),
+        "SHOW OBJECTS": (["name", "kind", "cluster_by"], [("EVENTS", "VIEW", "")]),
+    })
+    rel = _list_columns(snowflake_stack)["relation"]
+    assert rel["kind"] == "view"
+    assert rel["automatic_clustering"] is None
+
+
+def test_table_stats_quotes_its_like_pattern_once(snowflake_stack):
+    """`_sql_like` already returns a quoted literal; quoting it again sent
+    LIKE ''EVENTS'', a syntax error on a live account.
+
+    Mutation: wrap the pattern in quotes again -> red.
+    """
+    from factcat.warehouses.snowflake import table_stats
+
+    snowflake_stack.cur.description = [("name",), ("kind",), ("rows",), ("bytes",), ("comment",)]
+    snowflake_stack.cur.fetchall.return_value = [("EVENTS", "TABLE", 3, 1024, "")]
+    got = table_stats(account="xy12345", user="ANALYST", database="ANALYTICS",
+                      schema="MARTS", table="EVENTS", private_key_path=snowflake_stack.key)
+    sql = snowflake_stack.cur.execute.call_args[0][0]
+    assert "LIKE 'EVENTS' IN SCHEMA" in sql, sql
+    assert got["rows"] == 3 and got["bytes"] == 1024

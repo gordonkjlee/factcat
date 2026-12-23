@@ -369,25 +369,45 @@ def test_date_part_filter_dry_run(kind, part, target, week_start, live, sqlglot_
     _dry(live, events_sql_from_form(form), sqlglot_warnings)
 
 
-@pytest.mark.parametrize("typ", ["TIMESTAMP", "DATETIME"])
-def test_a_filter_on_another_timestamp_column_dry_runs(typ, live, sqlglot_warnings):
-    """A column other than the event time, over a literal row so the sandbox
-    needs no such column: BigQuery refuses TIMESTAMP compared with DATETIME."""
+# A plain filter on the event time (no date part), with and without a time of
+# day: the column as stored against the chart range's own bound.
+EVENT_TIME_FILTERS = {
+    "after-time": {"op": "after", "value": "2026-05-18", "value_time": "14:00"},
+    "between-times": {"op": "between", "value": "2026-05-18", "value_to": "2026-05-19",
+                      "value_time": "09:00", "value_to_time": "17:30"},
+    "is-day": {"op": "is", "value": "2026-05-18"},
+}
+
+
+@pytest.mark.parametrize("tz", ["utc", "America/New_York", "reporting"])
+@pytest.mark.parametrize("shape", list(EVENT_TIME_FILTERS))
+def test_a_datetime_event_time_filter_dry_runs(tz, shape, live, sqlglot_warnings):
+    """A DATETIME event time, over a literal row so the sandbox's own type does
+    not matter: a converted TIMESTAMP compared with a DATETIME bound is refused."""
     _ready("bigquery", live)
-    value = "TIMESTAMPTZ '2026-05-18 15:00:00+00'" if typ == "TIMESTAMP" else "TIMESTAMP '2026-05-18 15:00:00'"
-    form = {"kind": "bigquery", "event_time": "occurred_at",
-            "filters": [{"column": "renewed_at", "type": typ, "op": "after",
-                         "value": "2026-05-18", "value_time": "14:00"},
-                        {"column": "renewed_at", "type": typ, "date_part": "day_of_week",
-                         "op": "is", "value": "Monday"}]}
+    form = {"kind": "bigquery", "event_time": "occurred_at", "event_time_tz": tz,
+            "reporting_timezone": "Europe/Berlin",
+            "filters": [{"column": "occurred_at", "type": "DATETIME",
+                         **EVENT_TIME_FILTERS[shape]}]}
     sql = splice_placeholders(
         transpile(
-            f"SELECT 1 AS n FROM (SELECT {value} AS renewed_at) WHERE {_filters_from_form(form)}",
+            "SELECT 1 AS n FROM (SELECT TIMESTAMP '2026-05-18 15:00:00' AS occurred_at) "
+            f"WHERE {_filters_from_form(form)}",
             "bigquery",
         ),
         "bigquery",
     )
     _dry(live, sql, sqlglot_warnings)
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("shape", list(EVENT_TIME_FILTERS))
+def test_event_time_filter_dry_run(kind, shape, live, sqlglot_warnings):
+    _ready(kind, live)
+    column = str(live.mapping["event_time"])
+    row = {"column": column, "type": _column_type(live, column) or "TIMESTAMP",
+           **EVENT_TIME_FILTERS[shape]}
+    _dry(live, events_sql_from_form(live.form(filters=[row])), sqlglot_warnings)
 
 
 
@@ -775,3 +795,24 @@ def test_select_one(kind, live):
     _ready(kind, live)
     result = live.adapter.run("SELECT 1 AS n")
     assert result.rows[0]["n"] == 1
+
+
+@pytest.mark.parametrize("typ", ["TIMESTAMP", "DATETIME"])
+def test_a_filter_on_another_timestamp_column_dry_runs(typ, live, sqlglot_warnings):
+    """A column other than the event time, over a literal row so the sandbox
+    needs no such column: BigQuery refuses TIMESTAMP compared with DATETIME."""
+    _ready("bigquery", live)
+    value = "TIMESTAMPTZ '2026-05-18 15:00:00+00'" if typ == "TIMESTAMP" else "TIMESTAMP '2026-05-18 15:00:00'"
+    form = {"kind": "bigquery", "event_time": "occurred_at",
+            "filters": [{"column": "renewed_at", "type": typ, "op": "after",
+                         "value": "2026-05-18", "value_time": "14:00"},
+                        {"column": "renewed_at", "type": typ, "date_part": "day_of_week",
+                         "op": "is", "value": "Monday"}]}
+    sql = splice_placeholders(
+        transpile(
+            f"SELECT 1 AS n FROM (SELECT {value} AS renewed_at) WHERE {_filters_from_form(form)}",
+            "bigquery",
+        ),
+        "bigquery",
+    )
+    _dry(live, sql, sqlglot_warnings)
