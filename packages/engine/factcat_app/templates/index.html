@@ -3572,7 +3572,8 @@ function drawChart() {
         legend: {
           display: legendShow === "show" || (legendShow === "auto" && (multi || compared)),
           position: legendPos,
-          // A list down the side starts at the top and keeps the plot at least three quarters of the width.
+          // A list down the side starts at the top. Chart.js gives a side legend at most a quarter of the
+          // width (the side boxes share half), at every layout, so a resize keeps the plot three quarters.
           align: legendPos === "right" ? "start" : "center",
           onHover: (e, item, legend) => { legend.chart.canvas.title = item.fcFull || ""; },
           onLeave: (e, item, legend) => { legend.chart.canvas.title = ""; },
@@ -3649,12 +3650,6 @@ function drawChart() {
       },
     },
     plugins: [volumeChartBand(furn), {
-      // At layout, not at draw: a resize or a panel drag changes the width the cap is a quarter of.
-      id: "fcLegendCap",
-      beforeLayout(c) {
-        if (c.legend && c.legend.options) c.legend.options.maxWidth = c.options.plugins.legend.position === "right" ? c.width / 4 : undefined;
-      },
-    }, {
       id: "fcLabels",
       afterDatasetsDraw(c) {
         if (!showLabels) return;

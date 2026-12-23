@@ -11,7 +11,9 @@ Mutations that must fail:
 - ignore Position -> test_right_puts_the_legend_beside_the_plot
 - stop cutting long names -> test_a_long_name_is_cut_and_shown_whole_on_hover
 - hide Order with the legend -> test_order_stays_under_hide_and_still_orders_the_table
-- cap the right legend once per draw -> test_the_right_legend_keeps_its_cap_when_the_chart_is_resized
+
+test_the_right_legend_keeps_its_cap_when_the_chart_is_resized checks an outcome Chart.js's layout
+provides (side boxes share half the width); no code of ours owns it, so it has no mutation.
 """
 
 from __future__ import annotations
