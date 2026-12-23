@@ -1,7 +1,9 @@
 {#- The query panel beside the results: collapse, drag-resize, the flyout handle, persisted per screen.
-    Requires: #f, #col-divider, #config-toggle, #config-collapse, #config-default, #config-wide, #config-side, .results, post
+    Requires: #f, .col-edge, #col-divider, #config-toggle, #config-collapse, #config-default, #config-wide, #config-side, #query-panel (on .filters), .results, post
     Context: layout_prefix, layout_save_url
-    Provides: layoutForm, resultsEl, configColMax, saveLayout, setConfigCollapsed, bindDivider, setConfigWidth, setConfigSide, CONFIG_COL_MIN, .col-divider, .col-toggle, .col-flyout, .filters
+    Provides: layoutForm, resultsEl, configColMax, saveLayout, setConfigCollapsed, bindDivider, setConfigWidth, setConfigSide, CONFIG_COL_MIN, .col-edge, .col-divider, .col-handle, .col-toggle, .col-flyout, .filters
+    The edge is the separator (the only resize role, focusable, its value the panel's share of the window) and a
+    sibling group of buttons; the pointer drags from anywhere on the edge but the flyout, as before.
     Used by: index.html, funnel.html, retention.html
 -#}
 // --- Layout: collapsible panes, draggable dividers. Persisted via {{ layout_save_url }}.
@@ -90,7 +92,7 @@ function setConfigWidth(px, persist) {
   if (persist) saveLayout({ {{ layout_prefix }}layout_config_px: px, {{ layout_prefix }}layout_config_collapsed: false });
   syncDividerValue();
 }
-bindDivider(document.getElementById("col-divider"), {
+bindDivider(document.querySelector(".col-edge"), {
   drag: (e) => {
     if (layoutForm.classList.contains("config-collapsed")) setConfigCollapsed(false, false);
     const box = layoutForm.getBoundingClientRect();
@@ -131,16 +133,13 @@ function shownConfigPx() {
 function syncDividerValue() {
   // Looked up here, not through colDivider: the setters above may run before that line does.
   const colDivider = document.getElementById("col-divider");
-  colDivider.setAttribute("aria-valuemin", String(CONFIG_COL_MIN));
-  colDivider.setAttribute("aria-valuemax", String(configColMax()));
+  // A window splitter's value is the share of the window the panel takes, and its minimum is folded (0).
+  const pct = (px) => String(Math.round((px / window.innerWidth) * 100));
+  colDivider.setAttribute("aria-valuemin", "0");
+  colDivider.setAttribute("aria-valuemax", pct(configColMax()));
   const shown = shownConfigPx();
-  if (shown) {
-    colDivider.setAttribute("aria-valuenow", String(shown));
-    colDivider.removeAttribute("aria-valuetext");
-  } else {
-    colDivider.removeAttribute("aria-valuenow");
-    colDivider.setAttribute("aria-valuetext", "Folded");
-  }
+  colDivider.setAttribute("aria-valuenow", pct(shown));
+  colDivider.setAttribute("aria-valuetext", shown ? pct(shown) + "% of the window" : "Folded");
 }
 colDivider.addEventListener("keydown", (e) => {
   if (e.target !== colDivider) return;

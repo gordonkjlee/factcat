@@ -684,19 +684,108 @@ def test_the_panel_edge_resizes_and_folds_from_the_keyboard(new_page, base_url, 
     assert width() == 336
     page.keyboard.press("Shift+" + narrow)
     assert width() == 272
-    assert page.get_attribute("#col-divider", "aria-valuenow") == "272"
+    assert page.get_attribute("#col-divider", "aria-valuenow") == str(round(272 / page.evaluate("window.innerWidth") * 100))
     cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_px") == 272)
     assert cfg[prefix + "layout_config_px"] == 272
     page.keyboard.press("Enter")
     assert page.locator(".filters").is_hidden()
     # Folded, the hairline is gone, so the tab must show where the focus is.
     assert page.evaluate("getComputedStyle(document.getElementById('config-toggle')).outlineStyle") == "solid"
-    assert page.get_attribute("#col-divider", "aria-valuenow") is None
+    assert page.get_attribute("#col-divider", "aria-valuenow") == "0"
     assert page.get_attribute("#col-divider", "aria-valuetext") == "Folded"
     cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_collapsed") is True)
     assert cfg[prefix + "layout_config_collapsed"] is True
     page.keyboard.press("Home")
     assert page.locator(".filters").is_visible()
+    assert s.errors == []
+
+
+EDGE_TAB_ORDER = ["col-divider", "config-toggle", "config-collapse", "config-default", "config-wide", "config-side"]
+SEPARATOR = """() => { const sep = document.getElementById("col-divider");
+  const panel = document.getElementById(sep.getAttribute("aria-controls"));
+  return {children: sep.childElementCount,
+    focusable: sep.querySelectorAll("button, a, input, select, textarea, [tabindex]").length,
+    insideSeparator: [...document.querySelectorAll(".col-handle button")].filter((b) => b.closest('[role="separator"]')).length,
+    controlsPanel: !!panel && panel.classList.contains("filters"),
+    min: sep.getAttribute("aria-valuemin"), max: sep.getAttribute("aria-valuemax"), now: sep.getAttribute("aria-valuenow"),
+    text: sep.getAttribute("aria-valuetext"), cap: String(Math.round(configColMax() / window.innerWidth * 100)),
+    width: Math.round(document.querySelector(".filters").getBoundingClientRect().width),
+    share: String(Math.round(document.querySelector(".filters").getBoundingClientRect().width / window.innerWidth * 100))}; }"""
+
+
+@pytest.mark.parametrize("side", ("left", "right"))
+@pytest.mark.parametrize("screen", ("events",) + SCREENS)
+def test_the_panel_edge_is_a_bare_separator_with_its_buttons_beside_it(new_page, base_url, screen, side):
+    """The separator holds no buttons, its value is the panel's share of the window, and Tab
+    goes separator, fold, then the width buttons. Mutations: put the handle back
+    inside ``#col-divider``; drop its ``aria-controls``; stop setting
+    ``aria-valuenow`` when folded; drop ``syncDividerValue()`` from
+    ``setConfigWidth``; take the fold button out of the Tab order -> red."""
+    prefix = "" if screen == "events" else screen + "_"
+    s = _open(new_page, base_url, screen, layout_config_side=side, **{prefix + "layout_config_px": 320})
+    page = s.page
+    seen = page.evaluate(SEPARATOR)
+    assert seen["children"] == 0 and seen["focusable"] == 0 and seen["insideSeparator"] == 0, seen
+    assert seen["controlsPanel"], seen
+    assert (seen["min"], seen["max"], seen["now"]) == ("0", seen["cap"], seen["share"]), seen
+    assert seen["text"] == seen["share"] + "% of the window", seen
+    assert seen["width"] == 320 and seen["now"] == "22", seen
+    # Every way the width changes moves the value with it: arrow, drag, a width button, fold.
+    page.focus("#col-divider")
+    page.keyboard.press("ArrowLeft" if side == "right" else "ArrowRight")
+    seen = page.evaluate(SEPARATOR)
+    assert seen["width"] == 336 and seen["now"] == seen["share"] == "23", seen
+    d = page.locator("#col-divider").bounding_box()
+    x, y = d["x"] + d["width"] / 2, d["y"] + 40
+    page.mouse.move(x, y)
+    page.mouse.down()
+    for step in range(1, 5):
+        page.mouse.move(x + (10 * step if side == "left" else -10 * step), y)
+    page.mouse.up()
+    seen = page.evaluate(SEPARATOR)
+    assert seen["now"] == seen["share"] and seen["width"] > 336, seen
+    page.evaluate("document.getElementById('config-wide').click()")
+    seen = page.evaluate(SEPARATOR)
+    assert seen["now"] == seen["share"] and seen["width"] > 400, seen
+    page.evaluate("document.getElementById('config-collapse').click()")
+    seen = page.evaluate(SEPARATOR)
+    assert (seen["now"], seen["text"]) == ("0", "Folded"), seen
+    page.evaluate("document.getElementById('config-default').click()")
+    seen = page.evaluate(SEPARATOR)
+    assert seen["now"] == seen["share"] and seen["text"] == seen["share"] + "% of the window", seen
+    # The Tab key, pressed for real, walks the edge in order.
+    page.focus("#col-divider")
+    order = [page.evaluate("document.activeElement.id")]
+    for _ in EDGE_TAB_ORDER[1:]:
+        page.keyboard.press("Tab")
+        order.append(page.evaluate("document.activeElement.id"))
+    assert order == EDGE_TAB_ORDER, order
+    assert s.errors == []
+
+
+CAPTURED_CURSOR = """() => { const t = window.__captured; return t ? getComputedStyle(t).cursor : "no capture"; }"""
+
+
+@pytest.mark.parametrize("handle", ("#col-divider", "#config-toggle"))
+@pytest.mark.parametrize("side", ("left", "right"))
+def test_a_drag_shows_the_resize_cursor_from_the_strip_and_the_fold_button(new_page, base_url, side, handle):
+    """A captured pointer wears the capturing element's cursor, so whatever
+    takes the capture must say col-resize. Mutation: drop
+    ``.col-edge.dragging { cursor: col-resize }`` -> red."""
+    s = _open(new_page, base_url, "events", layout_config_side=side, layout_config_px=320)
+    page = s.page
+    page.evaluate("document.addEventListener('gotpointercapture', (e) => { window.__captured = e.target; }, true)")
+    b = page.locator(handle).bounding_box()
+    x, y = b["x"] + b["width"] / 2, b["y"] + (40 if handle == "#col-divider" else b["height"] / 2)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    sign = 1 if side == "left" else -1
+    for step in range(1, 5):
+        page.mouse.move(x + sign * 10 * step, y)
+    # Past the floor, the pointer leaves the edge and only the capture decides the cursor.
+    page.mouse.move(x - sign * 300, y)
+    assert page.evaluate(CAPTURED_CURSOR) == "col-resize"
+    page.mouse.up()
     assert s.errors == []
 
 

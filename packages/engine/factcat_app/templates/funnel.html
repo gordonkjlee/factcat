@@ -44,7 +44,7 @@
 <main class="workspace">
   {% set fc_entities = ((config.entity_label_plural or "Entities") if config.entity_label else "Entities") %}{% set fc_entities = fc_entities[:1]|upper ~ fc_entities[1:] %}
   <form id="f" class="workspace-form{% if config.funnel_layout_config_collapsed %} config-collapsed{% endif %}{% if config.layout_config_side == 'right' %} dock-right{% endif %}"{% if config.funnel_layout_config_px %} style="--fc-config-col: {{ config.funnel_layout_config_px }}px"{% endif %}>
-  <div class="filters">
+  <div id="query-panel" class="filters">
     <h1>Funnel</h1>
     {% if not mapping_ready %}
     <div id="needs-setup" class="callout">
