@@ -72,6 +72,12 @@ def _page_source() -> str:
     return _INCLUDE.sub(inline, TEMPLATE.read_text(encoding="utf-8"))
 
 
+def _ordering(source: str) -> list[str]:
+    """The page's line-ordering helpers, at the default order."""
+    return ['function legendOrder() { return "largest"; }',
+            *(_js_function(source, n) for n in ("isOtherLine", "lineWithin", "orderedNames"))]
+
+
 def _js_function(source: str, name: str) -> str:
     """A top-level function of the page, verbatim: from its line to the closing brace."""
     match = re.search(rf"^function {name}\(.*?^}}$", source, re.S | re.M)
@@ -126,7 +132,7 @@ def test_page_orders_rows_by_the_runs_series_order():
 @pytest.mark.parametrize("grain", ["day", "day_of_week"])
 def test_legend_and_table_follow_card_order(grain):
     """Cards Daily, Weekly, Monthly whose rows arrive Monthly, Daily, Weekly
-    draw and tabulate as Daily, Weekly, Monthly; a card's groups keep their order."""
+    draw and tabulate as Daily, Weekly, Monthly; inside a card, groups of equal size read A to Z."""
     source = _page_source()
     order = ["Daily", "Weekly", "Monthly", "Daily · x"]
     arrived = [
@@ -146,6 +152,7 @@ def test_legend_and_table_follow_card_order(grain):
             f"function resultGrain() {{ return {json.dumps(grain)}; }}",
             _js_function(source, "isCyclicGrain"),
             _js_function(source, "seriesRank"),
+            *_ordering(source),
             _js_function(source, "orderRowsByCard"),
             _js_function(source, "seriesNames"),
             f"const raw = {json.dumps(arrived)};",
@@ -154,8 +161,8 @@ def test_legend_and_table_follow_card_order(grain):
         ]
     )
     got = _node(script)
-    assert got["names"] == ["Daily · US", "Daily · DE", "Weekly", "Monthly", "Daily · x · US"]
-    lines = ["Daily · US", "Daily · DE", "Weekly", "Monthly", "Daily · x · US"]
+    assert got["names"] == ["Daily · DE", "Daily · US", "Weekly", "Monthly", "Daily · x · US"]
+    lines = ["Daily · DE", "Daily · US", "Weekly", "Monthly", "Daily · x · US"]
     if grain == "day_of_week":
         want = [[s, b] for s in lines for b in ("b1", "b2")]
     else:
@@ -180,6 +187,7 @@ def test_a_cyclic_axis_keeps_the_runs_period_order(order, arrived):
             'function resultGrain() { return "day_of_week"; }',
             _js_function(source, "isCyclicGrain"),
             _js_function(source, "seriesRank"),
+            *_ordering(source),
             _js_function(source, "orderRowsByCard"),
             _js_function(source, "chartLabels"),
             f"const raw = {json.dumps(arrived)};",
@@ -212,6 +220,7 @@ def test_an_uncut_chart_keeps_the_axis_it_had(grain, order, arrived):
             f"function resultGrain() {{ return {json.dumps(grain)}; }}",
             _js_function(source, "isCyclicGrain"),
             _js_function(source, "seriesRank"),
+            *_ordering(source),
             _js_function(source, "orderRowsByCard"),
             _js_function(source, "chartLabels"),
             f"const raw = {json.dumps(arrived)};",
@@ -254,6 +263,7 @@ def test_card_one_leads_the_legend_when_its_first_row_comes_late():
             'function resultGrain() { return "day"; }',
             _js_function(source, "isCyclicGrain"),
             _js_function(source, "seriesRank"),
+            *_ordering(source),
             _js_function(source, "orderRowsByCard"),
             _js_function(source, "seriesNames"),
             'const raw = [["Weekly", "b1"], ["Weekly", "b2"], ["Daily", "b2"]];',
@@ -319,6 +329,7 @@ def test_a_card_keeps_its_colour_when_another_comes_back_empty(order, rows, want
             "let tableRows = [];",
             f"let seriesOrder = {json.dumps(order)};",
             _js_function(source, "seriesRank"),
+            *_ordering(source),
             _js_function(source, "seriesNames"),
             _js_function(source, "seriesColorSlots"),
             f"tableRows = {json.dumps(rows)}.map((s) => ({{ series: s, rank: seriesRank(s) }}));",
