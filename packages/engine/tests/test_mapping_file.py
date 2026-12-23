@@ -78,6 +78,8 @@ def test_picker_lists_are_saved_one_list_at_a_time():
     assert load()["catalog_lists"] == {"dataset": newer}
     save({"catalog_lists": {}})
     assert load()["catalog_lists"] == {"dataset": newer}
+    save({"catalog_lists": ["not", "a", "dict"]})
+    assert load()["catalog_lists"] == {"dataset": newer}
 
 
 def test_a_failed_write_leaves_the_old_file_and_no_temp_file(monkeypatch):

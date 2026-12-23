@@ -753,7 +753,7 @@ function resetFollowing(changedId) {
     }
   }
   tableEl.value = combinedTable();
-  persistCatalogLists(dropped);
+  if (Object.keys(dropped).length) persistCatalogLists(dropped);
   syncCatalogEnabled();
 }
 function catalogProject() {
