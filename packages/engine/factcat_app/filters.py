@@ -441,7 +441,6 @@ _EXPLAIN_COMMON: dict[str, Any] = {
     # The chart's y scale: what the current choice does, and what a log scale left out.
     "desc_scale_linear": "",
     "desc_scale_log10": "Each labelled line is ten times the one below. Values at 0 or below are left out.",
-    "desc_scale_asinh": "Like a log scale, but 0 and negative values still have a place (asinh).",
     # The chart's legend and the order of its lines: what a choice does, where its name does not say it.
     "desc_legend_auto": "The legend shows when the chart has more than one line or compares an earlier period.",
     "desc_legend_show": "",
