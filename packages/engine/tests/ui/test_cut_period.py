@@ -66,7 +66,7 @@ def test_the_png_footnote_names_each_cut_week(new_page, base_url):
     ev = _open(new_page, base_url, WEEKLY, run=_answer(DEC, THIS, {"2026-11-30", "2026-12-21"}))
     ev.run_query()
     assert ev.page.evaluate("exportFootnotes()")[-2:] == [
-        "Last point is partial, through today.",
+        "The last point is still in progress, up to today.",
         "The week of 2026-11-30 covers only 1\u20136 Dec.",
     ]
 
