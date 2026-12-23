@@ -290,3 +290,42 @@ def test_arrowing_across_colours_moves_no_other_line(new_page, base_url):
     assert page.evaluate(COLOURS) == before
     assert page.evaluate("() => Object.values(seriesColors).some((e) => e.picked)") is False
     assert ev.errors == []
+
+
+_RING = r"""() => {
+  const el = document.activeElement, cs = getComputedStyle(el);
+  let ring = cs.outlineStyle === "none" ? 0 : parseFloat(cs.outlineWidth) + parseFloat(cs.outlineOffset);
+  for (const m of cs.boxShadow.matchAll(/rgba?\([^)]*\)\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+([\d.]+)px\s+(-?[\d.]+)px(\s+inset)?/g)) {
+    if (!m[5]) ring = Math.max(ring, Math.max(Math.abs(+m[1]), Math.abs(+m[2])) + +m[3] + +m[4]);
+  }
+  const r = el.getBoundingClientRect();
+  const out = {left: r.left - ring, right: r.right + ring, top: r.top - ring, bottom: r.bottom + ring};
+  const hits = [...el.parentElement.children].filter((b) => b !== el).filter((b) => {
+    const n = b.getBoundingClientRect();
+    return n.left < out.right && n.right > out.left && n.top < out.bottom && n.bottom > out.top;
+  }).map((b) => b.dataset.c);
+  const clip = document.getElementById("line-colour-list").getBoundingClientRect();
+  const clipped = out.left < clip.left || out.right > clip.right || out.top < clip.top || out.bottom > clip.bottom;
+  return {c: el.dataset.c, checked: el.getAttribute("aria-checked"), ring, hits, clipped};
+}"""
+
+
+def test_a_focused_colours_ring_clears_its_neighbours(new_page, base_url):
+    """The ring is drawn under the neighbouring colours, so one wider than the
+    gap is cut by them; the list scrolls, so it clips one past its own edge."""
+    ev = _open(new_page, base_url)
+    page = ev.page
+    _run(ev, THREE)
+    _open_colours(page, "team")
+    page.focus('#line-colour-list li[data-name="team"] .palette-swatch[aria-checked="true"]')
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("ArrowRight")
+    seen = [page.evaluate(_RING)]
+    for key in ("ArrowRight", "Home", "End", "ArrowUp"):
+        page.keyboard.press(key)
+        seen.append(page.evaluate(_RING))
+    assert [s["c"] for s in seen] == ["2", "3", "0", "19", "9"]
+    assert seen[0]["checked"] == "true" and seen[0]["ring"] > 0, seen[0]
+    for s in seen:
+        assert s["ring"] > 0 and not s["hits"] and not s["clipped"], s
+    assert ev.errors == []
