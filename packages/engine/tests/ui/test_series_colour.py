@@ -12,6 +12,7 @@ Mutations that must fail:
 - Escape heard only inside the palette -> test_escape_from_the_row_or_a_colour_closes_the_colours
 - colours as loose buttons, not a radio group -> test_the_colours_are_a_radio_group_with_one_tab_stop
 - a lower row's colours left below the list's fold -> test_a_lower_rows_colours_open_in_view
+- arrows that choose as they move -> test_arrowing_across_colours_moves_no_other_line
 """
 
 from __future__ import annotations
@@ -242,15 +243,19 @@ def test_the_colours_are_a_radio_group_with_one_tab_stop(new_page, base_url):
     assert radios.nth(2).get_attribute("aria-label") == "pink"
     assert radios.nth(2).get_attribute("aria-checked") == "true"
     assert page.evaluate(f"[...document.querySelectorAll('{row} [role=radio]')].filter((b) => b.tabIndex === 0).length") == 1
-    # Tab from the row lands on the current colour; arrows move along and choose.
+    # Tab from the row lands on the current colour; arrows move along, and Enter or Space chooses.
     btn.focus()
     page.keyboard.press("Tab")
     assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "pink"
     page.keyboard.press("ArrowRight")
     assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "green"
+    assert radios.nth(3).get_attribute("tabindex") == "0" and radios.nth(2).get_attribute("tabindex") == "-1"
+    assert page.evaluate(COLOURS)["team"] == palette[2]
+    page.keyboard.press("Enter")
     assert page.evaluate(COLOURS)["team"] == palette[3]
-    assert radios.nth(3).get_attribute("aria-checked") == "true" and radios.nth(3).get_attribute("tabindex") == "0"
+    assert radios.nth(3).get_attribute("aria-checked") == "true"
     page.keyboard.press("ArrowDown")
+    page.keyboard.press("Space")
     assert page.evaluate(COLOURS)["team"] == palette[13]
     assert ev.errors == []
 
@@ -268,4 +273,20 @@ def test_a_lower_rows_colours_open_in_view(new_page, base_url):
     assert got["height"] > got["view"] and got["top"] > 0, got
     assert got["inside"], got
     assert page.inner_text("#desc-line-colours") == "Each line keeps its colour on every run of this report."
+    assert ev.errors == []
+
+
+def test_arrowing_across_colours_moves_no_other_line(new_page, base_url):
+    """Passing over colours other lines hold must not take them; only Enter or Space chooses."""
+    ev = _open(new_page, base_url)
+    page = ev.page
+    _run(ev, {f"plan_{i:02d}": 100 - i for i in range(10)})
+    before = page.evaluate(COLOURS)
+    _open_colours(page, "plan_00")
+    page.focus('#line-colour-list li[data-name="plan_00"] .palette-swatch[aria-checked="true"]')
+    for _ in range(3):
+        page.keyboard.press("ArrowRight")
+    assert page.evaluate("document.activeElement.dataset.c") == "3"
+    assert page.evaluate(COLOURS) == before
+    assert page.evaluate("() => Object.values(seriesColors).some((e) => e.picked)") is False
     assert ev.errors == []

@@ -3330,7 +3330,8 @@ function lineColourRow(name) {
     b.addEventListener("click", () => pickSeriesColor(name, c));
     colours.appendChild(b);
   });
-  // Arrow keys move along the colours and choose, as a radio group does; up and down move a row.
+  // Arrow keys move along the colours (up and down by a row); Space or Enter chooses. Choosing as
+  // focus moved would move every automatic line whose colour the arrows passed over.
   colours.addEventListener("keydown", (e) => {
     const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 10, ArrowUp: -10 }[e.key];
     const at = Number(document.activeElement && document.activeElement.dataset.c);
@@ -3339,7 +3340,7 @@ function lineColourRow(name) {
     e.preventDefault();
     const n = SERIES_COLORS.length;
     const to = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : (at + step + n) % n;
-    pickSeriesColor(name, to);
+    colours.querySelectorAll(".palette-swatch").forEach((b) => { b.tabIndex = b.dataset.c === String(to) ? 0 : -1; });
     colours.querySelector('[data-c="' + to + '"]').focus();
   });
   const auto = document.createElement("button");
