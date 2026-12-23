@@ -6,6 +6,7 @@ Mutations that must fail:
 - Enter left to the form -> test_enter_picks_and_does_not_run_the_query
 - a value set from script is not shown in the field -> test_a_value_set_by_the_page_shows_in_the_field
 - the special rows filtered like names -> test_none_stays_at_the_top_while_filtering
+- a pick that fires no change on the select -> test_the_page_hears_a_pick
 """
 
 from __future__ import annotations
@@ -199,4 +200,20 @@ def test_a_filter_column_is_picked_by_typing(new_page, base_url):
     page.keyboard.type("coun")
     page.keyboard.press("Enter")
     assert page.input_value(".filter-line .filter-column") == "country"
+    assert ev.errors == []
+
+
+def test_the_page_hears_a_pick(new_page, base_url):
+    """A new card shows its combine plus only once an event is picked, from the select's own change."""
+    ev = _events(new_page, base_url)
+    page = ev.page
+    page.click("#add-event")
+    card = ".event-card:last-child"
+    plus = f"{card} > .fc-plus-row"
+    assert page.input_value(f"{card} .event-card-name") == ""
+    assert page.is_hidden(plus)
+    pick(page, f"{card} .event-card-name", "invoice_failed")
+    page.wait_for_timeout(200)
+    assert page.input_value(f"{card} .event-card-name") == "invoice_failed"
+    assert page.is_visible(plus)
     assert ev.errors == []
