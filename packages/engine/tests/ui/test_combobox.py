@@ -13,6 +13,8 @@ Mutations that must fail:
 - group headings as loose rows -> test_a_group_is_a_group_named_by_its_heading
 - a click on a focused field leaves the shown name to be typed after -> test_a_click_on_a_focused_field_starts_a_fresh_search
 - the first key after a pick typed into the picked name -> test_a_second_search_straight_after_a_pick_starts_afresh
+- the first edit after a pick made inside the shown name -> test_the_first_edit_after_a_pick_starts_afresh
+- the selection taken again once a search is under way -> test_a_search_under_way_is_edited_where_the_caret_is
 """
 
 from __future__ import annotations
@@ -309,4 +311,61 @@ def test_a_second_search_straight_after_a_pick_starts_afresh(new_page, base_url)
     page = ev.page
     pick(page, CARD, "report_shared")
     pick(page, CARD, "member_opened")
+    assert ev.errors == []
+
+
+def _ime(page):
+    cdp = page.context.new_cdp_session(page)
+    for part in ("mem", "member_"):
+        cdp.send("Input.imeSetComposition", {"text": part, "selectionStart": len(part), "selectionEnd": len(part)})
+    cdp.send("Input.insertText", {"text": "member_op"})
+
+
+FIRST_EDITS = {
+    "key": (lambda page: page.keyboard.type("member_op"), "member_op"),
+    "paste": (lambda page: page.keyboard.press("Control+v"), "member_op"),
+    "ime": (_ime, "member_op"),
+    "backspace": (lambda page: page.keyboard.press("Backspace"), ""),
+    "delete": (lambda page: page.keyboard.press("Delete"), ""),
+}
+
+
+@pytest.mark.parametrize("caret", ["as the pick leaves it", "inside the name"])
+@pytest.mark.parametrize("edit", FIRST_EDITS)
+def test_the_first_edit_after_a_pick_starts_afresh(new_page, base_url, edit, caret):
+    ev = _events(new_page, base_url)
+    page = ev.page
+    box = field(page, CARD)
+    box.click()
+    page.keyboard.type("member_op")
+    page.keyboard.press("Control+a")
+    page.keyboard.press("Control+c")
+    page.keyboard.press("Escape")
+    pick(page, CARD, "report_shared")
+    if caret == "inside the name":
+        page.keyboard.press("Home")
+        page.keyboard.press("ArrowRight")
+    act, search = FIRST_EDITS[edit]
+    act(page)
+    assert box.input_value() == search
+    assert _count(page, CARD) == ("1 of 30 events" if search else "30 events")
+    assert page.input_value(CARD) == "report_shared"
+    page.keyboard.press("Escape")
+    assert box.input_value() == "report_shared"
+    assert ev.errors == []
+
+
+def test_a_search_under_way_is_edited_where_the_caret_is(new_page, base_url):
+    ev = _events(new_page, base_url)
+    page = ev.page
+    pick(page, CARD, "report_shared")
+    page.keyboard.type("memberop")
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.type("_")
+    assert field(page, CARD).input_value() == "member_op"
+    page.keyboard.press("Backspace")
+    assert field(page, CARD).input_value() == "memberop"
+    _ime(page)
+    assert field(page, CARD).input_value() == "membermember_opop"
     assert ev.errors == []
