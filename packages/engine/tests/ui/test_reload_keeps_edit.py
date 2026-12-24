@@ -169,13 +169,23 @@ def test_an_edit_is_handed_to_a_reload_only(new_page, base_url):
     steps = load()["funnel_steps"]
     save({"funnel_steps": [{**steps[0], "event": "invoice_paid"}, steps[1]]})
     page.goto(s.url)
-    page.reload()
-    page.wait_for_timeout(800)
-    assert page.locator(sel).first.input_value() == "invoice_paid"
-    assert KEPT["funnel"](load()) == "invoice_paid"
+    for _ in range(2):
+        page.wait_for_timeout(1000)
+        assert page.locator(sel).first.input_value() == "invoice_paid"
+        assert KEPT["funnel"](load()) == "invoice_paid"
+        page.reload()
 
 
-def test_revert_straight_after_an_edit_stays_reverted(new_page, base_url):
+def test_revert_straight_after_an_edit_stays_reverted(new_page, base_url, monkeypatch):
+    real = app_main._reports_call
+
+    async def slow_answer(request, action):
+        answer = await real(request, action)
+        if request.url.path.endswith("/revert"):
+            await asyncio.sleep(0.8)
+        return answer
+
+    monkeypatch.setattr(app_main, "_reports_call", slow_answer)
     s = _open(new_page, base_url, "funnel")
     page, sel = s.page, PICK["funnel"]
     page.click("#report-save")
@@ -184,7 +194,7 @@ def test_revert_straight_after_an_edit_stays_reverted(new_page, base_url):
     _wait_state(page, "Unsaved changes")
     pick(page, sel, "workspace_created")
     page.evaluate("document.querySelector('#report-menu [data-action=\"revert\"]').click()")
-    page.wait_for_timeout(1500)
+    page.wait_for_timeout(2500)
     assert page.locator(sel).first.input_value() == "signup_completed"
     assert KEPT["funnel"](load()) == "signup_completed"
 
