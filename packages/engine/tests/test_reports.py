@@ -1357,6 +1357,42 @@ def test_a_screen_save_keeps_the_working_copy_and_its_layout_and_never_a_report(
     assert _raw_mapping() == before and load()[OPEN_REPORT_KEYS[kind]] == other["id"]
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_page_that_was_reloaded_saves_nothing_more(client, kind):
+    """Mutation: keep_working_copy does not ask ``_left`` -> red."""
+    first, second = SAMPLE[kind]
+    url, key = f"/api/{kind}/save", next(iter(first))
+    old = {reports.PAGE_KEY: f"old-{kind}"}
+    assert client.post(url, json={**first, **old}).json()["ok"]
+    # Its last form, sent by the page that replaced it, is written once.
+    assert client.post(url, json={**second, **old, reports.PAGE_LEFT_KEY: True}).json()["ok"]
+    assert load()[key] == second.get(key, first[key])
+    assert client.post(url, json={**first, **old}).json()["ok"]
+    assert client.post(url, json={**first, **old, reports.PAGE_LEFT_KEY: True}).json()["ok"]
+    assert load()[key] == second.get(key, first[key])
+    # The page that replaced it saves as usual, and neither key is ever stored.
+    assert client.post(url, json={**first, reports.PAGE_KEY: f"new-{kind}"}).json()["ok"]
+    assert load()[key] == first[key] and not {reports.PAGE_KEY, reports.PAGE_LEFT_KEY} & set(_raw_mapping())
+
+
+@pytest.mark.parametrize("kind", ["funnel", "retention"])
+def test_a_refused_hand_over_can_be_sent_again(client, kind, monkeypatch):
+    """Mutation: the page is marked as left before its form is written -> red."""
+    first, second = SAMPLE[kind]
+    key = next(iter(first))
+    client.post(SCREEN_SAVE[kind], json=first)
+    last = {**second, reports.PAGE_KEY: f"retry-{kind}", reports.PAGE_LEFT_KEY: True}
+
+    def refuse(data, undo=None):
+        raise reports.ReportsWriteError("read-only")
+
+    with monkeypatch.context() as m:
+        m.setattr(reports, "_save_mapping", refuse)
+        assert client.post(SCREEN_SAVE[kind], json=last).status_code == 400
+    assert client.post(SCREEN_SAVE[kind], json=last).json()["ok"]
+    assert load()[key] == second[key]
+
+
 @pytest.mark.parametrize("kind", ["funnel", "retention"])
 def test_opening_leaves_setup_and_events_byte_identical(client, kind):
     """Mutation: Open copies the stored form as it is (``_replace``) -> red."""

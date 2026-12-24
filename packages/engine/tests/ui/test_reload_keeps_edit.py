@@ -1,0 +1,258 @@
+"""An edit reloaded at once is still there, on every report screen, however slow the save is.
+
+The page saves shortly after an edit and again as it goes, but the reload has already fetched
+its page by then. Saves here are held up inside the app, so the order is fixed, not raced.
+
+Mutations that must fail:
+- the leaving page hands nothing over (``sessionStorage.setItem`` out of ``leave`` in reports.js)
+  -> test_an_edit_reloaded_at_once_shows_and_the_next_edit_keeps_it
+- the reloaded page can be used before the edit is in (``inert`` never set)
+  -> test_the_page_waits_for_the_edit_before_it_can_be_used
+- a save from the page that left lands after its replacement's (``_left`` not asked in
+  ``keep_working_copy``) -> test_a_late_save_from_the_page_that_left_changes_nothing
+- the reload never sends what it was handed (``putBack`` out of ``fcReportStrip``) -> the first four
+- an edit handed over is put back on a page reached some other way, or after Revert
+  -> test_an_edit_is_handed_to_a_reload_only, test_revert_straight_after_an_edit_stays_reverted
+"""
+
+from __future__ import annotations
+
+import asyncio
+import pytest
+from fastapi.responses import HTMLResponse
+
+import factcat_app.main as app_main
+from factcat_app import reports
+from factcat_app.config import load, save
+
+from .combo import pick
+from .test_report_layout import MAPPING, Screen, _Fake
+from .test_reports import _settle, _wait_state
+
+pytestmark = pytest.mark.ui
+pytest.importorskip("playwright.sync_api")
+
+SCREENS = ("events", "funnel", "retention")
+EVENTS = {
+    "event_value": "signup_completed",
+    "range_mode": "last_n", "range_n": 14, "range_unit": "day", "include_current": False,
+}
+# The list the edit is picked in, and where the file keeps it.
+PICK = {"events": ".event-card .event-card-name", "funnel": ".step:first-child .step-event", "retention": "#card-start .card-pick"}
+KEPT = {
+    "events": lambda c: (c.get("series") or [{}])[0].get("event") or c.get("event_value"),
+    "funnel": lambda c: (c.get("funnel_steps") or [{}])[0].get("event"),
+    "retention": lambda c: (c.get("retention_start") or {}).get("event"),
+}
+
+
+@pytest.fixture(autouse=True)
+def fake_warehouse(monkeypatch):
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: _Fake(kind))
+
+
+@pytest.fixture()
+def hold(monkeypatch):
+    """``hold(seconds, ...)``: each next save waits that long inside the app before it is written."""
+    waits: list[float] = []
+    real = app_main._reports_call
+
+    async def slow(request, action):
+        if request.url.path.endswith("/save") and waits:
+            await asyncio.sleep(waits.pop(0))
+        return await real(request, action)
+
+    monkeypatch.setattr(app_main, "_reports_call", slow)
+    return lambda *seconds: waits.extend(seconds)
+
+
+def _open(new_page, base_url, screen, **extra):
+    s = Screen(new_page, base_url, screen, **{**(EVENTS if screen == "events" else {}), **extra})
+    _settle(s.page)
+    return s
+
+
+def _include_today(page):
+    page.locator("#include_current").click()
+
+
+def _ready(page):
+    """The page a person can use: loaded, and not still putting an edit back."""
+    page.wait_for_load_state("load")
+    page.wait_for_function("() => document.readyState === 'complete' && !document.querySelector('.app').inert")
+
+
+def _reload(page):
+    page.reload(wait_until="commit")
+
+
+def _shows(page, sel, name):
+    page.wait_for_function(
+        "([sel, name]) => { const el = document.querySelector(sel); return el && el.value === name; }",
+        arg=[sel, name], timeout=8000)
+
+
+@pytest.mark.parametrize("after_ms", (0, 150, 500))
+@pytest.mark.parametrize("screen", SCREENS)
+def test_an_edit_reloaded_at_once_shows_and_the_next_edit_keeps_it(new_page, base_url, hold, screen, after_ms):
+    s = _open(new_page, base_url, screen)
+    page, sel = s.page, PICK[screen]
+    assert page.locator(sel).first.input_value() == "signup_completed"
+    hold(0.6, 0.6, 0.6)
+    pick(page, sel, "workspace_created")
+    page.wait_for_timeout(after_ms)
+    _reload(page)
+    _shows(page, sel, "workspace_created")
+    _ready(page)
+    _include_today(page)
+    page.wait_for_timeout(1500)
+    assert KEPT[screen](load()) == "workspace_created"
+    page.reload()
+    assert page.locator(sel).first.input_value() == "workspace_created" and s.errors == []
+
+
+@pytest.mark.parametrize("screen", SCREENS)
+def test_the_page_waits_for_the_edit_before_it_can_be_used(new_page, base_url, hold, screen):
+    s = _open(new_page, base_url, screen)
+    page = s.page
+    hold(1.5, 1.5)
+    pick(page, PICK[screen], "workspace_created")
+    _reload(page)
+    page.wait_for_load_state("load")
+    assert page.evaluate("document.querySelector('.app').inert") is True
+    assert page.locator(PICK[screen]).first.input_value() == "signup_completed"
+    # A click on the page before it holds the edit does nothing, so it cannot save the old event.
+    before = page.is_checked("#include_current")
+    box = page.locator("#include_current").bounding_box()
+    page.mouse.click(box["x"] + 4, box["y"] + 4)
+    assert page.is_checked("#include_current") is before
+    # Reloading again while it waits loses nothing either.
+    _reload(page)
+    _shows(page, PICK[screen], "workspace_created")
+    _ready(page)
+    assert KEPT[screen](load()) == "workspace_created" and s.errors == []
+
+
+def test_a_save_already_on_its_way_at_the_reload_is_not_lost(new_page, base_url, hold):
+    s = _open(new_page, base_url, "funnel")
+    page = s.page
+    hold(2.0)
+    with page.expect_request("**/api/funnel/save"):
+        pick(page, PICK["funnel"], "workspace_created")
+    _reload(page)
+    _shows(page, PICK["funnel"], "workspace_created")
+
+
+def test_a_late_save_from_the_page_that_left_changes_nothing(new_page, base_url, hold):
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    # The leaving page's save is held for longer than everything the reloaded page does.
+    hold(3.5)
+    pick(page, sel, "workspace_created")
+    _reload(page)
+    _shows(page, sel, "workspace_created")
+    _ready(page)
+    pick(page, sel, "invoice_paid")
+    page.wait_for_timeout(1000)
+    assert KEPT["funnel"](load()) == "invoice_paid"
+    page.wait_for_timeout(3000)
+    assert KEPT["funnel"](load()) == "invoice_paid"
+
+
+def test_an_edit_is_handed_to_a_reload_only(new_page, base_url):
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    pick(page, sel, "workspace_created")
+    page.goto(f"{base_url}/setup")
+    page.wait_for_timeout(500)
+    # Changed elsewhere since: coming back shows that, and a reload does not undo it.
+    steps = load()["funnel_steps"]
+    save({"funnel_steps": [{**steps[0], "event": "invoice_paid"}, steps[1]]})
+    page.goto(s.url)
+    page.reload()
+    page.wait_for_timeout(800)
+    assert page.locator(sel).first.input_value() == "invoice_paid"
+    assert KEPT["funnel"](load()) == "invoice_paid"
+
+
+def test_revert_straight_after_an_edit_stays_reverted(new_page, base_url):
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    pick(page, sel, "invoice_paid")
+    _wait_state(page, "Unsaved changes")
+    pick(page, sel, "workspace_created")
+    page.evaluate("document.querySelector('#report-menu [data-action=\"revert\"]').click()")
+    page.wait_for_timeout(1500)
+    assert page.locator(sel).first.input_value() == "signup_completed"
+    assert KEPT["funnel"](load()) == "signup_completed"
+
+
+def test_a_refused_edit_is_said_and_leaves_what_is_kept(new_page, base_url, monkeypatch):
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+
+    def refuse(data, undo=None):
+        raise reports.ReportsWriteError("The file is read-only.")
+
+    monkeypatch.setattr(reports, "_save_mapping", refuse)
+    pick(page, sel, "workspace_created")
+    _reload(page)
+    page.wait_for_function("() => document.querySelector('#status.fail')")
+    assert page.inner_text("#status") == "The file is read-only."
+    _ready(page)
+    assert page.locator(sel).first.input_value() == "signup_completed" == KEPT["funnel"](load())
+    # The file takes writes again: the page saves as before.
+    monkeypatch.undo()
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: _Fake(kind))
+    pick(page, sel, "invoice_paid")
+    page.wait_for_timeout(1000)
+    assert KEPT["funnel"](load()) == "invoice_paid" and s.errors == []
+
+
+def test_an_edit_does_not_go_onto_a_report_another_tab_opened(new_page, base_url):
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    pick(page, sel, "workspace_created")
+    other = reports.save_current("funnel", {**MAPPING, "funnel_window_days": 14}, "Elsewhere", as_new=True)
+    _reload(page)
+    page.wait_for_function("() => document.querySelector('#status.fail')")
+    assert page.inner_text("#status") == reports.MOVED_ON
+    assert load()["open_report_funnel"] == other["id"] and KEPT["funnel"](load()) == "signup_completed"
+
+
+def test_typing_a_number_is_kept_through_a_reload_and_not_saved_on_every_key(new_page, base_url, hold):
+    s = _open(new_page, base_url, "funnel")
+    page = s.page
+    s.saves.clear()
+    page.click("#window_days", click_count=3)
+    page.keyboard.type("125", delay=60)
+    assert s.saves == []
+    hold(0.6)
+    _reload(page)
+    _shows(page, "#window_days", "125")
+
+
+def test_no_answer_to_the_edit_is_said_and_the_next_reload_sends_it(new_page, base_url, monkeypatch):
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    real, down = app_main._reports_call, [True]
+
+    async def broken(request, action):
+        if down[0] and request.url.path.endswith("/save"):
+            return HTMLResponse("gone", status_code=502)
+        return await real(request, action)
+
+    monkeypatch.setattr(app_main, "_reports_call", broken)
+    pick(page, sel, "workspace_created")
+    _reload(page)
+    page.wait_for_function("() => document.querySelector('#status.fail')")
+    assert page.inner_text("#status") == "That did not work."
+    _ready(page)
+    down[0] = False
+    _reload(page)
+    _shows(page, sel, "workspace_created")
+    assert KEPT["funnel"](load()) == "workspace_created"

@@ -240,7 +240,7 @@ def test_an_edit_is_kept_through_a_reload(new_page, base_url):
 
 
 def test_an_edit_reloaded_at_once_is_kept(new_page, base_url):
-    """The write races the reload's own request, so the file is what is promised."""
+    """The file, whatever the page shows; test_reload_keeps_edit.py holds what it shows."""
     ev = _events(new_page, base_url)
     page = ev.page
     # Typed and not yet left: no change event, so only the page's going sends it.

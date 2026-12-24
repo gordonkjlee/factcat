@@ -14,6 +14,7 @@ import json
 import os
 import secrets
 import threading
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -57,6 +58,9 @@ NOT_SAVED = "Not saved"
 # Beside an autosaved form: the id of the report the page is showing, empty
 # for one not saved. A tab left behind must not write over what is open now.
 SHOWN_KEY = "shown_report"
+# Which load of the page is saving, and whether that page has since been reloaded.
+PAGE_KEY = "page_id"
+PAGE_LEFT_KEY = "page_left"
 MOVED_ON = (
     "Another tab opened a different report here, so this change was not kept. "
     "Reload the page to carry on."
@@ -93,6 +97,9 @@ _lock = threading.RLock()
 # Deleted reports, for Undo, each with the form its screen showed if it was
 # open there. Gone when the process ends, on purpose.
 _deleted: dict[str, tuple[int, dict[str, Any], Any]] = {}
+# Pages whose last form their reload has already written. A save of theirs that
+# lands later is older than what the reloaded page may have kept since.
+_left: deque[str] = deque(maxlen=256)
 
 
 def reports_path() -> Path:
@@ -586,11 +593,16 @@ def keep_working_copy(kind: str, form: dict[str, Any]) -> dict[str, Any]:
     says the same as the working copy; its saved time stays. Answers with
     what the strip now says."""
     kind = _kind(kind)
+    page = str(form.get(PAGE_KEY) or "")
     with _lock:
+        if page in _left:
+            return state(kind)
         shown = form.get(SHOWN_KEY)
         if shown is not None and str(shown) != state(kind)["id"]:
             raise ReportsError(MOVED_ON)
         _save_mapping({key: form[key] for key in REPORT_KEYS[kind] if form.get(key) is not None})
+        if page and form.get(PAGE_LEFT_KEY) is True:
+            _left.append(page)
         _ride_along(kind)
         return state(kind)
 
