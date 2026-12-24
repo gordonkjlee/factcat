@@ -11,6 +11,7 @@ Mutations that must fail:
 - let the page's article rule drift from the server's -> test_the_page_and_the_server_share_one_article_rule
 - say "Nobody" for an unlabelled empty funnel -> test_an_empty_funnel_names_the_id_column
 - leave the words blank before a mapping -> test_an_unfinished_mapping_still_reads
+- rename a shown result's column when a picker changes -> test_a_shown_result_keeps_its_column_name
 - start Funnel's caption with the bare id column -> test_the_funnel_caption_reads_as_a_sentence[unlabelled]
 """
 
@@ -169,4 +170,21 @@ def test_an_unfinished_mapping_still_reads(new_page, base_url):
     s = Screen(new_page, base_url, "events", entity="", **BLANK)
     options = s.page.evaluate("[...document.querySelector('select[name=measure]').options].map((o) => o.textContent.trim())")
     assert "Unique entities" in options and "Average per entity" in options
+    assert s.errors == []
+
+
+def test_a_shown_result_keeps_its_column_name(new_page, base_url, monkeypatch):
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: _Fake(kind))
+    lists = {"dataset": ["analytics", "billing"], "table_name": ["payments", "refunds"]}
+    s = Screen(new_page, base_url, "retention",
+               retention_source={**OTHER_SOURCE, "entity_label_plural": "", "lists": lists},
+               retention_start={"mode": "any", "event": "", "filters": [], "sql": "", "entry_time": ""},
+               retention_return={"mode": "any", "event": "", "filters": [], "sql": ""})
+    s.run()
+    page = s.page
+    assert page.text_content("#table-entities") == "subscription_id"
+    page.evaluate("""() => { const el = document.getElementById("src-table_name");
+      el.value = "refunds"; el.dispatchEvent(new Event("change", {bubbles: true})); }""")
+    assert page.get_attribute("#src-label", "placeholder") == ""
+    assert page.text_content("#table-entities") == "subscription_id"
     assert s.errors == []

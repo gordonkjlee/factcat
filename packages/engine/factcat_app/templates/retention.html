@@ -528,7 +528,8 @@ function syncSourceChrome() {
   document.getElementById("refresh-events").hidden = !HAS_EVENT_COLUMN || other;
   document.getElementById("source-mode-setup").checked = !other;
   document.getElementById("source-mode-table").checked = other;
-  document.getElementById("table-entities").textContent = entitiesWord();
+  // A shown result keeps the name it was counted under until the next run.
+  document.getElementById("table-entities").textContent = (lastData && lastData.entities_label) || entitiesWord();
   document.getElementById("src-label").placeholder = (source.entity || "").trim();
   syncSourceTimeKind();
 }
