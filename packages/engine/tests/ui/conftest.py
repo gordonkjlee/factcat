@@ -3,10 +3,17 @@
 Every page comes from `new_page`, whose context serves the templates' CDN
 scripts from `vendor/` and fails the test on any request that leaves
 127.0.0.1: the tests depend on the app, not on the network.
+
+A page saves a moment after an edit, and the app finds its files as each request
+arrives, so a save that outlives its test would land in the next test's files.
+``PageGate`` ends a page's requests with the page: later ones are refused, and
+those already running are waited for.
 """
 
 from __future__ import annotations
 
+import asyncio
+import itertools
 import json
 import os
 import socket
@@ -20,6 +27,76 @@ import pytest
 VENDOR = Path(__file__).parent / "vendor"
 CHART_JS = "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"
 VENDORED = {CHART_JS: VENDOR / "chart.umd.min.js"}
+
+PAGE_COOKIE = "fc_test_page"
+
+
+class PageGate:
+    """The app as the tests serve it: each request belongs to the page whose cookie it carries."""
+
+    def __init__(self) -> None:
+        self._ids = (str(n) for n in itertools.count(1))
+        self._open: set[str] = set()
+        self._running: list[str] = []
+        self._changed = threading.Condition()
+
+    def admit(self) -> str:
+        page = next(self._ids)
+        self._open.add(page)
+        return page
+
+    def refuse(self, page: str) -> None:
+        with self._changed:
+            self._open.discard(page)
+
+    def drain(self, page: str, timeout: float = 30) -> None:
+        with self._changed:
+            done = self._changed.wait_for(lambda: page not in self._running, timeout)
+        assert done, f"a request from a closed page was still running after {timeout}s"
+
+    def serving(self, app):
+        async def gated(scope, receive, send):
+            if scope["type"] != "http":
+                return await app(scope, receive, send)
+            cookies = dict(scope["headers"]).get(b"cookie", b"").decode("latin-1")
+            page = dict(c.strip().partition("=")[::2] for c in cookies.split(";")).get(PAGE_COOKIE)
+            with self._changed:
+                refused = page is not None and page not in self._open
+                if not refused:
+                    self._running.append(page)
+            if refused:
+                await send({"type": "http.response.start", "status": 410, "headers": []})
+                return await send({"type": "http.response.body", "body": b""})
+            try:
+                await app(scope, await _held(scope, receive), send)
+            finally:
+                with self._changed:
+                    self._running.remove(page)
+                    self._changed.notify_all()
+
+        return gated
+
+
+async def _held(scope, receive):
+    """A loaded server, on request: FC_SAVE_DELAY_MS=300 FC_LOAD_DELAY_MS=600 make each save late
+    and each screen's load later still, so a save from an earlier page lands first."""
+    kind = "SAVE" if scope["path"].endswith("/save") else "" if "/" in scope["path"][1:] else "LOAD"
+    delay = float(os.environ.get(f"FC_{kind}_DELAY_MS") or 0) if kind else 0
+    if not delay:
+        return receive
+    # Read first: a save already received is written even if its page has gone.
+    messages = [await receive()]
+    while messages[-1].get("more_body"):
+        messages.append(await receive())
+    await asyncio.sleep(delay / 1000)
+
+    async def replay():
+        return messages.pop(0) if messages else await receive()
+
+    return replay
+
+
+GATE = PageGate()
 
 
 @pytest.fixture(scope="module")
@@ -53,7 +130,7 @@ def base_url(tmp_path_factory):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(GATE.serving(app), host="127.0.0.1", port=port, log_level="warning"))
     t = threading.Thread(target=server.run, daemon=True)
     t.start()
     while not server.started:
@@ -84,6 +161,8 @@ def pytest_runtest_call(item):
 
 @pytest.fixture()
 def new_page(browser, request):
+    """``new_page()`` opens a page; ``new_page.close_all()`` ends the ones open so far, so a
+    test can write new files for its next page."""
     contexts = []
     external: list[str] = []
     request.node.fc_external = external
@@ -101,7 +180,9 @@ def new_page(browser, request):
     def make(**options):
         context = browser.new_context(**options)
         context.route("**/*", route)
-        contexts.append(context)
+        page_id = GATE.admit()
+        context.add_cookies([{"name": PAGE_COOKIE, "value": page_id, "domain": "127.0.0.1", "path": "/"}])
+        contexts.append((page_id, context))
         page = context.new_page()
         # FC_CPU_THROTTLE=20 slows the page's CPU, to reproduce a timing failure seen only on a slow CI runner.
         rate = float(os.environ.get("FC_CPU_THROTTLE") or 0)
@@ -109,6 +190,15 @@ def new_page(browser, request):
             context.new_cdp_session(page).send("Emulation.setCPUThrottlingRate", {"rate": rate})
         return page
 
+    def close_all():
+        for page_id, _ in contexts:
+            GATE.refuse(page_id)
+        for _, context in contexts:
+            context.close()
+        for page_id, _ in contexts:
+            GATE.drain(page_id)
+        contexts.clear()
+
+    make.close_all = close_all
     yield make
-    for context in contexts:
-        context.close()
+    close_all()
