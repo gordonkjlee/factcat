@@ -1030,8 +1030,9 @@ def test_a_volume_card_beside_an_active_card_keeps_its_weeks(con):
 
 @pytest.mark.parametrize("compare", ["", "previous"])
 @pytest.mark.parametrize("grain", ["day", "week"])
+@pytest.mark.parametrize("cards", [1, 2])
 @pytest.mark.parametrize("names", [("fc_roll",), ("FC_ROLL",), ("fc_roll", "fc_roll_")])
-def test_callers_columns_called_like_the_active_flag_stay_groups(con, names, grain, compare):
+def test_callers_columns_called_like_the_active_flag_stay_groups(con, names, cards, grain, compare):
     """An Active overlay adds a flag column. It gives way to a group column of
     that name: the chart is the one drawn when the column is called ``country``."""
     con.execute("CREATE TABLE main.plain AS SELECT *, country AS country_2 FROM main.events")
@@ -1044,16 +1045,19 @@ def test_callers_columns_called_like_the_active_flag_stay_groups(con, names, gra
             table=f"memory.main.{table}", grain=grain, compare=compare,
             start_date="2026-10-26", end_date="2026-11-08",
             breakdowns=[{"breakdown_column": column} for column in columns],
-            series=[{"event": "purchase", "measure": "active", "window_days": 7},
-                    {"event": "signup", "measure": "total"}],
+            series=[{"event": "signup", "measure": "active", "window_days": 7},
+                    {"event": "purchase", "measure": "total"}][:cards],
         )
 
     want, _ = _chart(con, form("plain", renamed))
     assert len({row["country"] for row in want}) > 1
     got, _ = _chart(con, form("named", renamed.values()))
-    assert _own(got) == _own([{renamed.get(k, k): v for k, v in row.items()} for row in want])
-    prev = [sorted(str(r.get("fc_prev")) for r in rows) for rows in (got, want)]
-    assert prev[0] == prev[1]
+    want = [{renamed.get(k, k): v for k, v in row.items()} for row in want]
+
+    def cells(rows):
+        return sorted(sorted((k, str(v)) for k, v in row.items()) for row in rows)
+
+    assert cells(got) == cells(want)
 
 
 def test_the_event_volume_panel_keeps_to_the_chart_window(con):
