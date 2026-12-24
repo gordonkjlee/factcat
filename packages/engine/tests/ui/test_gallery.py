@@ -77,6 +77,7 @@ def _still(new_page):
 
 
 def _events_page(g, theme, mapping=None, **kw):
+    g.new_page.close_all()
     _prefs(theme)
     ev = _open(_still(g.new_page), g.base_url, mapping or MAPPING, **kw)
     return ev
@@ -196,6 +197,7 @@ def _report_strip(g, theme, shot):
 
 def _funnel_page(g, theme):
     """Funnel over the fake warehouse, settled past the strip's first check."""
+    g.new_page.close_all()
     g.monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: _Fake(kind))
     Path(os.environ["FACTCAT_CONFIG"]).write_text(json.dumps(LAYOUT_MAPPING), encoding="utf-8")
     _prefs(theme)
@@ -309,6 +311,7 @@ def _event_card(g, theme, shot):
     shot(ev.page, "series", "An Events series card with a filter", ".event-card")
     shot(ev.page, "add", "The labelled add control", ".fc-plus-labeled")
     _no_errors(ev.errors)
+    g.new_page.close_all()
     g.monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: _Fake(kind))
     steps = [{"mode": "event", "event": "signup_completed", "filters": [], "sql": "", "label": ""},
              {"mode": "sql", "event": "", "filters": [], "sql": "event_name = 'invoice_paid' AND amount > 0",
@@ -381,6 +384,7 @@ def _chart_subtitle(g, theme, shot):
     run(page)
     shot(page, "one-line", "One line: what the chart counted", "#chart-title", "#chart-subtitle")
     _no_errors(page.errors)
+    g.new_page.close_all()
     page = g.events(FOLDING, {"vocab": "plain", "theme": theme})
     page.set_viewport_size({"width": 1300, "height": 1000})
     run(page)
@@ -406,6 +410,8 @@ def test_gallery(name, new_page, base_url, monkeypatch, events):  # noqa: F811 -
         old.unlink()
     states: list[dict] = []
     for theme in THEMES:
+        # The last theme's page saves what was picked on it, which must not reach this one's files.
+        new_page.close_all()
         CASES[name](g, theme, Shots(name, theme, states))
     assert states, f"{name}: no pictures"
     gallery.manifest_path(OUT, name).write_text(json.dumps({"states": states}, indent=1), encoding="utf-8")
