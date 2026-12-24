@@ -193,9 +193,8 @@ def test_the_plain_ticks_and_empty_states_are_on_the_pages(tmp_path):
     funnel = client.get("/funnel").text
     assert 'else copy.textContent = "Press Run to see the funnel.";' in funnel
     assert "const ENTITY_LABELLED = true;" in funnel
-    assert 'FUNNEL_COPY.empty_named.replace("{entities}", ENTITIES.toLowerCase()) : FUNNEL_COPY.empty;' in funnel
+    assert 'FUNNEL_COPY.empty_named.replace("{entities}", ENTITIES_WORD);' in funnel
     assert FUNNEL_COPY["empty_named"] == "No {entities} did step 1 in these dates."
-    assert FUNNEL_COPY["empty"] == "Nobody did step 1 in these dates."
     retention = client.get("/retention").text
     assert 'cardsIncomplete() || "Press Run to see the chart.";' in retention
     for page in (funnel, retention):
@@ -234,6 +233,8 @@ def test_a_blank_label_never_reads_as_a_guessed_word():
     assert entity_words({"entity": "user_id"})["an_one"] == "a user_id"
     assert entity_words({"entity": "ACCOUNT_ID", "entity_label_plural": "Users"})["many"] == "ACCOUNT_ID"
     assert entity_words({"entity": "x", "entity_label": "Kid"})["many"] == "Kids"
+    # Nothing mapped yet: the plain noun, never an empty word in a sentence.
+    assert entity_words({})["one"] == "entity" and entity_words({})["many"] == "entities"
     # An id column keeps its own spelling in Active copy too, as the page writes it.
     from factcat_app.query import active_grain_reason
 

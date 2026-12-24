@@ -6,6 +6,11 @@ Mutations that must fail:
 - put back "Entities" in Retention's entitiesWord -> test_another_unlabelled_table_names_its_id_column
 - read the hidden inputs again in pluralWord (label, no plural) -> test_events_words_agree_with_a_label_and_no_plural
 - let Retention say "a " before no id column -> test_another_table_with_no_id_column_drops_the_noun
+- lower-case the entity in the cohort tooltip -> test_the_cohort_tooltip_spells_the_id_column_as_mapped
+- pick another table without repainting the source's words -> test_picking_another_table_forgets_the_old_id_column
+- let the page's article rule drift from the server's -> test_the_page_and_the_server_share_one_article_rule
+- say "Nobody" for an unlabelled empty funnel -> test_an_empty_funnel_names_the_id_column
+- leave the words blank before a mapping -> test_an_unfinished_mapping_still_reads
 - start Funnel's caption with the bare id column -> test_the_funnel_caption_reads_as_a_sentence[unlabelled]
 """
 
@@ -21,7 +26,7 @@ import pytest
 from factcat.warehouses import QueryResult
 
 from .test_funnel_caption import _mapping
-from .test_report_layout import OTHER_SOURCE, Screen
+from .test_report_layout import OTHER_SOURCE, Screen, _Fake
 
 pytestmark = pytest.mark.ui
 pytest.importorskip("playwright.sync_api")
@@ -115,4 +120,53 @@ def test_another_table_with_no_id_column_drops_the_noun(new_page, base_url):
 def test_setup_table_takes_the_servers_article(new_page, base_url):
     s = Screen(new_page, base_url, "retention", entity="uuid", entity_label="", entity_label_plural="")
     assert s.page.text_content("#start-title-text") == "Starts when a uuid"
+    assert s.errors == []
+
+
+def test_the_cohort_tooltip_spells_the_id_column_as_mapped(new_page, base_url, monkeypatch):
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: _Fake(kind))
+    s = Screen(new_page, base_url, "retention", entity="ACCOUNT_ID", **BLANK)
+    s.run()
+    tips = s.page.evaluate("() => [...document.querySelectorAll('#heatmap td[data-tip]')].map((td) => td.dataset.tip)")
+    assert tips and all(" ACCOUNT_ID " in tip for tip in tips), tips[:2]
+    assert s.errors == []
+
+
+def test_picking_another_table_forgets_the_old_id_column(new_page, base_url):
+    lists = {"dataset": ["analytics", "billing"], "table_name": ["payments", "refunds"]}
+    source = {**OTHER_SOURCE, "entity_label_plural": "", "lists": lists}
+    s = Screen(new_page, base_url, "retention", retention_source=source)
+    page = s.page
+    assert page.get_attribute("#src-label", "placeholder") == "subscription_id"
+    page.evaluate("""() => { const el = document.getElementById("src-table_name");
+      el.value = "refunds"; el.dispatchEvent(new Event("change", {bubbles: true})); }""")
+    assert page.evaluate("[source.table_name, source.entity]") == ["refunds", ""]
+    assert page.get_attribute("#src-label", "placeholder") == ""
+    assert page.text_content("#table-entities") == ""
+    assert page.text_content("#start-title-text") == "Starts when"
+    assert s.errors == []
+
+
+def test_the_page_and_the_server_share_one_article_rule(new_page, base_url):
+    from factcat_app.config import with_article
+
+    s = Screen(new_page, base_url, "retention", **BLANK)
+    words = ["account_id", "user_id", "uid", "uuid", "ui_key", "utm_id", "unit_id", "unknown_id", "urn", "eu_id",
+             "event_id", "one_id", "org_id", "ID", "customer", ""]
+    assert s.page.evaluate("(words) => words.map(anEntityOne)", words) == [with_article(w) for w in words]
+
+
+def test_an_empty_funnel_names_the_id_column(new_page, base_url):
+    s = Screen(new_page, base_url, "funnel", entity="ACCOUNT_ID", **BLANK)
+    s.page.evaluate("setChartEmpty('empty')")
+    assert "No ACCOUNT_ID did step 1 in these dates." in s.page.inner_text("body")
+
+
+def test_an_unfinished_mapping_still_reads(new_page, base_url):
+    s = Screen(new_page, base_url, "retention", entity="", **BLANK)
+    assert s.page.text_content("#start-title-text") == "Starts when an entity"
+    assert s.page.text_content("#start-hint-text").startswith("Each entity counts once")
+    s = Screen(new_page, base_url, "events", entity="", **BLANK)
+    options = s.page.evaluate("[...document.querySelector('select[name=measure]').options].map((o) => o.textContent.trim())")
+    assert "Unique entities" in options and "Average per entity" in options
     assert s.errors == []

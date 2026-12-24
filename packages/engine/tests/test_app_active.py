@@ -272,11 +272,11 @@ def test_collapse_keeps_as_of_day_and_today():
 
 
 def test_names_and_defaults():
-    assert active_name(1) == "Daily active users (1 day)"
-    assert active_name(7) == "Weekly active users (7 days)"
+    assert active_name(1, "users") == "Daily active users (1 day)"
+    assert active_name(7, "users") == "Weekly active users (7 days)"
     assert active_name(30, "members") == "Monthly active members (30 days)"
     assert active_name(7, "ACCOUNT_ID") == "Weekly active ACCOUNT_ID (7 days)"
-    assert active_name(14) == "Active users (14 days)"
+    assert active_name(14, "users") == "Active users (14 days)"
     assert DEFAULTS["window_days"] == 7
 
 

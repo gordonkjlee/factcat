@@ -577,10 +577,10 @@ def test_the_retention_caption_reads_as_a_sentence(extra, caption, empty):
 
 @pytest.mark.parametrize(("word", "an"), [
     ("account_id", "an account_id"), ("user_id", "a user_id"), ("uuid", "a uuid"),
-    ("eu_customer", "a eu_customer"), ("one_id", "a one_id"), ("ID", "an ID"), ("", ""),
+    ("eu_customer", "a eu_customer"), ("one_id", "a one_id"), ("ID", "an ID"), ("uid", "a uid"), ("utm_id", "a utm_id"), ("", ""),
 ])
 def test_one_article_rule(word, an):
-    """Mutation: drop the uu, eu or one exceptions, or the empty-word guard -> red."""
+    """Mutation: drop the uu, ui, ut, eu or one exceptions, or the empty-word guard -> red."""
     from factcat_app.config import with_article
 
     assert with_article(word) == an
@@ -912,7 +912,7 @@ def test_run_returns_states_average_and_caption(monkeypatch):
     assert [a["retention_pct"] for a in body["average"]] == [80.0, 50.0, 30.0]
     assert body["entities"] == 10
     assert body["grouping"] == "week" and body["period_days"] == 7
-    assert body["entities_label"] == "Accounts"
+    assert body["entities_label"] == "Accounts" and body["entities_word"] == "accounts"
     today = datetime.now(timezone.utc).date()
     when = f"between {_day(date(2026, 11, 1), today)} and {_day(date(2026, 11, 30), today)}"
     assert _plain(body["caption"]).startswith(f"Accounts that first did signup_completed {when}")

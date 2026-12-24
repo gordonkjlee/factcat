@@ -319,7 +319,7 @@ def with_article(word: str) -> str:
     """"a" or "an" before a word, by its first letters, any case; nothing before no word."""
     if not word:
         return ""
-    vowel = re.match(r"(?:[ai]|e(?!u)|o(?!ne)|u(?![sn]i|s|r|u))", word, re.I)
+    vowel = re.match(r"(?:[ai]|e(?!u)|o(?!ne)|u(?![sn]i|[sruit]))", word, re.I)
     return ("an " if vowel else "a ") + word
 
 
@@ -332,6 +332,9 @@ def entity_words(cfg: dict[str, Any]) -> dict[str, Any]:
         return {"one": label, "many": many, "heading": many[:1].upper() + many[1:], "labelled": True,
                 "an_one": with_article(label.lower())}
     column = str(cfg.get("entity") or "").strip()
+    if not column:
+        # Nothing mapped yet: the plain noun, so an unfinished page still reads.
+        return {"one": "entity", "many": "entities", "heading": "Entities", "labelled": False, "an_one": "an entity"}
     return {"one": column, "many": column, "heading": column, "labelled": False, "an_one": with_article(column)}
 
 

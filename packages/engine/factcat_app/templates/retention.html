@@ -430,7 +430,7 @@ function singularToOne(word) {
 // Another table's words are typed here; config.with_article is the same rule, change them together.
 function anEntityOne(word) {
   if (!word) return "";
-  return (/^(?:[ai]|e(?!u)|o(?!ne)|u(?![sn]i|s|r|u))/i.test(word) ? "an " : "a ") + word;
+  return (/^(?:[ai]|e(?!u)|o(?!ne)|u(?![sn]i|[sruit]))/i.test(word) ? "an " : "a ") + word;
 }
 // Setup's table: the server's own words.
 function anEntityHere() {
@@ -656,6 +656,7 @@ function bindSource() {
       resetAfter(step.id);
       source.table = sourceTable();
       paintSource();
+      syncSourceChrome();
       loadAfter(step.id);
     });
   });
@@ -1263,6 +1264,7 @@ function renderHeatmap(data) {
   table.style.setProperty("--hm-periods", String(n));
   const p = data.period_days;
   const word = (data.entities_label || entitiesWord());
+  const inSentence = data.entities_word || word;
   const colgroup = document.createElement("colgroup");
   colgroup.innerHTML = '<col style="width:7.5rem"><col style="width:4.6rem">' + "<col>".repeat(n);
   table.appendChild(colgroup);
@@ -1292,7 +1294,7 @@ function renderHeatmap(data) {
       td.classList.toggle("deep", s.deep);
       td.textContent = fmtPct(a.retention_pct);
       td.dataset.tip = "Average · period " + a.period_index + " (" + periodSpan(a.period_index, p) + ")<br>"
-        + escapeHtml(fmtInt(a.cohort_size)) + " " + escapeHtml(word.toLowerCase()) + " in cohorts that have finished it";
+        + escapeHtml(fmtInt(a.cohort_size)) + " " + escapeHtml(inSentence) + " in cohorts that have finished it";
     }
     avg.appendChild(td);
   });
@@ -1312,7 +1314,7 @@ function renderHeatmap(data) {
       if (cell && cell.state !== "not_started" && cell.retention_pct != null) {
         const tipHead = escapeHtml(label) + " · period " + i + " (" + periodSpan(i, p) + ")<br>"
           + escapeHtml(fmtInt(cell.retained_entities)) + " of " + escapeHtml(fmtInt(cell.cohort_size)) + " "
-          + escapeHtml(word.toLowerCase()) + " · " + escapeHtml(fmtPct(cell.retention_pct));
+          + escapeHtml(inSentence) + " · " + escapeHtml(fmtPct(cell.retention_pct));
         if (cell.state === "in_progress") {
           td.className = "prog";
           td.textContent = fmtPct(cell.retention_pct) + "*";

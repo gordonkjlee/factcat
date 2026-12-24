@@ -634,8 +634,7 @@ function setChartEmpty(kind) {
   if (kind === "running") setRunningCopy(copy);
   else if (kind === "fail") copy.textContent = failCopy || NO_ANSWER;
   else if (kind === "empty") {
-    copy.textContent = ENTITY_LABELLED
-      ? FUNNEL_COPY.empty_named.replace("{entities}", ENTITIES.toLowerCase()) : FUNNEL_COPY.empty;
+    copy.textContent = FUNNEL_COPY.empty_named.replace("{entities}", ENTITIES_WORD);
   }
   else if (!MAPPING_READY) copy.textContent = "Map a table on Setup before Funnel can run.";
   else if (stepEls().length < 2) copy.textContent = FUNNEL_COPY.needs_two;

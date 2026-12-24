@@ -2630,13 +2630,12 @@ def _active_window_days(
     return raw
 
 
-def active_name(window_days: int, plural: str = "users") -> str:
+def active_name(window_days: int, plural: str) -> str:
     """Spelled-out label of an Active users series: "Weekly active users (7 days)".
     ``plural`` is spelled as shown: a label lower-cased, an id column as it is."""
-    plural = plural.strip() or "users"
     head = ACTIVE_NAMES.get(window_days, "Active")
     days = f"{window_days} day" + ("" if window_days == 1 else "s")
-    return f"{head} {plural} ({days})"
+    return f"{head} {plural.strip()} ({days})"
 
 
 def _active_windows(form: dict[str, Any]) -> list[int]:
@@ -3739,9 +3738,8 @@ FUNNEL_COPY = {
     "needs_two": "Add a second step to run a funnel.",
     "step_empty": "Pick an event for step {n}, or write a condition.",
     "window": f"Pick 1 to {FUNNEL_WINDOW_MAX} days for Complete within, or No limit.",
-    # An empty result, in the caller's word for them; with no label there is no word to guess.
+    # An empty result, in the caller's word for them.
     "empty_named": "No {entities} did step 1 in these dates.",
-    "empty": "Nobody did step 1 in these dates.",
 }
 # A caller's condition is one boolean expression; the guard's refusal says so in their words.
 ONE_CONDITION = (
@@ -4057,6 +4055,12 @@ def _retention_labelled(form: dict[str, Any]) -> bool:
     if src["mode"] == "setup":
         return bool(entity_words(form)["labelled"])
     return bool(str(src.get("entity_label_plural") or "").strip())
+
+
+def retention_entities_word(form: dict[str, Any]) -> str:
+    """The same inside a sentence: a label lower-cased, an id column as it is spelled."""
+    word = retention_entities(form)
+    return word.lower() if _retention_labelled(form) else word
 
 
 def retention_entity_one(form: dict[str, Any]) -> str:
@@ -4411,7 +4415,7 @@ def retention_caption(
     # An id column is one name: "Every account_id that ... was", never re-cased.
     labelled = _retention_labelled(form)
     head = who if labelled else f"Every {who}"
-    none = who.lower() if labelled else who
+    none = retention_entities_word(form)
     first = date.fromisoformat(str(days["range_first"]))
     last = date.fromisoformat(str(days["range_last"])) if days.get("range_last") else today
     if first == last:
