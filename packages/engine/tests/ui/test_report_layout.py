@@ -114,15 +114,16 @@ class Screen:
             navigator.clipboard.writeText = async (t) => { window.__copied.push(t); };
             navigator.clipboard.write = async (items) => { window.__copied.push(items[0].types.join(",")); };
         """)
-        self.page.route(f"**/api/{screen}/save", self._save)
+        self.page.on("response", self._answered)
         self.page.route("**/api/event_values", lambda r: r.fulfill(
             status=200, content_type="application/json",
             body=json.dumps({"ok": True, "values": MAPPING["event_names"]})))
         self.open()
 
-    def _save(self, route):
-        self.saves.append(json.loads(route.request.post_data or "{}"))
-        route.continue_()
+    def _answered(self, response):
+        # Counted once answered: a reload can overtake a save that has only been sent.
+        if response.url.endswith(f"/api/{self.screen}/save"):
+            self.saves.append(json.loads(response.request.post_data or "{}"))
 
     def open(self):
         self.page.goto(self.url)
