@@ -68,17 +68,32 @@ class PageGate:
                 await send({"type": "http.response.start", "status": 410, "headers": []})
                 return await send({"type": "http.response.body", "body": b""})
             try:
-                # FC_SAVE_DELAY_MS=600 holds each save back, to reproduce a save that lands late.
-                delay = float(os.environ.get("FC_SAVE_DELAY_MS") or 0)
-                if delay and scope["path"].endswith("/save"):
-                    await asyncio.sleep(delay / 1000)
-                await app(scope, receive, send)
+                await app(scope, await _held(scope, receive), send)
             finally:
                 with self._changed:
                     self._running.remove(page)
                     self._changed.notify_all()
 
         return gated
+
+
+async def _held(scope, receive):
+    """A loaded server, on request: FC_SAVE_DELAY_MS=300 FC_LOAD_DELAY_MS=600 make each save late
+    and each screen's load later still, so a save from an earlier page lands first."""
+    kind = "SAVE" if scope["path"].endswith("/save") else "" if "/" in scope["path"][1:] else "LOAD"
+    delay = float(os.environ.get(f"FC_{kind}_DELAY_MS") or 0) if kind else 0
+    if not delay:
+        return receive
+    # Read first: a save already received is written even if its page has gone.
+    messages = [await receive()]
+    while messages[-1].get("more_body"):
+        messages.append(await receive())
+    await asyncio.sleep(delay / 1000)
+
+    async def replay():
+        return messages.pop(0) if messages else await receive()
+
+    return replay
 
 
 GATE = PageGate()
