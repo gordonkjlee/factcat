@@ -35,6 +35,9 @@ class Names:
 
     def refresh(self):
         self.page.click("#refresh-events")
+        self.wait()
+
+    def wait(self):
         for _ in range(50):
             if self.held:
                 return
@@ -42,10 +45,10 @@ class Names:
         raise AssertionError("Refresh event names asked for nothing")
 
     def arrive(self, names):
-        marker = names[-1]
         self.held.pop().fulfill(status=200, content_type="application/json",
                                 body=json.dumps({"ok": True, "values": names}))
-        self.page.wait_for_function("(n) => eventNameCache.includes(n)", arg=marker)
+        self.page.wait_for_function("(want) => JSON.stringify([...eventNameCache].sort()) === want",
+                                    arg=json.dumps(sorted(names), separators=(",", ":")))
         self.page.wait_for_timeout(50)
 
 
@@ -128,6 +131,21 @@ def test_a_name_that_has_gone_is_not_replaced(new_page, base_url):
     assert _active(page) == "report_created"
     page.keyboard.press("Enter")
     assert page.input_value(CARD) == "report_created"
+    assert ev.errors == []
+
+
+def test_a_name_that_comes_back_is_highlighted_again(new_page, base_url):
+    ev, names = _start(new_page, base_url)
+    page = ev.page
+    names.arrive([n for n in EVENTS if n != "report_exported"])
+    assert _active(page) is None
+    # Asked from the page: a click on Refresh would leave the field and close the list.
+    page.evaluate("document.getElementById('refresh-events').click()")
+    names.wait()
+    names.arrive(EVENTS)
+    assert _active(page) == "report_exported"
+    page.keyboard.press("Enter")
+    assert page.input_value(CARD) == "report_exported"
     assert ev.errors == []
 
 
