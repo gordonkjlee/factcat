@@ -23,6 +23,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from factcat_app.config import MAPPING_LOCK
+
 from .combo import pick
 
 pytestmark = pytest.mark.ui
@@ -92,7 +94,9 @@ def fake_warehouse(monkeypatch):
 
 
 def _mapping() -> dict:
-    return json.loads(Path(os.environ["FACTCAT_CONFIG"]).read_text(encoding="utf-8"))
+    # The app saves from this process: under its lock, no read meets a file being swapped.
+    with MAPPING_LOCK:
+        return json.loads(Path(os.environ["FACTCAT_CONFIG"]).read_text(encoding="utf-8"))
 
 
 class Screen:
@@ -284,6 +288,7 @@ def test_retention_on_another_table_shows_its_source_section_first(new_page, bas
     order = page.evaluate("[...document.querySelectorAll('.filters > .cfg-section')].map((e) => e.id)")
     assert order == ["source-box", "start-band", "return-band"]
     assert s.saved("retention_source", lambda v: v["mode"] == "table")
+    new_page.close_all()
 
     s2 = Screen(new_page, base_url, "retention", retention_source=OTHER_SOURCE,
                 retention_start={"mode": "any", "event": "", "filters": [], "sql": "", "entry_time": ""},
@@ -365,7 +370,7 @@ def test_a_saved_range_reopens_unchanged(new_page, base_url, screen):
     for rng in RANGES:
         s = Screen(new_page, base_url, screen, **{f"{screen}_range": rng})
         assert s.page.evaluate("readRange()") == rng
-        s.page.close()
+        new_page.close_all()
 
 
 @pytest.mark.parametrize("screen", SCREENS)

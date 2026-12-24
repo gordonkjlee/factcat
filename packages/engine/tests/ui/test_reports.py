@@ -90,7 +90,9 @@ def _settle(page) -> None:
 
 def _stored() -> list[dict]:
     path = reports.reports_path()
-    return json.loads(path.read_text(encoding="utf-8"))["reports"] if path.exists() else []
+    # The app saves from this process: under its lock, no read meets a file being swapped.
+    with reports._lock:
+        return json.loads(path.read_text(encoding="utf-8"))["reports"] if path.exists() else []
 
 
 def _events(new_page, base_url, mapping=None):
