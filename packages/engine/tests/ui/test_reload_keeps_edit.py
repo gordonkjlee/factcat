@@ -8,7 +8,7 @@ Mutations that must fail:
   -> test_an_edit_reloaded_at_once_shows_and_the_next_edit_keeps_it
 - the reloaded page can be used before the edit is in (``inert`` never set)
   -> test_the_page_waits_for_the_edit_before_it_can_be_used
-- a save from the page that left lands after its replacement's (``_left`` not asked in
+- a save from the page that left lands after its replacement's (``_latest`` not asked in
   ``keep_working_copy``) -> test_a_late_save_from_the_page_that_left_changes_nothing
 - the reload never sends what it was handed (``putBack`` out of ``fcReportStrip``) -> the first four
 - an edit handed over is put back on a page opened later, or after Revert
@@ -188,11 +188,11 @@ def test_an_edit_is_not_handed_to_a_page_opened_later(new_page, base_url, hold):
     s = _open(new_page, base_url, "funnel")
     page, sel = s.page, PICK["funnel"]
     # Held, so the edit is still not known to be kept when the page goes, however slow Setup is.
-    hold(1.0, 1.0)
+    hold(4.0, 4.0)
     pick(page, sel, "workspace_created")
     page.goto(f"{base_url}/setup")
     assert page.evaluate("sessionStorage.getItem('fcLeftForm')")
-    page.wait_for_timeout(2000)
+    page.wait_for_timeout(4500)
     # Changed elsewhere since: coming back shows that, and a reload does not undo it.
     steps = load()["funnel_steps"]
     save({"funnel_steps": [{**steps[0], "event": "invoice_paid"}, steps[1]]})

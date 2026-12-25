@@ -14,7 +14,6 @@ import json
 import os
 import secrets
 import threading
-from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -58,8 +57,10 @@ NOT_SAVED = "Not saved"
 # Beside an autosaved form: the id of the report the page is showing, empty
 # for one not saved. A tab left behind must not write over what is open now.
 SHOWN_KEY = "shown_report"
-# Which load of the page is saving, and whether that page has since been reloaded.
+# Which load of the page is saving, the place of this save among its own, and
+# whether that page has since been reloaded.
 PAGE_KEY = "page_id"
+PAGE_ORDER_KEY = "page_order"
 PAGE_LEFT_KEY = "page_left"
 MOVED_ON = (
     "Another tab opened a different report here, so this change was not kept. "
@@ -97,9 +98,11 @@ _lock = threading.RLock()
 # Deleted reports, for Undo, each with the form its screen showed if it was
 # open there. Gone when the process ends, on purpose.
 _deleted: dict[str, tuple[int, dict[str, Any], Any]] = {}
-# Pages whose last form their reload has already written. A save of theirs that
-# lands later is older than what the reloaded page may have kept since.
-_left: deque[str] = deque(maxlen=256)
+# The latest save written for each page, newest page last. One that lands behind it
+# is older than what the file holds; a page its reload has written for is done.
+_latest: dict[str, float] = {}
+_LATEST_PAGES = 256
+_DONE = float("inf")
 
 
 def reports_path() -> Path:
@@ -594,18 +597,25 @@ def keep_working_copy(kind: str, form: dict[str, Any]) -> dict[str, Any]:
     what the strip now says."""
     kind = _kind(kind)
     page = str(form.get(PAGE_KEY) or "")
+    left = form.get(PAGE_LEFT_KEY) is True
+    order = form.get(PAGE_ORDER_KEY)
+    place = _DONE if left else order if isinstance(order, int) else 0
     with _lock:
-        if page in _left:
+        latest = _latest.get(page, 0)
+        if latest > place or latest == _DONE:
             return state(kind)
         shown = form.get(SHOWN_KEY)
         if shown is not None and str(shown) != state(kind)["id"]:
             # Its own Save, still running at the reload, may have opened the report this form is in.
-            if form.get(PAGE_LEFT_KEY) is True and same_form(kind, load(), form):
+            if left and same_form(kind, load(), form):
                 return state(kind)
             raise ReportsError(MOVED_ON)
         _save_mapping({key: form[key] for key in REPORT_KEYS[kind] if form.get(key) is not None})
-        if page and form.get(PAGE_LEFT_KEY) is True:
-            _left.append(page)
+        if page:
+            _latest.pop(page, None)
+            _latest[page] = place
+            if len(_latest) > _LATEST_PAGES:
+                del _latest[next(iter(_latest))]
         _ride_along(kind)
         return state(kind)
 

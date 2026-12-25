@@ -1359,7 +1359,7 @@ def test_a_screen_save_keeps_the_working_copy_and_its_layout_and_never_a_report(
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_a_page_that_was_reloaded_saves_nothing_more(client, kind):
-    """Mutation: keep_working_copy does not ask ``_left`` -> red."""
+    """Mutation: keep_working_copy does not ask ``_latest`` -> red."""
     first, second = SAMPLE[kind]
     url, key = f"/api/{kind}/save", next(iter(first))
     old = {reports.PAGE_KEY: f"old-{kind}"}
@@ -1373,6 +1373,23 @@ def test_a_page_that_was_reloaded_saves_nothing_more(client, kind):
     # The page that replaced it saves as usual, and neither key is ever stored.
     assert client.post(url, json={**first, reports.PAGE_KEY: f"new-{kind}"}).json()["ok"]
     assert load()[key] == first[key] and not {reports.PAGE_KEY, reports.PAGE_LEFT_KEY} & set(_raw_mapping())
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_save_that_lands_behind_a_newer_one_from_its_page_is_ignored(client, kind):
+    """Mutation: keep_working_copy does not compare the order -> red."""
+    first, second = SAMPLE[kind]
+    url, key = f"/api/{kind}/save", next(iter(first))
+
+    def send(form, order, page=f"one-{kind}"):
+        assert client.post(url, json={**form, reports.PAGE_KEY: page, reports.PAGE_ORDER_KEY: order}).json()["ok"]
+        return load()[key]
+
+    assert send(first, 2) == first[key]
+    assert send({key: second.get(key, "elsewhere")}, 1) == first[key]
+    # Another page's saves have an order of their own.
+    assert send({key: second.get(key, "elsewhere")}, 1, page=f"two-{kind}") != first[key]
+    assert send(first, 3) == first[key] and reports.PAGE_ORDER_KEY not in _raw_mapping()
 
 
 @pytest.mark.parametrize("kind", ["funnel", "retention"])

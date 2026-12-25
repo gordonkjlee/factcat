@@ -221,6 +221,8 @@ function fcReportStrip(opts) {
   let outdated = false;
   // Saves not answered yet: until then the file may come to hold either form.
   let sending = 0;
+  // Numbers this page's saves, so one that lands late is not taken for the newest.
+  let order = 0;
   // Why the last save was refused, as already said on screen.
   let refusal = "";
   function loaded() {
@@ -265,7 +267,9 @@ function fcReportStrip(opts) {
   async function keep(form, init) {
     ++sending;
     try {
-      return await post(opts.saveUrl, { ...form, shown_report: report.id || "", page_id: page }, init);
+      return await post(opts.saveUrl, {
+        ...form, shown_report: report.id || "", page_id: page, page_order: ++order,
+      }, init);
     } finally {
       --sending;
     }
