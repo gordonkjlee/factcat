@@ -287,6 +287,7 @@ def test_a_change_put_back_while_the_first_is_being_saved_is_what_is_kept(new_pa
             _reload(page)
             page.wait_for_load_state("load")
         page.wait_for_timeout(2500)
+        assert KEPT["funnel"](load()) == "signup_completed", reload
         page.reload()
         page.wait_for_load_state("load")
         assert page.locator(sel).first.input_value() == "signup_completed" == KEPT["funnel"](load()), reload
