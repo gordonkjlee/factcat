@@ -3314,6 +3314,8 @@ function paintLineColours() {
     list.dataset.names = key;
     list.innerHTML = "";
     names.forEach((name) => list.appendChild(lineColourRow(name)));
+    const shown = [...list.querySelectorAll(".line-name")].map((el) => el.textContent);
+    box.dataset.longest = shown.reduce((a, b) => (b.length > a.length ? b : a), "");
   }
   list.querySelectorAll("li").forEach((li) => {
     const e = seriesColors[li.dataset.name];
@@ -3363,13 +3365,19 @@ function lineColourRow(name) {
   // Arrow keys move along the colours (up and down by a row); Space or Enter chooses. Choosing as
   // focus moved would move every automatic line whose colour the arrows passed over.
   colours.addEventListener("keydown", (e) => {
-    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 10, ArrowUp: -10 }[e.key];
     const at = Number(document.activeElement && document.activeElement.dataset.c);
-    if (step == null && e.key !== "Home" && e.key !== "End") return;
     if (!Number.isInteger(at)) return;
+    const all = [...colours.children];
+    const n = all.length;
+    // A narrow window shows fewer colours to a row, so a row's length is read off the screen.
+    const row = all.filter((b) => b.offsetTop === all[0].offsetTop).length;
+    const to = {
+      ArrowRight: (at + 1) % n, ArrowLeft: (at - 1 + n) % n, Home: 0, End: n - 1,
+      ArrowDown: at + row < n ? at + row : at % row,
+      ArrowUp: at >= row ? at - row : at + row * Math.floor((n - 1 - at) / row),
+    }[e.key];
+    if (to == null) return;
     e.preventDefault();
-    const n = SERIES_COLORS.length;
-    const to = e.key === "Home" ? 0 : e.key === "End" ? n - 1 : (at + step + n) % n;
     colours.querySelectorAll(".palette-swatch").forEach((b) => { b.tabIndex = b.dataset.c === String(to) ? 0 : -1; });
     colours.querySelector('[data-c="' + to + '"]').focus();
   });
