@@ -159,12 +159,15 @@ def test_a_late_save_from_the_page_that_left_changes_nothing(new_page, base_url,
     assert KEPT["funnel"](load()) == "invoice_paid"
 
 
-def test_an_edit_is_handed_to_a_reload_only(new_page, base_url):
+def test_an_edit_is_handed_to_a_reload_only(new_page, base_url, hold):
     s = _open(new_page, base_url, "funnel")
     page, sel = s.page, PICK["funnel"]
+    # Held, so the edit is still not known to be kept when the page goes, however slow Setup is.
+    hold(1.0, 1.0)
     pick(page, sel, "workspace_created")
     page.goto(f"{base_url}/setup")
-    page.wait_for_timeout(500)
+    assert page.evaluate("sessionStorage.getItem('fcLeftForm')")
+    page.wait_for_timeout(2000)
     # Changed elsewhere since: coming back shows that, and a reload does not undo it.
     steps = load()["funnel_steps"]
     save({"funnel_steps": [{**steps[0], "event": "invoice_paid"}, steps[1]]})
