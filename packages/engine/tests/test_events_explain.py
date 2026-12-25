@@ -281,6 +281,17 @@ def test_top_n_cut_reads_the_result():
     assert top_n_cut({**form, "breakdown_column": ""}, two) is False
 
 
+def test_top_n_cut_reads_a_group_column_with_our_prefix():
+    form = {**FORM, "breakdown_column": "fc_roll", "top_n": 2, "include_other": True, "series": [
+        {"event": "a", "measure": "active", "window_days": 7}, {"event": "b", "measure": "total"}]}
+    arm = series_labels(form)[0]
+    row = {"bucket": "d", "series": arm, "fc_roll_": 1, "value": 1}
+    assert top_n_cut(form, [{**row, "fc_roll": "(other)"}]) is True
+    # Our own flag is never a group.
+    assert top_n_cut({**form, "include_other": False}, [
+        {**row, "fc_roll": "x", "fc_roll_": flag} for flag in (0, 1)]) is False
+
+
 def test_top_n_cut_finds_other_joined_onto_a_series_name():
     form = {**FORM, "series": _cards([IOS], [ANDROID]), "breakdown_by_series": True}
     for card in form["series"]:

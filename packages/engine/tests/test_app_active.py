@@ -249,12 +249,27 @@ def test_window_days_is_validated(n):
         spec_from_form(_form(window_days=n, kind="bigquery"))
 
 
+MIXED = [{"event": "view", "measure": "active"}, {"event": "buy", "measure": "total"}]
+
+
 def test_collapse_leaves_other_measures_and_day_grain_alone():
     rows = [{"bucket": "2026-11-02", "value": 3}]
     assert collapse_active_rows(rows, {"measure": "total", "grain": "week"}) is rows
     flagged = [{"bucket": "2026-11-02", "series": "a", "fc_roll": 1, "value": 3}]
-    out = collapse_active_rows(flagged, {"measure": "active", "grain": "day"})
+    out = collapse_active_rows(flagged, {"grain": "day", "series": MIXED})
     assert out == [{"bucket": "2026-11-02", "series": "a", "value": 3}]
+
+
+@pytest.mark.parametrize("cards", [[], [MIXED[0]], [MIXED[1], MIXED[1]]])
+def test_collapse_keeps_a_callers_fc_roll_where_the_query_added_no_flag(cards):
+    """One card, or an overlay with no Active arm, has no flag column: a
+    column called ``fc_roll`` is the caller's group, whatever it holds."""
+    rows = [{"bucket": "2026-11-08", "fc_roll": group, "value": 3} for group in (0, 1)]
+    form = {"grain": "week", "measure": "active", "series": cards,
+            "breakdown_column": "fc_roll", "range_mode": "previous", "range_unit": "month"}
+    at = datetime(2026, 12, 16, 12, tzinfo=timezone.utc)
+    bucket = "2026-11-02" if len(cards) < 2 else "2026-11-08"
+    assert collapse_active_rows(rows, form, now=at) == [{**row, "bucket": bucket} for row in rows]
 
 
 def test_collapse_keeps_as_of_day_and_today():
@@ -644,7 +659,7 @@ def test_run_endpoint_keeps_a_week_whose_last_day_has_no_rows(monkeypatch, tmp_p
 
 def test_collapse_zeroes_each_line_apart_and_drops_days_after_the_as_of_day():
     form = {
-        "measure": "active", "grain": "week", "range_mode": "previous", "range_unit": "month",
+        "series": MIXED, "grain": "week", "range_mode": "previous", "range_unit": "month",
     }
     rows = [
         {"bucket": "2026-11-04", "series": "a", "fc_roll": 1, "value": 3},
