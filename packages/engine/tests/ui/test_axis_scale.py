@@ -110,7 +110,7 @@ def test_every_labelled_asinh_line_is_drawn_and_minor_adds_guides(new_page, base
         guides = [c for _, label, c in lines if not label]
         assert named and len(set(named)) == 1 and "transparent" not in named, (grid, lines)
         seen[grid] = (len(lines), set(guides), named[0])
-        ev.page.close()
+        new_page.close_all()
     assert seen["major"][1] == set(), seen
     assert seen["minor"][0] > seen["major"][0] and seen["minor"][1] and seen["minor"][2] not in seen["minor"][1], seen
 
@@ -133,7 +133,7 @@ def test_the_powers_of_ten_are_the_major_grid_on_log10(new_page, base_url):
             assert other_colour <= {"transparent"}, (scale, grid, lines)
         else:
             assert other_colour and "transparent" not in other_colour and not (other_colour & line_colour), (scale, grid, lines)
-        ev.page.close()
+        new_page.close_all()
 
 
 def test_asinh_gives_values_below_one_their_own_lines(new_page, base_url):
