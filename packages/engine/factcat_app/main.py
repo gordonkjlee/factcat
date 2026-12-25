@@ -1558,16 +1558,21 @@ async def api_reports_open(request: Request) -> JSONResponse:
 
 @app.post("/api/reports/new")
 async def api_reports_new(request: Request) -> JSONResponse:
-    return await _reports_call(
-        request,
-        lambda body: reports_mod.new_report(body.get("kind"), **_report_replace(body)),
-    )
+    def action(body: dict[str, Any]) -> dict[str, Any]:
+        made = reports_mod.new_report(body.get("kind"), **_report_replace(body))
+        if "ask" not in made:
+            reports_mod.finish_page(body.get(reports_mod.PAGE_KEY))
+        return made
+
+    return await _reports_call(request, action)
 
 
 @app.post("/api/reports/revert")
 async def api_reports_revert(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
-        return _report_state(reports_mod.revert(body.get("kind"))["kind"])
+        kind = reports_mod.revert(body.get("kind"))["kind"]
+        reports_mod.finish_page(body.get(reports_mod.PAGE_KEY))
+        return _report_state(kind)
 
     return await _reports_call(request, action)
 

@@ -18,6 +18,8 @@ Mutations that must fail:
 from __future__ import annotations
 
 import asyncio
+import re
+import time
 import pytest
 from fastapi.responses import HTMLResponse
 
@@ -154,6 +156,79 @@ def test_a_save_already_on_its_way_at_the_reload_is_not_lost(new_page, base_url,
         pick(page, PICK["funnel"], "workspace_created")
     _reload(page)
     _shows(page, PICK["funnel"], "workspace_created")
+
+
+@pytest.mark.parametrize("screen", SCREENS)
+def test_a_save_answered_while_the_reload_is_on_its_way_shows_too(new_page, base_url, monkeypatch, screen):
+    """The page is read, then the save lands and is answered, then the page arrives.
+
+    Mutation: ``flush`` hands over nothing for a form that was kept (``keptAt``) -> red."""
+    s = _open(new_page, base_url, screen)
+    page, sel = s.page, PICK[screen]
+    real, slow = app_main._page, [True]
+
+    def late(*args, **kwargs):
+        answer = real(*args, **kwargs)
+        if slow:
+            slow.clear()
+            time.sleep(1.5)
+        return answer
+
+    monkeypatch.setattr(app_main, "_page", late)
+    s.saves.clear()
+    pick(page, sel, "workspace_created")
+    _reload(page)
+    _shows(page, sel, "workspace_created")
+    _ready(page)
+    assert KEPT[screen](load()) == "workspace_created" and s.errors == []
+
+
+@pytest.mark.parametrize("act", ("revert", "new"))
+def test_a_save_on_its_way_does_not_undo_revert_or_new(new_page, base_url, hold, act):
+    """Mutation: Revert or New does not call ``finish_page`` -> red."""
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    if act == "revert":
+        page.click("#report-save")
+        _wait_state(page, "Saved ")
+        page.fill("#window_days", "14")
+        _wait_state(page, "Unsaved changes")
+    hold(3.0)
+    with page.expect_request("**/api/funnel/save"):
+        pick(page, sel, "workspace_created")
+    page.click("#report-menu-btn")
+    with page.expect_navigation():
+        page.click(f'#report-menu [data-action="{act}"]')
+        if act == "new":
+            page.get_by_role("button", name=re.compile("without", re.I)).click()
+    page.wait_for_timeout(4000)
+    assert KEPT["funnel"](load()) != "workspace_created"
+
+
+def test_a_refused_pages_late_save_does_not_undo_the_next_edit(new_page, base_url, monkeypatch):
+    """Mutation: ``page_before`` not posted -> red."""
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    real, calls = app_main._reports_call, []
+
+    async def odd(request, action):
+        if request.url.path.endswith("/funnel/save"):
+            calls.append(1)
+            if len(calls) == 1:  # the leaving page's own last save: late
+                await asyncio.sleep(4)
+            elif len(calls) == 2:  # its form from the reloaded page: refused
+                return HTMLResponse("gone", status_code=502)
+        return await real(request, action)
+
+    monkeypatch.setattr(app_main, "_reports_call", odd)
+    pick(page, sel, "workspace_created")
+    _reload(page)
+    page.wait_for_function("() => document.querySelector('#status.fail')")
+    pick(page, sel, "invoice_paid")
+    page.wait_for_timeout(1000)
+    assert KEPT["funnel"](load()) == "invoice_paid"
+    page.wait_for_timeout(4000)
+    assert KEPT["funnel"](load()) == "invoice_paid"
 
 
 def test_a_late_save_from_the_page_that_left_changes_nothing(new_page, base_url, hold):

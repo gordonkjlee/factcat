@@ -160,7 +160,8 @@ function fcReportFail(data) {
 }
 
 // A reload has fetched its page before the leaving page's last save can land. So the
-// leaving page also hands that form, in this tab's storage, to the page replacing it.
+// leaving page also hands that form, in this tab's storage, to the page replacing it;
+// or, when that save was answered while the new page was on its way, just when.
 const FC_LEFT = "fcLeftForm";
 function fcHandOver(left) {
   try {
@@ -176,8 +177,8 @@ function fcDropLeft() {
     /* storage off */
   }
 }
-// Only a page asked for before the form was handed over takes it: a reload, or the same
-// address opened again. A page asked for later may be newer than the form.
+// Only a page asked for before `at` takes it: it was rendered without that form. A page
+// asked for later may be newer.
 function fcTakeLeft(kind) {
   let left = null;
   try {
@@ -186,7 +187,7 @@ function fcTakeLeft(kind) {
     /* storage off */
   }
   const nav = performance.getEntriesByType("navigation")[0];
-  const before = (nav && nav.type === "reload") || (left && performance.timeOrigin <= left.at);
+  const before = left && (performance.timeOrigin <= left.at || (left.form && nav && nav.type === "reload"));
   if (left && left.kind === kind && before) return left;
   fcDropLeft();
   return null;
@@ -216,7 +217,13 @@ function fcReportStrip(opts) {
   // The form the state on show was judged from, as text.
   let judged = null;
   // This load of the page, so the server can tell its late saves from its replacement's.
-  const page = Date.now().toString(36) + Math.random().toString(36).slice(2);
+  const newPageId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
+  let page = newPageId();
+  // The page before this one, once its handed-over form could not be written.
+  let pageBefore = "";
+  const now = () => performance.timeOrigin + performance.now();
+  // When a save was last answered.
+  let keptAt = 0;
   // Set while the file is ahead of this page and a reload is coming: nothing here is kept.
   let outdated = false;
   // Saves not answered yet: until then the file may come to hold either form.
@@ -268,17 +275,26 @@ function fcReportStrip(opts) {
     ++sending;
     try {
       return await post(opts.saveUrl, {
-        ...form, shown_report: report.id || "", page_id: page, page_order: ++order,
+        ...form, shown_report: report.id || "", page_id: page, page_order: ++order, page_before: pageBefore,
       }, init);
     } finally {
       --sending;
     }
+  }
+  // Revert and New replace the form: this page's saves stop, unless that failed.
+  function replacing(on) {
+    outdated = on;
+    if (!on) page = newPageId();
   }
   // Until the handed-over form is in, this page shows the one before it: an edit made
   // now would write that back, so nothing can be used until the answer.
   async function putBack(left) {
     const app = document.querySelector(".app");
     outdated = app.inert = true;
+    if (!left.form) {
+      fcDropLeft();
+      return location.reload();
+    }
     document.documentElement.style.cursor = "progress";
     let data = null;
     try {
@@ -290,6 +306,7 @@ function fcReportStrip(opts) {
     }
     if (data) fcDropLeft();
     if (data && data.ok) return location.reload();
+    pageBefore = left.page;
     outdated = app.inert = false;
     document.documentElement.style.cursor = "";
     if (!data || data.error !== left.refusal) fcReportFail(data);
@@ -311,6 +328,7 @@ function fcReportStrip(opts) {
       data = await keep(whole, { keepalive: true });
       if (data.ok) {
         kept = text;
+        keptAt = now();
         fcDropLeft();
       } else if (mine === gen) fcReportFail(data);
       refusal = data.ok ? "" : data.error || "";
@@ -338,11 +356,11 @@ function fcReportStrip(opts) {
   }
   // Closing or reloading before the next check: only a keepalive post outlives the page.
   function flush() {
+    if (outdated) return;
     const form = unkept();
-    if (!form) return;
+    if (!form) return keptAt && fcHandOver({ kind: kind, at: keptAt });
     fcHandOver({
-      kind: kind, form: form, report: report.id || "", page: page, refusal: refusal,
-      at: performance.timeOrigin + performance.now(),
+      kind: kind, form: form, report: report.id || "", page: page, refusal: refusal, at: now(),
     });
     keep(form, { keepalive: true });
   }
@@ -368,6 +386,7 @@ function fcReportStrip(opts) {
     const data = await post("/api/reports/save", sent);
     if (!data.ok) return fcReportFail(data);
     kept = JSON.stringify(sent.form);
+    keptAt = now();
     fcDropLeft();
     nameEl.value = data.report.name;
     paint(data.report);
@@ -391,9 +410,9 @@ function fcReportStrip(opts) {
     if (action === "save-as") return save(true);
     if (action === "rename") return nameEl.select();
     if (action === "revert") {
-      outdated = true;
-      const data = await post("/api/reports/revert", { kind: kind }).catch(() => ({ ok: false }));
-      outdated = data.ok;
+      replacing(true);
+      const data = await post("/api/reports/revert", { kind: kind, page_id: page }).catch(() => ({ ok: false }));
+      if (!data.ok) replacing(false);
       if (!data.ok) return fcReportFail(data);
       fcDropLeft();
       return location.reload();
@@ -415,12 +434,12 @@ function fcReportStrip(opts) {
       });
     }
     if (action === "new") {
-      outdated = true;
+      replacing(true);
       const data = await fcAskThenPost(
-        "/api/reports/new", body({ name: nameEl.value }), askBox, document.getElementById("report-menu-btn"),
-        (asking) => { outdated = !asking; }
+        "/api/reports/new", body({ name: nameEl.value, page_id: page }), askBox,
+        document.getElementById("report-menu-btn"), (asking) => { outdated = !asking; }
       );
-      outdated = !!data && data.ok;
+      if (!data || !data.ok) replacing(false);
       if (!data) return;
       if (!data.ok) return fcReportFail(data);
       fcDropLeft();
