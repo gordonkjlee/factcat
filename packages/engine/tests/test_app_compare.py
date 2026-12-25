@@ -17,8 +17,10 @@ Mutations that must fail:
   ``test_earlier_rows_stop_where_the_chart_window_starts``;
 - put both windows under one row limit:
   ``test_the_row_limit_applies_to_each_window``;
-- drop the ``fc_roll`` flag from a comparison's arms (``roll=None``):
+- drop the ``fc_roll`` flag from a comparison's arms (``roll_flag=None``):
   ``test_a_volume_card_beside_an_active_card_keeps_its_weeks``;
+- name the flag ``fc_roll`` whatever the group columns are called:
+  ``test_callers_columns_called_like_the_active_flag_stay_groups``;
 - reduce the earlier window's Active days on the chart's form instead of
   its own: ``test_active_weeks_of_a_month_stop_at_each_months_last_day``;
 - drop the ``i < len(old_grid)`` guard:
@@ -985,7 +987,7 @@ def test_a_callers_column_called_prev_stays_a_group(con):
 
 
 @pytest.mark.parametrize(
-    "name", ["fc_prev", "fc_prev_bucket", "fc_cmp", "fc_change", "fc_roll", "FC_PREV"]
+    "name", ["fc_prev", "fc_prev_bucket", "fc_cmp", "fc_change", "FC_PREV"]
 )
 def test_a_group_column_with_a_name_the_comparison_uses_is_refused(con, name):
     grouped = _form(breakdowns=[{"breakdown_column": name}])
@@ -1024,6 +1026,38 @@ def test_a_volume_card_beside_an_active_card_keeps_its_weeks(con):
     assert _line(rows, series=active) == [1, 1]
     # No purchase in the earlier weeks or the 6 days before them: no earlier line.
     assert _line(rows, "fc_prev", series=active) == [None, None]
+
+
+@pytest.mark.parametrize("compare", ["", "previous"])
+@pytest.mark.parametrize("grain", ["day", "week"])
+@pytest.mark.parametrize("cards", [1, 2])
+@pytest.mark.parametrize("names", [("fc_roll",), ("FC_ROLL",), ("fc_roll", "fc_roll_")])
+def test_callers_columns_called_like_the_active_flag_stay_groups(con, names, cards, grain, compare):
+    """An Active overlay adds a flag column. It gives way to a group column of
+    that name: the chart is the one drawn when the column is called ``country``."""
+    con.execute("CREATE TABLE main.plain AS SELECT *, country AS country_2 FROM main.events")
+    renamed = dict(zip(("country", "country_2"), names))
+    con.execute("CREATE TABLE main.named AS SELECT account_id, event_name, occurred_at, "
+                + ", ".join(f"{old} AS {new}" for old, new in renamed.items()) + " FROM main.plain")
+
+    def form(table: str, columns) -> dict:
+        return _form(
+            table=f"memory.main.{table}", grain=grain, compare=compare,
+            start_date="2026-10-26", end_date="2026-11-08",
+            breakdowns=[{"breakdown_column": column} for column in columns],
+            series=[{"event": "signup", "measure": "active", "window_days": 7},
+                    {"event": "purchase", "measure": "total"}][:cards],
+        )
+
+    want, _ = _chart(con, form("plain", renamed))
+    assert len({row["country"] for row in want}) > 1
+    got, _ = _chart(con, form("named", renamed.values()))
+    want = [{renamed.get(k, k): v for k, v in row.items()} for row in want]
+
+    def cells(rows):
+        return sorted(sorted((k, str(v)) for k, v in row.items()) for row in rows)
+
+    assert cells(got) == cells(want)
 
 
 def test_the_event_volume_panel_keeps_to_the_chart_window(con):

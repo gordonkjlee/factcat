@@ -605,6 +605,36 @@ def test_every_reader_of_the_event_time_counts_in_the_reporting_zone(
     assert read(rows) == expected, sql
 
 
+@pytest.mark.parametrize("compare", ["", "previous"])
+def test_a_group_column_called_fc_roll_sits_beside_the_active_flag(zoned_tables, compare):
+    """The Active flag gives way to a caller's column of its name. Counted by
+    hand from ZONED_EVENTS: entities with an a in the 7 days to each Berlin
+    day, and the b rows of the day, split by the row's own plan."""
+    cur, names = zoned_tables
+    name = f"{names['tz']}_ROLL"
+    cur.execute("ALTER SESSION SET TIMEZONE = 'UTC'")
+    cur.execute(f"CREATE TEMPORARY TABLE {name} AS SELECT u, ev, ts, plan AS fc_roll FROM {names['tz']}")
+    try:
+        form = {"kind": "snowflake", "table": name, "entity": "u", "event_time": "ts",
+                "event_column": "ev", "reporting_timezone": "Europe/Berlin", "grain": "day",
+                "exact": True, "breakdown_column": "fc_roll", "compare": compare,
+                "series": [{"event": "a", "measure": "active", "window_days": 7},
+                           {"event": "b", "measure": "total"}],
+                **ZONED_KINDS["tz"][1], **RANGE}
+        cur.execute(events_sql_from_form(form))
+        rows = [{k.lower(): v for k, v in r.items()} for r in cur.fetchall()]
+    finally:
+        cur.execute(f"DROP TABLE IF EXISTS {name}")
+    got = {(int(r.get("fc_cmp", 0)), int(r["fc_roll_"]), r["bucket"], r["fc_roll"]): int(r["value"])
+           for r in rows}
+    want = {(0, 1, _d(17), None): 2, (0, 1, _d(18), None): 2, (0, 1, _d(19), None): 3,
+            (0, 1, _d(20), None): 3, (0, 1, _d(18), "basic"): 1, (0, 1, _d(19), "basic"): 1,
+            (0, 1, _d(20), "basic"): 1, (0, 0, _d(18), None): 2, (0, 0, _d(20), None): 1}
+    if compare:
+        want[(1, 1, _d(16), None)] = 1
+    assert got == want
+
+
 @pytest.mark.parametrize("session_zone", ["America/Los_Angeles", "Asia/Tokyo"])
 @pytest.mark.parametrize("kind", list(ZONED_KINDS))
 def test_a_range_in_hours_keeps_the_same_rows_in_every_session_zone(
