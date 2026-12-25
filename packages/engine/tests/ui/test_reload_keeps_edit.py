@@ -4,15 +4,15 @@ The page saves shortly after an edit and again as it goes, but the reload has al
 its page by then. Saves here are held up inside the app, so the order is fixed, not raced.
 
 Mutations that must fail:
-- the leaving page hands nothing over (``sessionStorage.setItem`` out of ``leave`` in reports.js)
+- the leaving page hands nothing over (``sessionStorage.setItem`` out of ``fcHandOver`` in reports.js)
   -> test_an_edit_reloaded_at_once_shows_and_the_next_edit_keeps_it
 - the reloaded page can be used before the edit is in (``inert`` never set)
   -> test_the_page_waits_for_the_edit_before_it_can_be_used
 - a save from the page that left lands after its replacement's (``_left`` not asked in
   ``keep_working_copy``) -> test_a_late_save_from_the_page_that_left_changes_nothing
 - the reload never sends what it was handed (``putBack`` out of ``fcReportStrip``) -> the first four
-- an edit handed over is put back on a page reached some other way, or after Revert
-  -> test_an_edit_is_handed_to_a_reload_only, test_revert_straight_after_an_edit_stays_reverted
+- an edit handed over is put back on a page opened later, or after Revert
+  -> test_an_edit_is_not_handed_to_a_page_opened_later, test_revert_straight_after_an_edit_stays_reverted
 """
 
 from __future__ import annotations
@@ -70,6 +70,19 @@ def _open(new_page, base_url, screen, **extra):
     s = Screen(new_page, base_url, screen, **{**(EVENTS if screen == "events" else {}), **extra})
     _settle(s.page)
     return s
+
+
+def _no_answer(monkeypatch) -> list[bool]:
+    """A page's own saves get no usable answer until the returned flag is cleared."""
+    real, down = app_main._reports_call, [True]
+
+    async def broken(request, action):
+        if down[0] and request.url.path.endswith("/funnel/save"):
+            return HTMLResponse("gone", status_code=502)
+        return await real(request, action)
+
+    monkeypatch.setattr(app_main, "_reports_call", broken)
+    return down
 
 
 def _include_today(page):
@@ -159,7 +172,19 @@ def test_a_late_save_from_the_page_that_left_changes_nothing(new_page, base_url,
     assert KEPT["funnel"](load()) == "invoice_paid"
 
 
-def test_an_edit_is_handed_to_a_reload_only(new_page, base_url, hold):
+def test_the_same_address_opened_again_keeps_the_edit_too(new_page, base_url, hold):
+    """Enter in the address bar: not a reload to the browser. Mutation: the ``timeOrigin`` rule dropped -> red."""
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    hold(0.6)
+    pick(page, sel, "workspace_created")
+    page.goto(s.url, wait_until="commit")
+    _shows(page, sel, "workspace_created")
+    _ready(page)
+    assert KEPT["funnel"](load()) == "workspace_created" and s.errors == []
+
+
+def test_an_edit_is_not_handed_to_a_page_opened_later(new_page, base_url, hold):
     s = _open(new_page, base_url, "funnel")
     page, sel = s.page, PICK["funnel"]
     # Held, so the edit is still not known to be kept when the page goes, however slow Setup is.
@@ -249,17 +274,106 @@ def test_typing_a_number_is_kept_through_a_reload_and_not_saved_on_every_key(new
     _shows(page, "#window_days", "125")
 
 
-def test_no_answer_to_the_edit_is_said_and_the_next_reload_sends_it(new_page, base_url, monkeypatch):
+def test_a_change_put_back_while_the_first_is_being_saved_is_what_is_kept(new_page, base_url, hold):
+    """Mutation: ``sending`` ignored in ``check`` or ``unkept`` -> red."""
     s = _open(new_page, base_url, "funnel")
     page, sel = s.page, PICK["funnel"]
-    real, down = app_main._reports_call, [True]
+    for reload in (False, True):
+        hold(1.5)
+        with page.expect_request("**/api/funnel/save"):
+            pick(page, sel, "workspace_created")
+        pick(page, sel, "signup_completed")
+        if reload:
+            _reload(page)
+            page.wait_for_load_state("load")
+        page.wait_for_timeout(2500)
+        page.reload()
+        page.wait_for_load_state("load")
+        assert page.locator(sel).first.input_value() == "signup_completed" == KEPT["funnel"](load()), reload
+        _settle(page)
 
-    async def broken(request, action):
-        if down[0] and request.url.path.endswith("/save"):
+
+def test_a_first_save_overtaken_by_the_reload_is_not_called_another_tab(new_page, base_url, monkeypatch):
+    """Mutation: ``keep_working_copy`` refuses a form it already holds from a page that left -> red."""
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    real = app_main._reports_call
+
+    async def slow_answer(request, action):
+        answer = await real(request, action)
+        if request.url.path.endswith("/reports/save"):
+            await asyncio.sleep(1.5)
+        return answer
+
+    monkeypatch.setattr(app_main, "_reports_call", slow_answer)
+    pick(page, sel, "workspace_created")
+    page.evaluate("document.getElementById('report-save').click()")
+    page.wait_for_timeout(200)
+    _reload(page)
+    _shows(page, sel, "workspace_created")
+    _ready(page)
+    _settle(page)
+    assert page.locator("#status.fail").count() == 0
+    assert page.inner_text("#report-state").startswith("Saved ")
+
+
+def test_after_a_slow_refusal_every_control_saves_again(new_page, base_url, monkeypatch):
+    """Mutation: no ``check()`` at the end of a failed ``putBack`` -> red."""
+    s = _open(new_page, base_url, "funnel")
+    page = s.page
+    down = [True]
+    real = app_main._reports_call
+
+    async def refuse(request, action):
+        if down[0] and request.url.path.endswith("/funnel/save"):
+            await asyncio.sleep(1.2)
             return HTMLResponse("gone", status_code=502)
         return await real(request, action)
 
-    monkeypatch.setattr(app_main, "_reports_call", broken)
+    monkeypatch.setattr(app_main, "_reports_call", refuse)
+    pick(page, PICK["funnel"], "workspace_created")
+    _reload(page)
+    page.wait_for_function("() => document.querySelector('#status.fail')")
+    down[0] = False
+    page.wait_for_timeout(300)
+    # A change no handler of its own hears: only the strip's own listener can keep it.
+    page.evaluate("document.getElementById('window_days').value = '21'; document.body.click()")
+    page.wait_for_timeout(1200)
+    assert str(load()["funnel_window_days"]) == "21"
+
+
+@pytest.mark.parametrize("act", ("revert", "save"))
+def test_an_unanswered_edit_does_not_come_back_over_a_revert_or_a_save(new_page, base_url, monkeypatch, act):
+    """Mutation: no ``fcDropLeft`` once Revert or Save has worked -> red."""
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    page.fill("#window_days", "14")
+    _wait_state(page, "Unsaved changes")
+    down = _no_answer(monkeypatch)
+    pick(page, sel, "workspace_created")
+    _reload(page)
+    page.wait_for_function("() => document.querySelector('#status.fail')")
+    down[0] = False
+    if act == "revert":
+        page.click("#report-menu-btn")
+        with page.expect_navigation():
+            page.click('#report-menu [data-action="revert"]')
+    else:
+        page.click("#report-save")
+        _wait_state(page, "Saved ")
+        page.reload()
+    page.wait_for_load_state("load")
+    _settle(page)
+    assert page.locator(sel).first.input_value() == "signup_completed" == KEPT["funnel"](load())
+    assert page.input_value("#window_days") == ("7" if act == "revert" else "14")
+
+
+def test_no_answer_to_the_edit_is_said_and_the_next_reload_sends_it(new_page, base_url, monkeypatch):
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    down = _no_answer(monkeypatch)
     pick(page, sel, "workspace_created")
     _reload(page)
     page.wait_for_function("() => document.querySelector('#status.fail')")

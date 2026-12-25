@@ -599,6 +599,9 @@ def keep_working_copy(kind: str, form: dict[str, Any]) -> dict[str, Any]:
             return state(kind)
         shown = form.get(SHOWN_KEY)
         if shown is not None and str(shown) != state(kind)["id"]:
+            # Its own Save, still running at the reload, may have opened the report this form is in.
+            if form.get(PAGE_LEFT_KEY) is True and same_form(kind, load(), form):
+                return state(kind)
             raise ReportsError(MOVED_ON)
         _save_mapping({key: form[key] for key in REPORT_KEYS[kind] if form.get(key) is not None})
         if page and form.get(PAGE_LEFT_KEY) is True:
