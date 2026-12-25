@@ -10,9 +10,11 @@ from __future__ import annotations
 import re
 
 import pytest
+import sqlglot
 
 from fastapi.testclient import TestClient
 
+from factcat.dialects import SUPPORTED
 from factcat.warehouses import (
     ADAPTERS,
     CAP_DRY_RUN,
@@ -270,6 +272,44 @@ def test_active_users_compile(kind, grain, extra, sqlglot_warnings):
     assert sqlglot_warnings.messages == [], (
         f"sqlglot warned for {kind}: {sqlglot_warnings.messages}"
     )
+
+
+def _result_columns(sql: str, kind: str) -> list[list[str]]:
+    """Each select's own output names, folded as a case-insensitive warehouse folds them."""
+    return [
+        [name.lower() for name in select.named_selects if name != "*"]
+        for select in sqlglot.parse_one(sql, read=kind).find_all(sqlglot.exp.Select)
+    ]
+
+
+@pytest.mark.parametrize("compare", ["", "previous"])
+@pytest.mark.parametrize("name", ["fc_roll", "FC_ROLL"])
+@pytest.mark.parametrize("kind", SUPPORTED)
+def test_a_group_column_called_like_the_active_flag_is_not_duplicated(
+    monkeypatch, kind, name, compare, sqlglot_warnings
+):
+    """Two result columns of one name: BigQuery renames the caller's, and a
+    Snowflake row read by name keeps only one. Every dialect is walked, so
+    every shipped adapter is too."""
+    monkeypatch.setattr("factcat_app.query.WAREHOUSE_KINDS", SUPPORTED)
+    assert set(ADAPTERS) <= set(SUPPORTED)
+    sql = events_sql_from_form(
+        _form(
+            kind, breakdown_column=name, compare=compare, range_mode="last", range_n=7,
+            range_unit="day",
+            # The one zone and time kind every dialect buckets in.
+            reporting_timezone="UTC", event_time_tz="reporting",
+            series=[
+                {"event": "started", "measure": "active", "window_days": 7},
+                {"event": "completed", "measure": "total"},
+            ],
+        )
+    )
+    selects = _result_columns(sql, kind)
+    assert any({"fc_roll", "fc_roll_"} <= set(names) for names in selects)
+    for names in selects:
+        assert len(names) == len(set(names)), names
+    assert sqlglot_warnings.messages == [], sqlglot_warnings.messages
 
 
 @pytest.mark.parametrize("kind", list(ADAPTERS))
