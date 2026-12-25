@@ -1039,11 +1039,11 @@ def collapse_active_rows(
     bucket. A line with earlier days in a period but none on that day was
     active on none of the days it looks back over: its point is 0. Rows of
     other measures pass through. Day grain changes nothing but drops the
-    ``fc_roll`` flag.
+    overlay's flag column (``_roll_flag``).
     """
     grain = _grain(form)
-    flagged = any("fc_roll" in row for row in rows)
-    if not flagged and not _active_present(form):
+    flag = _roll_flag(form)
+    if not _active_present(form):
         return rows
     if now is None:
         now = _now_in_zone(form)
@@ -1056,7 +1056,7 @@ def collapse_active_rows(
 
     def place(row: dict[str, Any]) -> tuple[date, int] | None:
         """The row's period start, and its day against the period's as-of day."""
-        if grain == "day" or (flagged and not row.get("fc_roll")):
+        if grain == "day" or (flag and not row.get(flag)):
             return None
         day = _parse_bucket(row.get("bucket"))
         if day is None:
@@ -1070,7 +1070,7 @@ def collapse_active_rows(
         return json.dumps([start.isoformat(), rest], default=str, sort_keys=True)
 
     placed = [
-        ({k: v for k, v in row.items() if k != "fc_roll"}, place(row)) for row in rows
+        ({k: v for k, v in row.items() if k != flag}, place(row)) for row in rows
     ]
     pointed = {line(item, at[0]) for item, at in placed if at is not None and at[1] == 0}
     out: list[dict[str, Any]] = []
@@ -1283,7 +1283,7 @@ COMPARE_PREV = "fc_prev"
 COMPARE_PREV_BUCKET = "fc_prev_bucket"
 # fc_change is the key the page exports the change under.
 _COMPARE_RESERVED = frozenset(
-    {COMPARE_FLAG, COMPARE_PREV, COMPARE_PREV_BUCKET, "fc_change", "fc_roll"}
+    {COMPARE_FLAG, COMPARE_PREV, COMPARE_PREV_BUCKET, "fc_change"}
 )
 COMPARE_CUT_NOTE = (
     "The earlier period returned more rows than the result row limit, "
@@ -2695,6 +2695,24 @@ def _active_present(form: dict[str, Any]) -> bool:
     return any(_unit_is_active(form, u) for u in units)
 
 
+def _roll_flag(form: dict[str, Any]) -> str | None:
+    """The column marking an overlay's Active users arms; None when no arm needs one.
+
+    Read from the form, never guessed from a result's columns: a caller may
+    group by a column called ``fc_roll``, so ours gives way to it.
+    """
+    units = _series_units(form)
+    if len(units) < 2 or not _active_present(form):
+        return None
+    dialect = form_kind(form)
+    slots = [_breakdown_slot(slot, dialect) for slot, _unit in _subtitle_slots(form)]
+    taken = {str(slot[1]).lower() for slot in slots if slot}
+    flag = "fc_roll"
+    while flag in taken:
+        flag += "_"
+    return flag
+
+
 def _bucket_expr(form: dict[str, Any], grain: str) -> str:
     """The x-axis expression over ``fc_event_ts`` at ``grain``.
 
@@ -2848,15 +2866,15 @@ def _series_arm_sql(
     alias: str,
     dialect: str,
     extra_cols: tuple[str, ...] = (),
-    roll: int | None = None,
+    roll_flag: str | None = None,
     cmp: int | None = None,
     named: bool = True,
 ) -> str:
     """Wrap one Events aggregation so overlay UNION ALL has bucket, series, value.
 
-    ``roll`` (0 or 1) adds the ``fc_roll`` flag column: 1 marks an Active
+    ``roll_flag`` names a flag column (``_roll_flag``): 1 marks an Active
     users arm, whose daily rows ``collapse_active_rows`` reduces at Week
-    and Month grain. None leaves the SQL as it was.
+    and Month grain. None adds no column.
 
     ``cmp`` (0 or 1) adds the ``fc_cmp`` flag column: 1 marks an arm over
     the earlier window of a comparison. ``named=False`` leaves ``series``
@@ -2878,8 +2896,8 @@ def _series_arm_sql(
     else:
         series_expr = quoted
     extra = "".join(f", {col}" for col in extra_cols)
-    if roll is not None:
-        extra = f", {int(roll)} AS fc_roll" + extra
+    if roll_flag is not None:
+        extra = f", {int(spec.measure == 'active')} AS {roll_flag}" + extra
     if cmp is not None:
         extra = f", {int(cmp)} AS {COMPARE_FLAG}" + extra
     if not named:
@@ -3207,11 +3225,13 @@ def chart_subtitle(form: dict[str, Any], *, cut: bool = False) -> list[dict[str,
     return clauses
 
 
-def _row_groups(row: dict[str, Any], labels: list[str]) -> tuple[str, tuple[Any, ...]]:
+def _row_groups(
+    row: dict[str, Any], labels: list[str], flag: str | None
+) -> tuple[str, tuple[Any, ...]]:
     """``(series label, group values)`` of one result row."""
     keys = [
         k for k in row
-        if k not in ("bucket", "value", "series", "incomplete") and not k.startswith("fc_")
+        if k not in ("bucket", "value", "series", "incomplete", flag)
     ]
     series = str(row.get("series") or "")
     arm = ""
@@ -3235,9 +3255,10 @@ def top_n_cut(form: dict[str, Any], rows: list[dict[str, Any]]) -> bool:
     if not any(_slot_name(slot, "plain") for slot, _unit in _subtitle_slots(form)):
         return False
     labels = series_labels(form)
+    flag = _roll_flag(form)
     groups: dict[str, set[tuple[Any, ...]]] = {}
     for row in rows:
-        arm, values = _row_groups(row, labels)
+        arm, values = _row_groups(row, labels, flag)
         if not values:
             continue
         if OTHER_LABEL in values:
@@ -3325,7 +3346,7 @@ def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
             else None
         )
         arms: list[str] = []
-        any_active = any(spec.measure == "active" for spec in specs)
+        roll_flag = _roll_flag(form)
         for i, (spec, label) in enumerate(zip(specs, series_labels(form))):
             inner = events_sql(
                 spec,
@@ -3340,7 +3361,7 @@ def events_sql_from_form(form: dict[str, Any], *, managed: Any = None) -> str:
                     f"_fc_arm_{i}",
                     dialect,
                     extra_cols=shared,
-                    roll=(1 if spec.measure == "active" else 0) if any_active else None,
+                    roll_flag=roll_flag,
                 )
             )
         sql = "\nUNION ALL\n".join(arms)
@@ -3399,7 +3420,7 @@ def _compare_sql(form: dict[str, Any], dialect: str, managed: Any) -> str:
                 picks.append((name, shared_top_labels_sql([spec], dialect)))
             tops.append(name)
     labels = series_labels(form) if overlay else [""]
-    any_active = overlay and any(spec.measure == "active" for spec in now_specs)
+    roll_flag = _roll_flag(form)
 
     def window(specs: list[EventsSpec], cmp: int, tag: str) -> str:
         arms = []
@@ -3417,7 +3438,7 @@ def _compare_sql(form: dict[str, Any], dialect: str, managed: Any) -> str:
                     f"_fc_{tag}_arm_{i}",
                     dialect,
                     extra_cols=shared if overlay else spec.bd_labels(),
-                    roll=(1 if spec.measure == "active" else 0) if any_active else None,
+                    roll_flag=roll_flag,
                     cmp=cmp,
                     named=overlay,
                 )
