@@ -112,15 +112,16 @@ function fcAsk(box, ask, answer, back) {
 // the answer. Resolves with the final answer, or null when cancelled.
 function fcAskThenPost(url, body, box, back, onAsk) {
   return new Promise((resolve) => {
+    const failed = () => resolve({ ok: false });
     post(url, body).then((data) => {
       if (!data.ok || !data.ask) return resolve(data);
       if (onAsk) onAsk(true);
       fcAsk(box, data.ask, (choice) => {
         if (onAsk) onAsk(false);
         if (!choice) return resolve(null);
-        post(url, { ...body, ...choice }).then(resolve);
+        post(url, { ...body, ...choice }).then(resolve, failed);
       }, back);
-    });
+    }, failed);
   });
 }
 
@@ -158,6 +159,40 @@ function fcReportFail(data) {
   showToast((data && data.error) || "That did not work.", "fail");
 }
 
+// A reload has fetched its page before the leaving page's last save can land. So the
+// leaving page also hands that form, in this tab's storage, to the page replacing it;
+// or, when that save was answered while the new page was on its way, just when.
+const FC_LEFT = "fcLeftForm";
+function fcHandOver(left) {
+  try {
+    sessionStorage.setItem(FC_LEFT, JSON.stringify(left));
+  } catch (err) {
+    /* storage off or full: the save sent on the way out is all there is */
+  }
+}
+function fcDropLeft() {
+  try {
+    sessionStorage.removeItem(FC_LEFT);
+  } catch (err) {
+    /* storage off */
+  }
+}
+// Only a page asked for before `at` takes it: it was rendered without that form. A page
+// asked for later may be newer.
+function fcTakeLeft(kind) {
+  let left = null;
+  try {
+    left = JSON.parse(sessionStorage.getItem(FC_LEFT));
+  } catch (err) {
+    /* storage off */
+  }
+  const nav = performance.getEntriesByType("navigation")[0];
+  const before = left && (performance.timeOrigin <= left.at || (left.form && nav && nav.type === "reload"));
+  if (left && left.kind === kind && before) return left;
+  fcDropLeft();
+  return null;
+}
+
 // The strip above a report: name, state, Save and the menu. `opts.form()` is
 // the page's current form and `opts.title()` the name an unnamed report takes.
 // With `opts.saveUrl` the strip keeps the page's working copy itself: each
@@ -181,6 +216,24 @@ function fcReportStrip(opts) {
   let kept = null;
   // The form the state on show was judged from, as text.
   let judged = null;
+  // This load of the page, so the server can tell its late saves from its replacement's.
+  const newPageId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
+  let page = newPageId();
+  // The page before this one, when a save of its may still be on the way.
+  let pageBefore = "";
+  const now = () => performance.timeOrigin + performance.now();
+  // When a save was last answered.
+  let keptAt = 0;
+  // Set while the file is ahead of this page and a reload is coming: nothing here is kept.
+  let outdated = false;
+  // Saves not answered yet: until then the file may come to hold either form.
+  let sending = 0;
+  // Numbers this page's saves, so one that lands late is not taken for the newest.
+  let order = 0;
+  // The number of the save `kept` came from: an answer to an older one says nothing.
+  let keptOrder = 0;
+  // Why the last save was refused, as already said on screen.
+  let refusal = "";
   function loaded() {
     if (kept === null) kept = JSON.stringify(keepable());
   }
@@ -220,10 +273,58 @@ function fcReportStrip(opts) {
   }
   // The working copy belongs to the report this tab shows; the server refuses
   // it once another tab has put a different one there.
-  function keep(form, init) {
-    return post(opts.saveUrl, { ...form, shown_report: report.id || "" }, init);
+  async function keep(form, init) {
+    ++sending;
+    try {
+      return await post(opts.saveUrl, {
+        ...form, shown_report: report.id || "", page_id: page, page_order: ++order, page_before: pageBefore,
+      }, init);
+    } finally {
+      --sending;
+    }
+  }
+  // The server may have ended this page's saves: carry on as another page that follows it.
+  function renew() {
+    pageBefore = page;
+    page = newPageId();
+  }
+  // Revert and New replace the form: this page's saves stop, unless it
+  // failed or was cancelled.
+  function carryOn() {
+    outdated = false;
+    renew();
+    check();
+  }
+  // Until the handed-over form is in, this page shows the one before it: an edit made
+  // now would write that back, so nothing can be used until the answer.
+  async function putBack(left) {
+    const app = document.querySelector(".app");
+    outdated = app.inert = true;
+    if (!left.form) {
+      fcDropLeft();
+      return location.reload();
+    }
+    document.documentElement.style.cursor = "progress";
+    let data = null;
+    try {
+      data = await post(opts.saveUrl, {
+        ...left.form, shown_report: left.report, page_id: left.page, page_left: true,
+      });
+    } catch (err) {
+      /* no answer, or this page is being reloaded too: the next reload sends it again */
+    }
+    if (data) fcDropLeft();
+    if (data && data.ok) return location.reload();
+    pageBefore = left.page;
+    outdated = app.inert = false;
+    document.documentElement.style.cursor = "";
+    if (!data || data.error !== left.refusal) fcReportFail(data);
+    // Nothing here was edited, so checking it must not save it over the form still handed over.
+    kept = JSON.stringify(keepable());
+    check();
   }
   async function check() {
+    if (outdated) return;
     nameEl.placeholder = opts.title() || nameEl.placeholder;
     sizeName();
     const mine = ++gen;
@@ -233,11 +334,17 @@ function fcReportStrip(opts) {
     const whole = keepable();
     const text = JSON.stringify(whole);
     let data;
-    if (opts.saveUrl && text !== kept) {
+    if (opts.saveUrl && (text !== kept || sending)) {
       // keepalive: a reload or a link straight after the edit must not abort it.
+      const mineOrder = order + 1;
       data = await keep(whole, { keepalive: true });
-      if (data.ok) kept = text;
-      else if (mine === gen) fcReportFail(data);
+      if (data.ok && mineOrder > keptOrder) {
+        keptOrder = mineOrder;
+        kept = text;
+        keptAt = now();
+        fcDropLeft();
+      } else if (!data.ok && mine === gen) fcReportFail(data);
+      refusal = data.ok ? "" : data.error || "";
     } else {
       data = await post("/api/reports/state", { kind: kind, form: whole });
     }
@@ -247,9 +354,9 @@ function fcReportStrip(opts) {
     return opts.keepable ? opts.keepable() : opts.form();
   }
   function unkept() {
-    if (!opts.saveUrl || kept === null) return null;
+    if (!opts.saveUrl || kept === null || outdated) return null;
     const form = keepable();
-    return JSON.stringify(form) === kept ? null : form;
+    return JSON.stringify(form) === kept && !sending ? null : form;
   }
   // Under every control on the page, whatever its own handler does or skips:
   // anything that leaves the form other than it was judged is judged again.
@@ -262,8 +369,13 @@ function fcReportStrip(opts) {
   }
   // Closing or reloading before the next check: only a keepalive post outlives the page.
   function flush() {
+    if (outdated) return;
     const form = unkept();
-    if (form) keep(form, { keepalive: true });
+    if (!form) return keptAt && fcHandOver({ kind: kind, at: keptAt });
+    fcHandOver({
+      kind: kind, form: form, report: report.id || "", page: page, refusal: refusal, at: now(),
+    });
+    keep(form, { keepalive: true });
   }
   // A link to another screen waits for the form to be kept, so the screen it
   // opens (the Reports list above all) is rendered from what was left here.
@@ -287,6 +399,8 @@ function fcReportStrip(opts) {
     const data = await post("/api/reports/save", sent);
     if (!data.ok) return fcReportFail(data);
     kept = JSON.stringify(sent.form);
+    keptAt = now();
+    fcDropLeft();
     nameEl.value = data.report.name;
     paint(data.report);
     showToast("Saved", "saved");
@@ -309,8 +423,11 @@ function fcReportStrip(opts) {
     if (action === "save-as") return save(true);
     if (action === "rename") return nameEl.select();
     if (action === "revert") {
-      const data = await post("/api/reports/revert", { kind: kind });
+      outdated = true;
+      const data = await post("/api/reports/revert", { kind: kind, page_id: page }).catch(() => ({ ok: false }));
+      if (!data.ok) carryOn();
       if (!data.ok) return fcReportFail(data);
+      fcDropLeft();
       return location.reload();
     }
     if (action === "duplicate") {
@@ -322,6 +439,7 @@ function fcReportStrip(opts) {
       ++gen;
       const data = await post("/api/reports/delete", body({ id: report.id }));
       if (!data.ok) return fcReportFail(data);
+      fcDropLeft();
       paint(data.report);
       return fcOfferUndo({ id: data.id, name: data.name }, body, (back, text) => {
         paint(back.report);
@@ -329,11 +447,15 @@ function fcReportStrip(opts) {
       });
     }
     if (action === "new") {
+      outdated = true;
       const data = await fcAskThenPost(
-        "/api/reports/new", body({ name: nameEl.value }), askBox, document.getElementById("report-menu-btn")
+        "/api/reports/new", body({ name: nameEl.value, page_id: page }), askBox,
+        document.getElementById("report-menu-btn"), (asking) => { outdated = !asking; }
       );
+      if (!data || !data.ok) carryOn();
       if (!data) return;
       if (!data.ok) return fcReportFail(data);
+      fcDropLeft();
       location.assign(data.url);
     }
   }
@@ -356,7 +478,17 @@ function fcReportStrip(opts) {
   for (const type of ["input", "change"]) strip.addEventListener(type, (e) => e.stopPropagation());
   for (const type of ["input", "change", "click"]) document.addEventListener(type, nudge);
   window.addEventListener("pagehide", flush);
+  // Brought back whole by Back. A page whose form was replaced is behind the file; any other
+  // keeps its form, under a new id because a later page may have ended this one's saves.
+  window.addEventListener("pageshow", (e) => {
+    if (!e.persisted) return;
+    fcDropLeft();
+    if (outdated) location.reload();
+    else renew();
+  });
   document.addEventListener("click", leaveBy);
   sizeName();
+  const left = fcTakeLeft(kind);
+  if (left) putBack(left);
   return { check, loaded, state: () => report };
 }
