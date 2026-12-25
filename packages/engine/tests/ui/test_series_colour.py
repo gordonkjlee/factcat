@@ -15,6 +15,9 @@ Mutations that must fail:
 - arrows that choose as they move -> test_arrowing_across_colours_moves_no_other_line
 - a focus ring wider than the gap between colours less a neighbour's own outward paint (an outline or outer shadow), or the palette's padding -> test_a_focused_colours_ring_clears_its_neighbours
 - a focus ring that touches the swatch, or whose inner band is see-through or not the menu's background -> test_the_focus_ring_stands_apart_from_every_colour
+- a colour under 24px, or a scrollbar or a narrow window that takes one's room -> test_every_colour_is_a_whole_target_on_screen
+- the menu opening past the results column, or a long name pushing it there -> test_every_colour_is_a_whole_target_on_screen
+- up and down that step by ten whatever the row holds -> test_up_and_down_follow_the_rows_on_screen
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ from .test_volume_pane import DAYS, MAPPING, _open
 
 pytestmark = pytest.mark.ui
 pytest.importorskip("playwright.sync_api")
+REAL_SCROLLBARS = True
 
 PALETTE = "() => SERIES_COLORS"
 COLOURS = "() => Object.fromEntries(Chart.getChart('chart').data.datasets.map((d) => [d.label, d.borderColor]))"
@@ -396,4 +400,78 @@ def test_the_focus_ring_stands_apart_from_every_colour(new_page, base_url, theme
         assert _contrast(ring["colour"], inner["colour"]) >= 3, s
         # The palette's lightest blue is a little over 2:1 on the light menu itself.
         assert _contrast(inner["colour"], s["edge"]) >= 2, s
+    assert ev.errors == []
+
+
+_LONG = "enterprise_plan_with_a_name_that_runs_to_sixty_letters_or_so_emea"
+_MANY = {f"plan_{i:02d}": 100 - i for i in range(10)}
+
+_TARGETS = r"""() => {
+  const box = (el) => { const r = el.getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height}; };
+  const pal = [...document.querySelectorAll("#line-colour-list .palette")].find((p) => !p.hidden);
+  const list = document.getElementById("line-colour-list"), l = box(list), results = document.querySelector(".results");
+  const all = [...pal.querySelectorAll(".palette-swatch")];
+  const missed = all.filter((b) => {
+    const r = b.getBoundingClientRect();
+    return ![[r.left + 1, r.top + 12], [r.right - 1, r.top + 12], [r.left + 12, r.top + 1], [r.left + 12, r.bottom - 1]]
+      .every(([x, y]) => document.elementFromPoint(x, y) === b);
+  }).map((b) => b.dataset.c);
+  const r = box(results);
+  return {all: all.map(box), missed, menu: box(document.querySelector("#format-pop .format-body")),
+          list: {left: l.left, right: l.left + list.clientWidth}, bar: list.offsetWidth - list.clientWidth,
+          room: {left: r.left, right: Math.min(r.left + results.clientWidth, document.documentElement.clientWidth)}};
+}"""
+
+
+def _colours_at(new_page, base_url, width, plans, name):
+    ev = _open(new_page, base_url)
+    page = ev.page
+    _run(ev, plans)
+    if width < 600:
+        page.click("#config-toggle")
+    page.set_viewport_size({"width": width, "height": 900})
+    _open_colours(page, name)
+    # Off the middle of the window, where a folded query panel's tab floats over whatever is under it.
+    page.eval_on_selector(f'#line-colour-list li[data-name="{name}"] .palette', "(p) => { p.scrollIntoView({block: 'center'}); document.querySelector('.results').scrollBy(0, 120); }")
+    return ev
+
+
+@pytest.mark.parametrize("width, across", [(1440, 10), (960, 10), (860, 10), (800, 10), (720, 7), (390, 8)])
+@pytest.mark.parametrize("plans, name", [(THREE, "team"), (_MANY, "plan_09"), ({**_MANY, _LONG: 200}, _LONG)], ids=["three", "scrolls", "long-name"])
+def test_every_colour_is_a_whole_target_on_screen(new_page, base_url, width, across, plans, name):
+    """24 by 24 CSS px is the smallest target WCAG 2.2 allows. 720 is a 1440 window at 200% zoom."""
+    ev = _colours_at(new_page, base_url, width, plans, name)
+    got = ev.page.evaluate(_TARGETS)
+    assert len(got["all"]) == 20 and got["missed"] == [], got
+    assert all(b["w"] >= 24 and b["h"] >= 24 for b in got["all"]), got["all"]
+    assert sum(b["top"] == got["all"][0]["top"] for b in got["all"]) == across
+    assert (got["bar"] > 0) == (len(plans) > 3), got["bar"]
+    assert got["menu"]["left"] >= got["room"]["left"] and got["menu"]["right"] <= got["room"]["right"], got
+    # The focus ring reaches 5px past a colour; the list cuts off anything beyond its edge.
+    assert all(b["left"] - 5 >= got["list"]["left"] and b["right"] + 5 <= got["list"]["right"] for b in got["all"]), got
+    if len(plans) == 3 and width == 1440:
+        assert abs(got["menu"]["w"] - 328) <= 1, got["menu"]
+    assert ev.errors == []
+
+
+@pytest.mark.parametrize("width, across", [(1440, 10), (720, 7)])
+def test_up_and_down_follow_the_rows_on_screen(new_page, base_url, width, across):
+    ev = _colours_at(new_page, base_url, width, THREE, "team")
+    page = ev.page
+    swatch = '#line-colour-list li[data-name="team"] .palette-swatch'
+    where = "() => { const e = document.activeElement; return [e.dataset.c, e.offsetLeft, e.offsetTop]; }"
+    assert page.eval_on_selector_all(swatch, "(bs) => bs.filter((b) => b.offsetTop === bs[0].offsetTop).length") == across
+    for start in (0, across - 1):
+        page.focus(swatch)
+        page.keyboard.press("Home")
+        for _ in range(start):
+            page.keyboard.press("ArrowRight")
+        first = page.evaluate(where)
+        column = list(range(start, 20, across))
+        for key, order in (("ArrowDown", column[1:] + column[:1]), ("ArrowUp", column[::-1])):
+            for c in order:
+                page.keyboard.press(key)
+                at = page.evaluate(where)
+                assert (at[0], at[1]) == (str(c), first[1]), (key, at, first)
+        assert page.evaluate(where) == first
     assert ev.errors == []
