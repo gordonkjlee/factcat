@@ -288,10 +288,11 @@ function fcReportStrip(opts) {
     pageBefore = page;
     page = newPageId();
   }
-  // Revert and New replace the form: this page's saves stop, unless that failed.
-  function carryOn(failed) {
+  // Revert and New replace the form: this page's saves stop, unless it
+  // failed or was cancelled.
+  function carryOn() {
     outdated = false;
-    if (failed) renew();
+    renew();
     check();
   }
   // Until the handed-over form is in, this page shows the one before it: an edit made
@@ -424,7 +425,7 @@ function fcReportStrip(opts) {
     if (action === "revert") {
       outdated = true;
       const data = await post("/api/reports/revert", { kind: kind, page_id: page }).catch(() => ({ ok: false }));
-      if (!data.ok) carryOn(true);
+      if (!data.ok) carryOn();
       if (!data.ok) return fcReportFail(data);
       fcDropLeft();
       return location.reload();
@@ -451,7 +452,7 @@ function fcReportStrip(opts) {
         "/api/reports/new", body({ name: nameEl.value, page_id: page }), askBox,
         document.getElementById("report-menu-btn"), (asking) => { outdated = !asking; }
       );
-      if (!data || !data.ok) carryOn(!!data);
+      if (!data || !data.ok) carryOn();
       if (!data) return;
       if (!data.ok) return fcReportFail(data);
       fcDropLeft();

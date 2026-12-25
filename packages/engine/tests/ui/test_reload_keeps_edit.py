@@ -370,7 +370,7 @@ def test_a_change_put_back_while_the_first_is_being_saved_is_what_is_kept(new_pa
 
 
 def test_a_late_save_does_not_undo_an_edit_made_after_cancelling_new(new_page, base_url, hold):
-    """Mutation: Cancel gives the page a new id -> red."""
+    """Mutation: ``renew`` does not say which page it follows -> red."""
     s = _open(new_page, base_url, "funnel")
     page, sel = s.page, PICK["funnel"]
     hold(4.0)
@@ -518,6 +518,33 @@ def test_after_a_slow_refusal_every_control_saves_again(new_page, base_url, monk
     page.evaluate("document.getElementById('window_days').value = '21'; document.body.click()")
     page.wait_for_timeout(1200)
     assert str(load()["funnel_window_days"]) == "21"
+
+
+def test_a_form_the_page_fills_in_itself_does_not_replace_an_unanswered_edit(new_page, base_url, monkeypatch):
+    """Mutation: ``putBack`` checks without first taking the form as it stands -> red."""
+    s = _open(new_page, base_url, "funnel")
+    page = s.page
+    real, down = app_main._reports_call, [True]
+
+    async def broken(request, action):
+        if down[0] and request.url.path.endswith("/funnel/save"):
+            await asyncio.sleep(1.5)
+            down[0] = False
+            return HTMLResponse("gone", status_code=502)
+        return await real(request, action)
+
+    # The leaving page's own save never arrives, so only the form handed over is left.
+    page.route("**/api/funnel/save", lambda route: route.abort())
+    pick(page, PICK["funnel"], "workspace_created")
+    monkeypatch.setattr(app_main, "_reports_call", broken)
+    page.reload(wait_until="commit")
+    page.unroute("**/api/funnel/save")
+    page.wait_for_load_state("load")
+    page.evaluate("document.getElementById('window_days').value = '21'")
+    page.wait_for_function("() => document.querySelector('#status.fail')")
+    _settle(page)
+    _reload(page)
+    _shows(page, PICK["funnel"], "workspace_created")
 
 
 @pytest.mark.parametrize("act", ("revert", "save"))
