@@ -219,7 +219,7 @@ function fcReportStrip(opts) {
   // This load of the page, so the server can tell its late saves from its replacement's.
   const newPageId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
   let page = newPageId();
-  // The page before this one, once its handed-over form could not be written.
+  // The page before this one, when a save of its may still be on the way.
   let pageBefore = "";
   const now = () => performance.timeOrigin + performance.now();
   // When a save was last answered.
@@ -230,6 +230,8 @@ function fcReportStrip(opts) {
   let sending = 0;
   // Numbers this page's saves, so one that lands late is not taken for the newest.
   let order = 0;
+  // The number of the save `kept` came from: an answer to an older one says nothing.
+  let keptOrder = 0;
   // Why the last save was refused, as already said on screen.
   let refusal = "";
   function loaded() {
@@ -281,10 +283,16 @@ function fcReportStrip(opts) {
       --sending;
     }
   }
+  // The server may have ended this page's saves: carry on as another page that follows it.
+  function renew() {
+    pageBefore = page;
+    page = newPageId();
+  }
   // Revert and New replace the form: this page's saves stop, unless that failed.
-  function replacing(on) {
-    outdated = on;
-    if (!on) page = newPageId();
+  function carryOn(failed) {
+    outdated = false;
+    if (failed) renew();
+    check();
   }
   // Until the handed-over form is in, this page shows the one before it: an edit made
   // now would write that back, so nothing can be used until the answer.
@@ -310,6 +318,8 @@ function fcReportStrip(opts) {
     outdated = app.inert = false;
     document.documentElement.style.cursor = "";
     if (!data || data.error !== left.refusal) fcReportFail(data);
+    // Nothing here was edited, so checking it must not save it over the form still handed over.
+    kept = JSON.stringify(keepable());
     check();
   }
   async function check() {
@@ -325,12 +335,14 @@ function fcReportStrip(opts) {
     let data;
     if (opts.saveUrl && (text !== kept || sending)) {
       // keepalive: a reload or a link straight after the edit must not abort it.
+      const mineOrder = order + 1;
       data = await keep(whole, { keepalive: true });
-      if (data.ok) {
+      if (data.ok && mineOrder > keptOrder) {
+        keptOrder = mineOrder;
         kept = text;
         keptAt = now();
         fcDropLeft();
-      } else if (mine === gen) fcReportFail(data);
+      } else if (!data.ok && mine === gen) fcReportFail(data);
       refusal = data.ok ? "" : data.error || "";
     } else {
       data = await post("/api/reports/state", { kind: kind, form: whole });
@@ -410,9 +422,9 @@ function fcReportStrip(opts) {
     if (action === "save-as") return save(true);
     if (action === "rename") return nameEl.select();
     if (action === "revert") {
-      replacing(true);
+      outdated = true;
       const data = await post("/api/reports/revert", { kind: kind, page_id: page }).catch(() => ({ ok: false }));
-      if (!data.ok) replacing(false);
+      if (!data.ok) carryOn(true);
       if (!data.ok) return fcReportFail(data);
       fcDropLeft();
       return location.reload();
@@ -434,12 +446,12 @@ function fcReportStrip(opts) {
       });
     }
     if (action === "new") {
-      replacing(true);
+      outdated = true;
       const data = await fcAskThenPost(
         "/api/reports/new", body({ name: nameEl.value, page_id: page }), askBox,
         document.getElementById("report-menu-btn"), (asking) => { outdated = !asking; }
       );
-      if (!data || !data.ok) replacing(false);
+      if (!data || !data.ok) carryOn(!!data);
       if (!data) return;
       if (!data.ok) return fcReportFail(data);
       fcDropLeft();
@@ -465,8 +477,14 @@ function fcReportStrip(opts) {
   for (const type of ["input", "change"]) strip.addEventListener(type, (e) => e.stopPropagation());
   for (const type of ["input", "change", "click"]) document.addEventListener(type, nudge);
   window.addEventListener("pagehide", flush);
-  // Brought back whole by Back: it still has its form, and nothing replaced it.
-  window.addEventListener("pageshow", (e) => { if (e.persisted) fcDropLeft(); });
+  // Brought back whole by Back. A page whose form was replaced is behind the file; any other
+  // keeps its form, under a new id because a later page may have ended this one's saves.
+  window.addEventListener("pageshow", (e) => {
+    if (!e.persisted) return;
+    fcDropLeft();
+    if (outdated) location.reload();
+    else renew();
+  });
   document.addEventListener("click", leaveBy);
   sizeName();
   const left = fcTakeLeft(kind);

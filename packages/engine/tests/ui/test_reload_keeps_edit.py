@@ -79,7 +79,7 @@ def _no_answer(monkeypatch) -> list[bool]:
     real, down = app_main._reports_call, [True]
 
     async def broken(request, action):
-        if down[0] and request.url.path.endswith("/funnel/save"):
+        if down[0] and request.url.path.endswith("/save") and "/reports/" not in request.url.path:
             return HTMLResponse("gone", status_code=502)
         return await real(request, action)
 
@@ -369,6 +369,108 @@ def test_a_change_put_back_while_the_first_is_being_saved_is_what_is_kept(new_pa
         _settle(page)
 
 
+def test_a_late_save_does_not_undo_an_edit_made_after_cancelling_new(new_page, base_url, hold):
+    """Mutation: Cancel gives the page a new id -> red."""
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    hold(4.0)
+    with page.expect_request("**/api/funnel/save"):
+        pick(page, sel, "workspace_created")
+    page.click("#report-menu-btn")
+    page.click('#report-menu [data-action="new"]')
+    page.get_by_role("button", name="Cancel").click()
+    pick(page, sel, "invoice_paid")
+    page.wait_for_timeout(5000)
+    assert KEPT["funnel"](load()) == "invoice_paid" and s.errors == []
+
+
+def test_a_revert_that_failed_leaves_a_page_that_still_saves(new_page, base_url, monkeypatch):
+    """Done by the server, but the answer was lost. Mutation: no ``renew`` in ``carryOn`` -> red."""
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    pick(page, sel, "workspace_created")
+    _wait_state(page, "Unsaved changes")
+    real = app_main._reports_call
+
+    async def lost(request, action):
+        answer = await real(request, action)
+        return HTMLResponse("gone", status_code=502) if request.url.path.endswith("/revert") else answer
+
+    monkeypatch.setattr(app_main, "_reports_call", lost)
+    page.click("#report-menu-btn")
+    page.click('#report-menu [data-action="revert"]')
+    page.wait_for_function("() => document.querySelector('#status.fail')")
+    pick(page, sel, "invoice_paid")
+    page.wait_for_timeout(1200)
+    assert KEPT["funnel"](load()) == "invoice_paid"
+
+
+def test_an_answer_that_comes_late_is_not_taken_for_what_is_kept(new_page, base_url, hold):
+    """One, back to the other, then the first again. Mutation: ``keptOrder`` ignored -> red."""
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    hold(2.0)
+    for name in ("workspace_created", "signup_completed"):
+        with page.expect_request("**/api/funnel/save"):
+            pick(page, sel, name)
+    page.wait_for_timeout(2500)
+    pick(page, sel, "workspace_created")
+    page.wait_for_timeout(1200)
+    assert KEPT["funnel"](load()) == "workspace_created"
+
+
+def test_a_page_brought_back_whole_keeps_saving(new_page, base_url):
+    """The event stands in for the browser's page cache, which the test browser does not use.
+
+    Mutation: ``pageshow`` leaves ``outdated`` or the page's id as they were -> red."""
+    s = _open(new_page, base_url, "funnel")
+    page, sel = s.page, PICK["funnel"]
+    back = "window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))"
+    with page.expect_request("**/api/funnel/save") as sent:
+        pick(page, sel, "workspace_created")
+    page.wait_for_timeout(800)
+    # A later page put this one's form back, which ended its saves.
+    reports.finish_page(sent.value.post_data_json[reports.PAGE_KEY])
+    page.evaluate(back)
+    pick(page, sel, "invoice_paid")
+    page.wait_for_timeout(1200)
+    assert KEPT["funnel"](load()) == "invoice_paid"
+    # New was pressed on it before it was left.
+    page.route("**/funnel", lambda route: route.fulfill(status=204))
+    page.click("#report-menu-btn")
+    page.click('#report-menu [data-action="new"]')
+    page.get_by_role("button", name=re.compile("without", re.I)).click()
+    page.wait_for_timeout(800)
+    page.unroute("**/funnel")
+    with page.expect_navigation():
+        page.evaluate(back)
+    _settle(page)
+    pick(page, sel, "workspace_created")
+    page.wait_for_timeout(1200)
+    assert KEPT["funnel"](load()) == "workspace_created"
+
+
+def test_an_unanswered_edit_does_not_follow_a_deleted_report(new_page, base_url, monkeypatch):
+    """Mutation: Delete does not drop the form handed over -> red."""
+    s = _open(new_page, base_url, "funnel")
+    page = s.page
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    down = _no_answer(monkeypatch)
+    pick(page, PICK["funnel"], "workspace_created")
+    _reload(page)
+    page.wait_for_function("() => document.querySelector('#status.fail')")
+    down[0] = False
+    page.click("#report-menu-btn")
+    page.click('#report-menu [data-action="delete"]')
+    page.wait_for_function("() => document.querySelector('#status').textContent.startsWith('Deleted')")
+    page.reload()
+    _settle(page)
+    assert page.locator("#status.fail").count() == 0
+
+
 def test_a_first_save_overtaken_by_the_reload_is_not_called_another_tab(new_page, base_url, monkeypatch):
     """Mutation: ``keep_working_copy`` refuses a form it already holds from a page that left -> red."""
     s = _open(new_page, base_url, "funnel")
@@ -446,9 +548,10 @@ def test_an_unanswered_edit_does_not_come_back_over_a_revert_or_a_save(new_page,
     assert page.input_value("#window_days") == ("7" if act == "revert" else "14")
 
 
-def test_no_answer_to_the_edit_is_said_and_the_next_reload_sends_it(new_page, base_url, monkeypatch):
-    s = _open(new_page, base_url, "funnel")
-    page, sel = s.page, PICK["funnel"]
+@pytest.mark.parametrize("screen", SCREENS)
+def test_no_answer_to_the_edit_is_said_and_the_next_reload_sends_it(new_page, base_url, monkeypatch, screen):
+    s = _open(new_page, base_url, screen)
+    page, sel = s.page, PICK[screen]
     down = _no_answer(monkeypatch)
     pick(page, sel, "workspace_created")
     _reload(page)
@@ -456,6 +559,7 @@ def test_no_answer_to_the_edit_is_said_and_the_next_reload_sends_it(new_page, ba
     assert page.inner_text("#status") == "That did not work."
     _ready(page)
     down[0] = False
+    _settle(page)
     _reload(page)
     _shows(page, sel, "workspace_created")
-    assert KEPT["funnel"](load()) == "workspace_created"
+    assert KEPT[screen](load()) == "workspace_created"
