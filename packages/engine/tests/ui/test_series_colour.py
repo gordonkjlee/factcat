@@ -423,24 +423,24 @@ _TARGETS = r"""() => {
 }"""
 
 
-def _colours_at(new_page, base_url, width, plans, name):
+def _colours_at(new_page, base_url, width, plans, name, height=900):
     ev = _open(new_page, base_url)
     page = ev.page
     _run(ev, plans)
     if width < 600:
         page.click("#config-toggle")
-    page.set_viewport_size({"width": width, "height": 900})
+    page.set_viewport_size({"width": width, "height": height})
     _open_colours(page, name)
-    # Off the middle of the window, where a folded query panel's tab floats over whatever is under it.
-    page.eval_on_selector(f'#line-colour-list li[data-name="{name}"] .palette', "(p) => { p.scrollIntoView({block: 'center'}); document.querySelector('.results').scrollBy(0, 120); }")
+    # Near the window's bottom: the toolbar is pinned over its top and a folded query panel's tab floats over its middle.
+    page.eval_on_selector(f'#line-colour-list li[data-name="{name}"] .palette', "(p) => { p.scrollIntoView({block: 'end'}); document.querySelector('.results').scrollBy(0, 20); }")
     return ev
 
 
-@pytest.mark.parametrize("width, across", [(1440, 10), (960, 10), (860, 10), (800, 10), (720, 7), (390, 8)])
+@pytest.mark.parametrize("width, height, across", [(1440, 900, 10), (960, 900, 10), (860, 900, 10), (800, 900, 10), (720, 450, 7), (390, 900, 8)])
 @pytest.mark.parametrize("plans, name", [(THREE, "team"), (_MANY, "plan_09"), ({**_MANY, _LONG: 200}, _LONG)], ids=["three", "scrolls", "long-name"])
-def test_every_colour_is_a_whole_target_on_screen(new_page, base_url, width, across, plans, name):
-    """24 by 24 CSS px is the smallest target WCAG 2.2 allows. 720 is a 1440 window at 200% zoom."""
-    ev = _colours_at(new_page, base_url, width, plans, name)
+def test_every_colour_is_a_whole_target_on_screen(new_page, base_url, width, height, across, plans, name):
+    """24 by 24 CSS px is the smallest target WCAG 2.2 allows. 720 by 450 is a 1440 by 900 window at 200% zoom."""
+    ev = _colours_at(new_page, base_url, width, plans, name, height)
     got = ev.page.evaluate(_TARGETS)
     assert len(got["all"]) == 20 and got["missed"] == [], got
     assert all(b["w"] >= 24 and b["h"] >= 24 for b in got["all"]), got["all"]

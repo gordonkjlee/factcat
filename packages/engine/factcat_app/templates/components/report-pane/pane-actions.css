@@ -17,7 +17,7 @@
     }
     /* Too narrow to open leftwards from its button: line up with the pane instead. */
     @container (max-width: 27rem) {
-      .pane-head { position: relative; }
+      .pane-head:has(.format-body) { position: relative; }
       .format-pop:has(> .format-body) { position: static; }
       .format-pop[open] > .format-body { --menu-most: calc(100cqw - 2.75rem); }
     }
