@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.17.0](https://github.com/gordonkjlee/factcat/compare/v0.16.0...v0.17.0) (2026-12-26)
+
+
+### Features
+
+* **app:** type to filter the long dropdowns on Funnel, Retention, Setup and Preferences ([#215](https://github.com/gordonkjlee/factcat/issues/215)) ([76376a0](https://github.com/gordonkjlee/factcat/commit/76376a08bc3f6903cc5879ffe9a6f0b0ca780646))
+
+
+### Bug Fixes
+
+* **app:** call an unlabelled entity by its id column on every report screen ([#219](https://github.com/gordonkjlee/factcat/issues/219)) ([2fcd614](https://github.com/gordonkjlee/factcat/commit/2fcd614b5f2644644184e5c9e8e66c7a3e5943e1))
+* **app:** keep the colour picker's focus ring clear of its neighbours ([#214](https://github.com/gordonkjlee/factcat/issues/214)) ([03889fc](https://github.com/gordonkjlee/factcat/commit/03889fc0ce978a1b9acdf573483d473f862b7d42))
+* **app:** keep the colour picker's focus ring off the colour it surrounds ([#221](https://github.com/gordonkjlee/factcat/issues/221)) ([2f4dc06](https://github.com/gordonkjlee/factcat/commit/2f4dc06ffc0a5c0108e7b45da8b00d95f0bf712c))
+* **app:** let a group column called fc_roll sit under an Active users overlay ([#220](https://github.com/gordonkjlee/factcat/issues/220)) ([cc5d79e](https://github.com/gordonkjlee/factcat/commit/cc5d79eac8e9ec08c231c00b3d8f0efee4a5d9b1))
+* **app:** name every partial period the same way in an exported chart's footnotes ([#218](https://github.com/gordonkjlee/factcat/issues/218)) ([73301ea](https://github.com/gordonkjlee/factcat/commit/73301ea54310c0886e63875562388960eca8d6fb))
+* **app:** show "Run over the limit" only once the estimate is over the limit ([#212](https://github.com/gordonkjlee/factcat/issues/212)) ([341f66a](https://github.com/gordonkjlee/factcat/commit/341f66a45c1db9fedd1dcb45a0d3f2e87acc9309))
+* **app:** start a new search on any first edit after a pick, not only a typed key ([#217](https://github.com/gordonkjlee/factcat/issues/217)) ([9be64e3](https://github.com/gordonkjlee/factcat/commit/9be64e3ef9b3d226a74519bc99bb5a96f98ddd63))
+
 ## [0.16.0](https://github.com/gordonkjlee/factcat/compare/v0.15.0...v0.16.0) (2026-12-23)
 
 
