@@ -14,11 +14,14 @@ Mutations that must fail:
 - a lower row's colours left below the list's fold -> test_a_lower_rows_colours_open_in_view
 - arrows that choose as they move -> test_arrowing_across_colours_moves_no_other_line
 - a focus ring wider than the gap between colours less a neighbour's own outward paint (an outline or outer shadow), or the palette's padding -> test_a_focused_colours_ring_clears_its_neighbours
+- a focus ring that touches the swatch, or whose inner band is see-through or not the menu's background -> test_the_focus_ring_stands_apart_from_every_colour
 """
 
 from __future__ import annotations
 
 import json
+import os
+from pathlib import Path
 
 import pytest
 
@@ -337,4 +340,60 @@ def test_a_focused_colours_ring_clears_its_neighbours(new_page, base_url):
     assert seen[0]["checked"] == "true" and seen[0]["ring"] > 0, seen[0]
     for s in seen:
         assert s["ring"] > 0 and not s["hits"] and not s["clipped"], s
+    assert ev.errors == []
+
+
+# What is painted at the focused swatch's edge, and outward from it: an earlier shadow covers a later one.
+_BANDS = r"""() => {
+  const el = document.activeElement, cs = getComputedStyle(el);
+  const rgb = (c) => c.match(/[\d.]+/g).slice(0, 3).map(Number);
+  const opaque = (c) => c.startsWith("rgb(");
+  let edge = rgb(cs.backgroundColor), inset = false, reach = 0;
+  const bands = [];
+  for (const m of cs.boxShadow.matchAll(/(rgba?\([^)]*\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+([\d.]+)px\s+(-?[\d.]+)px(\s+inset)?/g)) {
+    if (m[6]) { if (!inset) edge = rgb(m[1]); inset = true; }
+    else if (+m[5] > reach) { bands.push({colour: rgb(m[1]), width: +m[5] - reach, solid: opaque(m[1]) && !+m[2] && !+m[3] && !+m[4]}); reach = +m[5]; }
+  }
+  return {c: el.dataset.c, checked: el.getAttribute("aria-checked"), edge, bands,
+          menu: rgb(getComputedStyle(el.closest(".format-body")).backgroundColor)};
+}"""
+
+
+def _contrast(a, b):
+    def light(rgb):
+        r, g, b = ((v / 255) / 12.92 if v / 255 <= 0.04045 else ((v / 255 + 0.055) / 1.055) ** 2.4 for v in rgb)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    hi, lo = sorted((light(a), light(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("name, current", [("business", "0"), ("team", "2")])
+def test_the_focus_ring_stands_apart_from_every_colour(new_page, base_url, theme, name, current):
+    """The first colour is the ring's own ochre, so a ring touching it reads as a
+    bigger square. Business's current colour is that ochre; team's is not."""
+    Path(os.environ["FACTCAT_PREFS"]).write_text(json.dumps({"theme": theme}), encoding="utf-8")
+    ev = _open(new_page, base_url)
+    page = ev.page
+    assert page.evaluate("() => document.documentElement.dataset.theme") == theme
+    _run(ev, THREE)
+    _open_colours(page, name)
+    page.focus(f'#line-colour-list li[data-name="{name}"] .palette-swatch[aria-checked="true"]')
+    page.keyboard.press("Home")
+    seen = [page.evaluate(_BANDS)]
+    for _ in range(len(page.evaluate(PALETTE)) - 1):
+        page.keyboard.press("ArrowRight")
+        seen.append(page.evaluate(_BANDS))
+    assert [s["c"] for s in seen] == [str(i) for i in range(len(seen))]
+    assert [s["c"] for s in seen if s["checked"] == "true"] == [current]
+    for s in seen:
+        assert len(s["bands"]) >= 2, s
+        inner, ring = s["bands"][0], s["bands"][-1]
+        # See-through, shifted or blurred, a band lets the ochre behind it touch the colour.
+        assert all(b["solid"] for b in s["bands"]) and inner["colour"] == s["menu"], s
+        assert inner["width"] >= 2 and ring["width"] >= 2, s
+        assert _contrast(ring["colour"], inner["colour"]) >= 3, s
+        # The palette's lightest blue is a little over 2:1 on the light menu itself.
+        assert _contrast(inner["colour"], s["edge"]) >= 2, s
     assert ev.errors == []

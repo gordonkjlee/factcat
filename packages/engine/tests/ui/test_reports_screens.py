@@ -532,6 +532,19 @@ def _saved_layout(page, prefix, check):
     return load()
 
 
+def _layout_posts(page, prefix) -> list[dict]:
+    """The layout saves the page sends from here on, in the order it sends them."""
+    sent = []
+
+    def keep(request):
+        body = request.post_data_json if request.method == "POST" and request.url.endswith("/save") else None
+        if body and prefix + "layout_config_collapsed" in body:
+            sent.append(body)
+
+    page.on("request", keep)
+    return sent
+
+
 @pytest.mark.parametrize("screen", ("events",) + SCREENS)
 def test_the_folded_tab_drags_the_panel_open_and_the_width_is_saved(new_page, base_url, screen):
     """Mutation: drop ``.col-toggle { pointer-events: auto }`` from the folded rule -> red."""
@@ -810,11 +823,14 @@ def test_a_fold_straight_after_an_arrow_key_is_what_is_kept(new_page, base_url, 
     prefix = "" if screen == "events" else screen + "_"
     s = _open(new_page, base_url, screen, **{prefix + "layout_config_px": 320})
     page = s.page
+    sent = _layout_posts(page, prefix)
     page.focus("#col-divider")
     page.keyboard.press("ArrowRight")
     page.keyboard.press("Enter")
-    page.wait_for_timeout(800)
-    cfg = load()
+    # On the page's own clock, where the arrow's delay was set first and so ends first.
+    page.evaluate("new Promise((done) => setTimeout(done, 800))")
+    assert sent and sent[-1][prefix + "layout_config_collapsed"] is True, sent
+    cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_collapsed") is True)
     assert cfg[prefix + "layout_config_collapsed"] is True and s.errors == []
 
 
@@ -843,8 +859,8 @@ def test_a_side_switch_straight_after_an_arrow_key_keeps_the_new_width(new_page,
     page.focus("#col-divider")
     page.keyboard.press("ArrowRight")
     page.evaluate("document.getElementById('config-side').click()")
-    page.wait_for_timeout(800)
-    cfg = load()
+    cfg = _saved_layout(page, prefix, lambda c, p: c.get(p + "layout_config_px") == 336
+                        and c.get("layout_config_side") == "right")
     assert cfg[prefix + "layout_config_px"] == 336 and cfg["layout_config_side"] == "right"
     assert s.errors == []
 

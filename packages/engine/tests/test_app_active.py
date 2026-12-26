@@ -86,6 +86,8 @@ def _form(**extra) -> dict:
         "kind": "duckdb",
         "table": "memory.main.events",
         "entity": "user_id",
+        "entity_label": "User",
+        "entity_label_plural": "Users",
         "event_time": "occurred_at",
         "event_time_tz": "reporting",
         "measure": "active",
@@ -247,12 +249,27 @@ def test_window_days_is_validated(n):
         spec_from_form(_form(window_days=n, kind="bigquery"))
 
 
+MIXED = [{"event": "view", "measure": "active"}, {"event": "buy", "measure": "total"}]
+
+
 def test_collapse_leaves_other_measures_and_day_grain_alone():
     rows = [{"bucket": "2026-11-02", "value": 3}]
     assert collapse_active_rows(rows, {"measure": "total", "grain": "week"}) is rows
     flagged = [{"bucket": "2026-11-02", "series": "a", "fc_roll": 1, "value": 3}]
-    out = collapse_active_rows(flagged, {"measure": "active", "grain": "day"})
+    out = collapse_active_rows(flagged, {"grain": "day", "series": MIXED})
     assert out == [{"bucket": "2026-11-02", "series": "a", "value": 3}]
+
+
+@pytest.mark.parametrize("cards", [[], [MIXED[0]], [MIXED[1], MIXED[1]]])
+def test_collapse_keeps_a_callers_fc_roll_where_the_query_added_no_flag(cards):
+    """One card, or an overlay with no Active arm, has no flag column: a
+    column called ``fc_roll`` is the caller's group, whatever it holds."""
+    rows = [{"bucket": "2026-11-08", "fc_roll": group, "value": 3} for group in (0, 1)]
+    form = {"grain": "week", "measure": "active", "series": cards,
+            "breakdown_column": "fc_roll", "range_mode": "previous", "range_unit": "month"}
+    at = datetime(2026, 12, 16, 12, tzinfo=timezone.utc)
+    bucket = "2026-11-02" if len(cards) < 2 else "2026-11-08"
+    assert collapse_active_rows(rows, form, now=at) == [{**row, "bucket": bucket} for row in rows]
 
 
 def test_collapse_keeps_as_of_day_and_today():
@@ -270,10 +287,11 @@ def test_collapse_keeps_as_of_day_and_today():
 
 
 def test_names_and_defaults():
-    assert active_name(1) == "Daily active users (1 day)"
-    assert active_name(7) == "Weekly active users (7 days)"
-    assert active_name(30, "Members") == "Monthly active members (30 days)"
-    assert active_name(14) == "Active users (14 days)"
+    assert active_name(1, "users") == "Daily active users (1 day)"
+    assert active_name(7, "users") == "Weekly active users (7 days)"
+    assert active_name(30, "members") == "Monthly active members (30 days)"
+    assert active_name(7, "ACCOUNT_ID") == "Weekly active ACCOUNT_ID (7 days)"
+    assert active_name(14, "users") == "Active users (14 days)"
     assert DEFAULTS["window_days"] == 7
 
 
@@ -315,7 +333,7 @@ def test_run_endpoint_reduces_days_to_week_points(monkeypatch, tmp_path):
     assert "COUNT(DISTINCT" in sql.upper().replace("APPROX_COUNT_DISTINCT", "COUNT(DISTINCT")
     # The caption is a header for the pane; the warehouse gets the bare SQL.
     assert not sql.lstrip().startswith("--")
-    assert body["sql"].startswith("-- Weekly active users (WAU):")
+    assert body["sql"].startswith("-- Weekly active account_id (WAU):")
     assert body["active_note"].endswith("the current week shows today's value.")
 
 
@@ -433,7 +451,7 @@ def test_sql_pane_carries_the_caption_but_the_warehouse_does_not(monkeypatch, tm
     }
     res = TestClient(app).post("/api/sql", json=body).json()
     assert res["ok"] is True
-    assert res["active_note"].startswith("Weekly active users (WAU):")
+    assert res["active_note"].startswith("Weekly active account_id (WAU):")
     first, rest = res["sql"].split("\n", 1)
     assert first == "-- " + res["active_note"]
     assert rest == events_sql_from_form(body)
@@ -641,7 +659,7 @@ def test_run_endpoint_keeps_a_week_whose_last_day_has_no_rows(monkeypatch, tmp_p
 
 def test_collapse_zeroes_each_line_apart_and_drops_days_after_the_as_of_day():
     form = {
-        "measure": "active", "grain": "week", "range_mode": "previous", "range_unit": "month",
+        "series": MIXED, "grain": "week", "range_mode": "previous", "range_unit": "month",
     }
     rows = [
         {"bucket": "2026-11-04", "series": "a", "fc_roll": 1, "value": 3},
@@ -676,14 +694,16 @@ def test_the_page_and_the_server_refuse_a_grain_in_the_same_words(monkeypatch, t
     from factcat_app.main import app
 
     said = "Active kids' & co are counted over days. Choose Day, Week or Month."
-    assert active_grain_reason({"entity_label_plural": LABEL}) == said
-    assert active_grain_reason({}) == said.replace("kids' & co", "users")
+    assert active_grain_reason({"entity_label": "Kid", "entity_label_plural": LABEL}) == said
+    # No label: the id column's own name, never a guessed "users".
+    assert active_grain_reason({"entity": "user_id"}) == said.replace("kids' & co", "user_id")
     for grain in ("hour", "hour_of_day", "day_of_week"):
         with pytest.raises(ValueError) as refused:
             spec_from_form(_form(grain=grain, kind="bigquery", entity_label_plural=LABEL))
         assert str(refused.value) == said
     body, _ = _api_run(
-        monkeypatch, tmp_path, [], grain="hour", range_unit="hour", entity_label_plural=LABEL
+        monkeypatch, tmp_path, [], grain="hour", range_unit="hour",
+        entity_label="Kid", entity_label_plural=LABEL,
     )
     assert body["error"] == said
     # The page is handed both sentences with the label and grain left open,

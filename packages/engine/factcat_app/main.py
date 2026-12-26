@@ -63,11 +63,13 @@ from .config import (
     TITLE_KEYS,
     WriteRefused,
     config_path,
+    entity_words,
     load,
     mapping_ready,
     merged_with,
     save,
     warehouse_kind,
+    with_article,
 )
 from .build import BUILD_ID, build_info
 from .filters import filter_ui
@@ -111,6 +113,7 @@ from .query import (
     retention_caption,
     retention_ensure_epoch,
     retention_entities,
+    retention_entities_word,
     retention_grouping,
     retention_period_days,
     retention_range_days,
@@ -728,11 +731,12 @@ def source_line(cfg: dict, whose: str = "") -> str:
     when = str(cfg.get("event_time") or "")
     label = str(cfg.get("entity_label") or "").strip().lower()
     head = f"Reading {table}, {whose}." if whose else f"Reading {table}."
-    who = f"Each {label} is a {entity}" if label else f"Each event's id is {entity}"
+    who = f"Each {label} is {with_article(entity)}" if label else f"Each event's id is {entity}"
     return f"{head} {who}; each event's time is {when}."
 
 
 templates.env.globals["source_line"] = source_line
+templates.env.globals["entity_words"] = entity_words
 
 
 def _client_error(exc: BaseException, sql: str | None = None) -> str:
@@ -1424,6 +1428,7 @@ async def api_retention_run(request: Request) -> JSONResponse:
             "grouping": retention_grouping(form),
             "period_days": retention_period_days(form),
             "entities_label": retention_entities(form),
+            "entities_word": retention_entities_word(form),
             **retention_caption(form, days, shaped["rows"], asked_at.date()),
             "truncated": len(result.rows) >= limit,
             "limit": limit,

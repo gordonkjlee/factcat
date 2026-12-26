@@ -273,7 +273,7 @@ def test_overlay_series_joined_with_groups_find_their_card():
 
 def test_an_active_card_is_told_apart_from_a_card_on_the_same_event():
     form = {
-        "grain": "day", "event_column": "event_name",
+        "grain": "day", "event_column": "event_name", "entity": "account_id",
         "range_mode": "custom", "custom_kind": "absolute",
         "start_date": "2026-11-01", "end_date": "2026-11-02",
         "series": [
@@ -281,7 +281,7 @@ def test_an_active_card_is_told_apart_from_a_card_on_the_same_event():
             {"event": "signup", "measure": "active", "window_days": 7},
         ],
     }
-    active = "signup · Weekly active users (7 days)"
+    active = "signup · Weekly active account_id (7 days)"
     rows = fill_periods(
         [
             {"bucket": "2026-11-01", "series": "signup", "value": 3.0},

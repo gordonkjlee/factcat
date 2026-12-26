@@ -8,7 +8,8 @@ Mutations that must fail: take the lock out of ``save``
 instead of by swap (``test_a_failed_write_leaves_the_old_file_and_no_temp_file``
 and ``test_a_read_during_a_write_always_parses``); replace the stored picker
 lists with the posted ones (``merged_with``)
-(``test_picker_lists_are_saved_one_list_at_a_time``).
+(``test_picker_lists_are_saved_one_list_at_a_time``); try the swap once
+(``test_a_swap_refused_for_a_moment_is_tried_again``).
 """
 
 from __future__ import annotations
@@ -116,7 +117,15 @@ def test_a_read_during_a_write_always_parses():
     def write() -> None:
         try:
             for i in range(60):
-                save({"top_n": i})
+                for attempt in range(20):
+                    try:
+                        save({"top_n": i})
+                        break
+                    except config.WriteRefused as exc:
+                        # Windows, on a busy machine: the reader was paused with the file open for
+                        # longer than the swap waits. A refused save is safe to repeat.
+                        if not isinstance(exc.__cause__, PermissionError) or attempt == 19:
+                            raise
         except BaseException as exc:  # noqa: BLE001 - reported below
             errors.append(exc)
         finally:
@@ -128,6 +137,7 @@ def test_a_read_during_a_write_always_parses():
                 with open(config_path(), encoding="utf-8") as handle:
                     text = handle.read()
             except PermissionError:
+                time.sleep(0.001)
                 continue  # Windows, mid-swap: nothing was read at all.
             try:
                 assert len(json.loads(text)["event_names"]) == 4000
@@ -142,6 +152,22 @@ def test_a_read_during_a_write_always_parses():
     for t in threads:
         t.join()
     assert errors == [] and load()["top_n"] == 59
+
+
+def test_a_swap_refused_for_a_moment_is_tried_again(monkeypatch):
+    """Windows refuses a swap while another program has the file open; that passes."""
+    save({"table": "a.b.c"})
+    real, tried = os.replace, []
+
+    def busy_twice(src, dst):
+        tried.append(dst)
+        if len(tried) <= 2:
+            raise PermissionError(13, "Access is denied")
+        real(src, dst)
+
+    monkeypatch.setattr(os, "replace", busy_twice)
+    save({"table": "a.b.d"})
+    assert len(tried) == 3 and load()["table"] == "a.b.d" and _temp_files() == []
 
 
 def test_preferences_takes_its_keys_out_in_the_same_step():
