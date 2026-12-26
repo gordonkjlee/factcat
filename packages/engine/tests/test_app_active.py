@@ -86,6 +86,8 @@ def _form(**extra) -> dict:
         "kind": "duckdb",
         "table": "memory.main.events",
         "entity": "user_id",
+        "entity_label": "User",
+        "entity_label_plural": "Users",
         "event_time": "occurred_at",
         "event_time_tz": "reporting",
         "measure": "active",
@@ -285,10 +287,11 @@ def test_collapse_keeps_as_of_day_and_today():
 
 
 def test_names_and_defaults():
-    assert active_name(1) == "Daily active users (1 day)"
-    assert active_name(7) == "Weekly active users (7 days)"
-    assert active_name(30, "Members") == "Monthly active members (30 days)"
-    assert active_name(14) == "Active users (14 days)"
+    assert active_name(1, "users") == "Daily active users (1 day)"
+    assert active_name(7, "users") == "Weekly active users (7 days)"
+    assert active_name(30, "members") == "Monthly active members (30 days)"
+    assert active_name(7, "ACCOUNT_ID") == "Weekly active ACCOUNT_ID (7 days)"
+    assert active_name(14, "users") == "Active users (14 days)"
     assert DEFAULTS["window_days"] == 7
 
 
@@ -330,7 +333,7 @@ def test_run_endpoint_reduces_days_to_week_points(monkeypatch, tmp_path):
     assert "COUNT(DISTINCT" in sql.upper().replace("APPROX_COUNT_DISTINCT", "COUNT(DISTINCT")
     # The caption is a header for the pane; the warehouse gets the bare SQL.
     assert not sql.lstrip().startswith("--")
-    assert body["sql"].startswith("-- Weekly active users (WAU):")
+    assert body["sql"].startswith("-- Weekly active account_id (WAU):")
     assert body["active_note"].endswith("the current week shows today's value.")
 
 
@@ -448,7 +451,7 @@ def test_sql_pane_carries_the_caption_but_the_warehouse_does_not(monkeypatch, tm
     }
     res = TestClient(app).post("/api/sql", json=body).json()
     assert res["ok"] is True
-    assert res["active_note"].startswith("Weekly active users (WAU):")
+    assert res["active_note"].startswith("Weekly active account_id (WAU):")
     first, rest = res["sql"].split("\n", 1)
     assert first == "-- " + res["active_note"]
     assert rest == events_sql_from_form(body)
@@ -691,14 +694,16 @@ def test_the_page_and_the_server_refuse_a_grain_in_the_same_words(monkeypatch, t
     from factcat_app.main import app
 
     said = "Active kids' & co are counted over days. Choose Day, Week or Month."
-    assert active_grain_reason({"entity_label_plural": LABEL}) == said
-    assert active_grain_reason({}) == said.replace("kids' & co", "users")
+    assert active_grain_reason({"entity_label": "Kid", "entity_label_plural": LABEL}) == said
+    # No label: the id column's own name, never a guessed "users".
+    assert active_grain_reason({"entity": "user_id"}) == said.replace("kids' & co", "user_id")
     for grain in ("hour", "hour_of_day", "day_of_week"):
         with pytest.raises(ValueError) as refused:
             spec_from_form(_form(grain=grain, kind="bigquery", entity_label_plural=LABEL))
         assert str(refused.value) == said
     body, _ = _api_run(
-        monkeypatch, tmp_path, [], grain="hour", range_unit="hour", entity_label_plural=LABEL
+        monkeypatch, tmp_path, [], grain="hour", range_unit="hour",
+        entity_label="Kid", entity_label_plural=LABEL,
     )
     assert body["error"] == said
     # The page is handed both sentences with the label and grain left open,

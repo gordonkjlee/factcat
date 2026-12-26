@@ -39,7 +39,7 @@ from factcat.dialects import (
     json_value_sql,
     splice_placeholders,
 )
-from factcat_app.config import DEFAULTS, WAREHOUSE_KINDS
+from factcat_app.config import DEFAULTS, WAREHOUSE_KINDS, entity_words, with_article
 import sqlglot
 from sqlglot import exp
 from .filters import (
@@ -2608,7 +2608,8 @@ ACTIVE_GRAIN_SNAP_NOTE = (
 
 def _active_plural(form: dict[str, Any]) -> str:
     """The entity's plural label as Active users copy spells it."""
-    return str(form.get("entity_label_plural") or "").strip().lower() or "users"
+    words = entity_words(form)
+    return words["many"].lower() if words["labelled"] else words["many"]
 
 
 def active_grain_reason(form: dict[str, Any]) -> str:
@@ -2629,12 +2630,12 @@ def _active_window_days(
     return raw
 
 
-def active_name(window_days: int, plural: str = "users") -> str:
-    """Spelled-out label of an Active users series: "Weekly active users (7 days)"."""
-    plural = plural.strip().lower() or "users"
+def active_name(window_days: int, plural: str) -> str:
+    """Spelled-out label of an Active users series: "Weekly active users (7 days)".
+    ``plural`` is spelled as shown: a label lower-cased, an id column as it is."""
     head = ACTIVE_NAMES.get(window_days, "Active")
     days = f"{window_days} day" + ("" if window_days == 1 else "s")
-    return f"{head} {plural} ({days})"
+    return f"{head} {plural.strip()} ({days})"
 
 
 def _active_windows(form: dict[str, Any]) -> list[int]:
@@ -3080,7 +3081,7 @@ def _arm_names(
     if _unit_is_active(form, unit):
         # Two cards on one event differ only by window; the name keeps
         # their lines apart.
-        plural = str(form.get("entity_label_plural") or "users")
+        plural = _active_plural(form)
         tail = f" · {active_name(_active_window_days(form, unit), plural)}"
         plain += tail
         sql.append({"text": tail})
@@ -3758,9 +3759,8 @@ FUNNEL_COPY = {
     "needs_two": "Add a second step to run a funnel.",
     "step_empty": "Pick an event for step {n}, or write a condition.",
     "window": f"Pick 1 to {FUNNEL_WINDOW_MAX} days for Complete within, or No limit.",
-    # An empty result, in the caller's word for them; with no label there is no word to guess.
+    # An empty result, in the caller's word for them.
     "empty_named": "No {entities} did step 1 in these dates.",
-    "empty": "Nobody did step 1 in these dates.",
 }
 # A caller's condition is one boolean expression; the guard's refusal says so in their words.
 ONE_CONDITION = (
@@ -4049,13 +4049,13 @@ def retention_ensure_epoch(form: dict[str, Any]) -> dict[str, Any]:
 
 def retention_entities(form: dict[str, Any]) -> str:
     """What the screen calls its entities: Setup's plural label on Setup's
-    table, the source's own label on another table, else Entities."""
+    table, the source's own label on another table, else that id column."""
     src = retention_source(form)
     if src["mode"] == "setup":
-        raw = str(form.get("entity_label_plural") or "") if form.get("entity_label") else ""
-    else:
-        raw = str(src.get("entity_label_plural") or "")
-    raw = raw.strip() or "Entities"
+        return entity_words(form)["heading"]
+    raw = str(src.get("entity_label_plural") or "").strip()
+    if not raw:
+        return str(src.get("entity") or "").strip()
     return raw[:1].upper() + raw[1:]
 
 
@@ -4070,15 +4070,31 @@ def _singular(word: str) -> str:
     return word
 
 
+def _retention_labelled(form: dict[str, Any]) -> bool:
+    """Whether the screen's entities carry a label, or are named by their id column."""
+    src = retention_source(form)
+    if src["mode"] == "setup":
+        return bool(entity_words(form)["labelled"])
+    return bool(str(src.get("entity_label_plural") or "").strip())
+
+
+def retention_entities_word(form: dict[str, Any]) -> str:
+    """The same inside a sentence: a label lower-cased, an id column as it is spelled."""
+    word = retention_entities(form)
+    return word.lower() if _retention_labelled(form) else word
+
+
 def retention_entity_one(form: dict[str, Any]) -> str:
     """One of them, in a sentence: Setup's singular label, or another table's plural less its s."""
     src = retention_source(form)
-    if src["mode"] == "setup" and str(form.get("entity_label") or "").strip():
-        word = str(form.get("entity_label")).strip().lower()
-    else:
+    if src["mode"] == "setup":
+        words = entity_words(form)
+        word = words["one"].lower() if words["labelled"] else words["one"]
+    elif str(src.get("entity_label_plural") or "").strip():
         word = _singular(retention_entities(form).lower())
-    article = "an" if re.match(r"(?:[aeio]|u(?![sn]i|s|r))", word) else "a"
-    return f"{article} {word}"
+    else:
+        word = retention_entities(form)
+    return with_article(word)
 
 
 def _retention_whole(
@@ -4417,6 +4433,10 @@ def retention_caption(
     one clock reading."""
     sf = retention_source_form(form)
     who = retention_entities(form)
+    # An id column is one name: "Every account_id that ... was", never re-cased.
+    labelled = _retention_labelled(form)
+    head = who if labelled else f"Every {who}"
+    none = retention_entities_word(form)
     first = date.fromisoformat(str(days["range_first"]))
     last = date.fromisoformat(str(days["range_last"])) if days.get("range_last") else today
     if first == last:
@@ -4439,7 +4459,7 @@ def retention_caption(
     elif _retention_entry_column(form, sf, event_time) != event_time:
         verb = ["started" + filtered(start)]
     else:
-        verb = ["were first seen" + filtered(start)]
+        verb = [("were" if labelled else "was") + " first seen" + filtered(start)]
     grouping = retention_grouping(form)
     grouped = (
         f"week starting {_week_start(form).capitalize()}" if grouping == "week" else grouping
@@ -4469,12 +4489,12 @@ def retention_caption(
         tail.append(" Because later returns count too, a finished period can still rise.")
     return {
         "caption": _segments(
-            f"{who} that ", *verb, f" {when}, grouped by {grouped}. ",
+            f"{head} that ", *verb, f" {when}, grouped by {grouped}. ",
             retention_entity_one(form)[:1].upper() + retention_entity_one(form)[1:],
             " counts in a period if " if rmode == "sql" else " comes back in a period if ",
             *rule, " after it started (24-hour days).", *tail,
         ),
-        "empty": _segments(f"No {who.lower()} ", *verb, f" {when}."),
+        "empty": _segments(f"No {none} ", *verb, f" {when}."),
     }
 
 

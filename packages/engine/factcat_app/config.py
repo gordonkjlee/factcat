@@ -6,6 +6,7 @@ import copy
 import errno
 import json
 import os
+import re
 import shutil
 import stat
 import threading
@@ -314,6 +315,29 @@ def entity_plural(singular: str) -> str:
     return raw + "s"
 
 
+def with_article(word: str) -> str:
+    """"a" or "an" before a word, by its first letters, any case; nothing before no word."""
+    if not word:
+        return ""
+    vowel = re.match(r"(?:[ai]|e(?!u)|o(?!ne)|u(?![sn]i|[sruit]))", word, re.I)
+    return ("an " if vowel else "a ") + word
+
+
+def entity_words(cfg: dict[str, Any]) -> dict[str, Any]:
+    """What every screen calls the entity: the caller's label, else the
+    mapped id column's own name, never a guessed word such as users."""
+    label = str(cfg.get("entity_label") or "").strip()
+    if label:
+        many = str(cfg.get("entity_label_plural") or "").strip() or entity_plural(label)
+        return {"one": label, "many": many, "heading": many[:1].upper() + many[1:], "labelled": True,
+                "an_one": with_article(label.lower())}
+    column = str(cfg.get("entity") or "").strip()
+    if not column:
+        # Nothing mapped yet: the plain noun, so an unfinished page still reads.
+        return {"one": "entity", "many": "entities", "heading": "Entities", "labelled": False, "an_one": "an entity"}
+    return {"one": column, "many": column, "heading": column, "labelled": False, "an_one": with_article(column)}
+
+
 def config_path() -> Path:
     raw = os.environ.get(CONFIG_ENV, ".factcat.json")
     return Path(raw).expanduser().resolve()
@@ -416,7 +440,8 @@ def load() -> dict[str, Any]:
             raise ValueError("config must be a JSON object")
         data = _merge(loaded)
     if "entity_label_plural" not in loaded:
-        data["entity_label_plural"] = entity_plural(str(data.get("entity_label") or "User"))
+        label = str(data.get("entity_label") or "").strip()
+        data["entity_label_plural"] = entity_plural(label) if label else ""
     slots = data.get("breakdowns")
     filled = isinstance(slots, list) and any(
         isinstance(item, dict)

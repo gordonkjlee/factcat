@@ -1022,7 +1022,7 @@ def test_a_volume_card_beside_an_active_card_keeps_its_weeks(con):
         ("2026-11-02", 3, 1, "2026-10-19"),
     ]
     # Purchasers in the 7 days to each Sunday: a1 to 1 November, a3 to the 8th.
-    active = "purchase · Weekly active users (7 days)"
+    active = "purchase · Weekly active account_id (7 days)"
     assert _line(rows, series=active) == [1, 1]
     # No purchase in the earlier weeks or the 6 days before them: no earlier line.
     assert _line(rows, "fc_prev", series=active) == [None, None]
@@ -1239,7 +1239,7 @@ def test_run_keeps_an_overlays_series_and_strips_the_flags(api):
     client, warehouse = api
     series = [{"event": "signup", "measure": "active", "window_days": 1},
               {"event": "purchase", "measure": "total"}]
-    name = "signup · Daily active users (1 day)"
+    name = "signup · Daily active account_id (1 day)"
     warehouse.run.return_value = QueryResult(rows=[
         {"bucket": "2026-11-01", "series": name, "fc_cmp": 0, "fc_roll": 1, "value": 2},
         {"bucket": "2026-11-01", "series": "purchase", "fc_cmp": 0, "fc_roll": 0, "value": 5},
@@ -1261,7 +1261,7 @@ def test_run_keeps_an_overlays_series_and_strips_the_flags(api):
                for r in body["rows"])
     # The pane names both captions; each is one comment line.
     head = body["sql"].split("\n")[:2]
-    assert head[0].startswith("-- Daily active users (DAU):")
+    assert head[0].startswith("-- Daily active account_id (DAU):")
     assert head[1] == "-- Compared with 30 Oct to 31 Oct, the 2 days before."
 
 

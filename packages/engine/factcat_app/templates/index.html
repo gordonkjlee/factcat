@@ -255,15 +255,16 @@
     <div id="chart-measure-template" hidden>
     <label for="measure">Measure</label>
     <select name="measure" id="measure">
-      {%- set fc_one = (config.entity_label or config.entity or "") | lower %}
-      {%- set fc_many = ((config.entity_label_plural if config.entity_label else "") or config.entity or "") | lower %}
+      {%- set fc_words = entity_words(config) %}
+      {%- set fc_one = (fc_words.one | lower) if fc_words.labelled else fc_words.one %}
+      {%- set fc_many = (fc_words.many | lower) if fc_words.labelled else fc_words.many %}
       {%- set fc_x = filter_ui.explain %}
       <optgroup label="Event">
         <option value="total" title="{{ fc_x.title_total }}" {% if config.measure == "total" %}selected{% endif %}>{{ filter_ui.chrome.volume | sql_plain }}</option>
-        <option value="uniques" title="{{ fc_x.title_uniques.replace("{entities}", fc_many) }}" {% if (config.on != "property") and (config.measure == "uniques" or not config.measure) %}selected{% endif %}>{% if filter_ui.vocab == "sql" %}{{ filter_ui.chrome.unique | sql_plain }}{% else %}{{ filter_ui.chrome.unique.replace("{plural}", config.entity_label_plural or "Users") }}{% endif %}</option>
-        <option value="average" title="{{ fc_x.title_average.replace("{entities}", fc_many) }}" {% if config.on != "property" and config.measure == "average" %}selected{% endif %}>{% if filter_ui.vocab == "sql" %}{{ filter_ui.chrome.average_per | sql_plain }}{% else %}{{ filter_ui.chrome.average_per.replace("{singular}", config.entity_label or "User") }}{% endif %}</option>
+        <option value="uniques" title="{{ fc_x.title_uniques.replace("{entities}", fc_many) }}" {% if (config.on != "property") and (config.measure == "uniques" or not config.measure) %}selected{% endif %}>{% if filter_ui.vocab == "sql" %}{{ filter_ui.chrome.unique | sql_plain }}{% else %}{{ filter_ui.chrome.unique.replace("{plural}", fc_words.many) }}{% endif %}</option>
+        <option value="average" title="{{ fc_x.title_average.replace("{entities}", fc_many) }}" {% if config.on != "property" and config.measure == "average" %}selected{% endif %}>{% if filter_ui.vocab == "sql" %}{{ filter_ui.chrome.average_per | sql_plain }}{% else %}{{ filter_ui.chrome.average_per.replace("{singular}", fc_words.one) }}{% endif %}</option>
       </optgroup>
-      {% set fc_pl = (config.entity_label_plural or "Users") | lower %}
+      {% set fc_pl = fc_many %}
       <optgroup label="{{ filter_ui.chrome.active_group.replace("{plural}", fc_pl) }}">
         <option value="active_1" title="Daily active {{ fc_pl }} (DAU): distinct {{ fc_pl }} with a row on that day">{{ filter_ui.chrome.active_1.replace("{plural}", fc_pl) }}</option>
         <option value="active_7" title="Weekly active {{ fc_pl }} (WAU): distinct {{ fc_pl }} with a row in the 7 days ending each day">{{ filter_ui.chrome.active_7.replace("{plural}", fc_pl) }}</option>
@@ -274,7 +275,7 @@
         <option value="sum" title="Sum of a numeric column" {% if config.measure == "sum" %}selected{% endif %}>{{ filter_ui.chrome.property_sum | sql_plain }}</option>
         <option value="property_average" title="Average of a numeric column" {% if config.on == "property" and config.measure == "average" %}selected{% endif %}>{{ filter_ui.chrome.property_average | sql_plain }}</option>
         <option value="median" title="Median of a numeric column" {% if config.measure == "median" %}selected{% endif %}>{{ filter_ui.chrome.property_median | sql_plain }}</option>
-        <option value="distinct" title="{{ fc_x.title_distinct.replace("{entity}", fc_one) }}" {% if config.measure == "distinct" %}selected{% endif %}>{% if filter_ui.vocab == "sql" %}{{ filter_ui.chrome.property_distinct | sql_plain }}{% else %}{{ filter_ui.chrome.property_distinct.replace("{singular}", config.entity_label or "User") }}{% endif %}</option>
+        <option value="distinct" title="{{ fc_x.title_distinct.replace("{entity}", fc_one) }}" {% if config.measure == "distinct" %}selected{% endif %}>{% if filter_ui.vocab == "sql" %}{{ filter_ui.chrome.property_distinct | sql_plain }}{% else %}{{ filter_ui.chrome.property_distinct.replace("{singular}", fc_words.one) }}{% endif %}</option>
       </optgroup>
     </select>
     <input type="hidden" name="on" id="on" value="{{ config.on or 'events' }}">
@@ -867,23 +868,17 @@ function normalizeBreakdownSlot(s) {
   };
 }
 const VALUE_ATS = ["event", "range_start", "range_end", "first_record", "latest_record"];
-function idColumn() {
-  return (document.getElementById("entity").value || "").trim();
-}
+// The server's one answer (entity_words): a label is a word in a sentence, an id column keeps its spelling.
 function entityWord() {
-  const el = document.getElementById("entity_label");
-  // A blank label falls back to the mapped id column: their word, never a guessed "user".
-  return ((el && el.value) || "").trim().toLowerCase() || idColumn();
+  return ENTITY_WORDS.labelled ? ENTITY_WORDS.one.toLowerCase() : ENTITY_WORDS.one;
 }
 // The sentences are the server's (FILTER_UI.explain); the page fills in the
 // entity, the event name and N only.
-function anEntity(word) {
-  return (/^(?:[aeio]|u(?![sn]i|s|r))/i.test(word) ? "an " : "a ") + word;
-}
 function explainFill(text, words) {
   const w = entityWord();
+  const an = ENTITY_WORDS.an_one;
   const fill = Object.assign({
-    entity: w, an_entity: anEntity(w), An_entity: anEntity(w).replace(/^a/, "A"),
+    entity: w, an_entity: an, An_entity: an.replace(/^a/, "A"),
   }, words || {});
   return String(text == null ? "" : text).replace(/\{(\w+)\}/g, (m, k) => (k in fill ? String(fill[k]) : m));
 }
@@ -1264,6 +1259,7 @@ function paintColumns(columns) {
   document.querySelectorAll(".filter-line").forEach(syncFilterLine);
 }
 const FILTER_UI = {{ filter_ui|tojson }};
+const ENTITY_WORDS = {{ entity_words(config)|tojson }};
 {% include "components/vocab/vocab.js" %}
 {% include "components/number-format/number-format.js" %}
 {% include "components/partial-days/partial-days.js" %}
@@ -1338,8 +1334,8 @@ function readSeriesBd(host) {
   };
 }
 function applyMeasureLabels(sel) {
-  const w = (document.getElementById("entity_label").value || "").trim() || "User";
-  const p = (document.getElementById("entity_label_plural").value || "").trim() || (w + "s");
+  const w = ENTITY_WORDS.one;
+  const p = ENTITY_WORDS.many;
   const sql = FILTER_UI.vocab === "sql";
   for (const o of sel.options) {
     if (o.value === "total") { o.textContent = t("volume"); o.title = explainText("title_total"); }
@@ -1356,7 +1352,7 @@ function applyMeasureLabels(sel) {
     else if (o.value === "median") { o.textContent = t("property_median"); o.title = "Median of a numeric column"; }
     else if (/^active_/.test(o.value)) {
       // Spelled out in both wordings (no single SQL aggregate names a window).
-      o.textContent = t(o.value).replace("{plural}", p.toLowerCase());
+      o.textContent = t(o.value).replace("{plural}", pluralWord());
     }
     else if (o.value === "distinct") {
       o.textContent = sql ? t("property_distinct") : t("property_distinct").replace("{singular}", w);
@@ -2145,8 +2141,7 @@ function setChartFootnotes(notes) {
   el.hidden = !el.textContent;
 }
 function pluralWord() {
-  const labelled = (document.getElementById("entity_label").value || "").trim();
-  return (labelled && (document.getElementById("entity_label_plural").value || "").trim().toLowerCase()) || idColumn();
+  return ENTITY_WORDS.labelled ? ENTITY_WORDS.many.toLowerCase() : ENTITY_WORDS.many;
 }
 function syncExact() {
   const series = (typeof collectSeries === "function") ? collectSeries() : [];
