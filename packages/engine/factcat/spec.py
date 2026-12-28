@@ -1,7 +1,7 @@
 """Analysis definitions.
 
-Every field that other product analytics tools hard-code is a parameter here.
-That is the whole point of the library, so the dataclasses are the design
+The entity, the period and what counts as retained are parameters here, not
+presets. That is the whole point of the library, so the dataclasses are the design
 document as much as the code is.
 """
 
@@ -174,8 +174,9 @@ class RetentionSpec:
                        entity or no entry instant never enters.
         event_time:    expression giving the instant of an observation.
         period_days:   period length in elapsed days (24-hour spans) from each
-                       entity's own entry. Arbitrary. 35 is a 30-day billing cycle
-                       plus a 5-day dunning window, and no calendar bucket expresses it.
+                       entity's own entry. Arbitrary. For a bill every 30 days with
+                       5 days of grace it is 30, not 35: the grace does not move the
+                       next bill, so it belongs in ``retained``.
         n_periods:     the last period reported; periods ``0..n_periods`` are emitted.
         retained:      arbitrary SQL boolean deciding whether a row counts as retention
                        for its period. May reference any source column plus the derived
