@@ -51,9 +51,9 @@ CARDS = [
     {"event": "checkout", "filters": [], "measure": "uniques"},
 ]
 LABELS = [
-    "page_view · Daily active users (1 day)",
-    "page_view · Weekly active users (7 days)",
-    "page_view · Monthly active users (30 days)",
+    "page_view · Daily active account_id (1 day)",
+    "page_view · Weekly active account_id (7 days)",
+    "page_view · Monthly active account_id (30 days)",
     "signup or checkout",
     "checkout",
 ]
@@ -342,7 +342,7 @@ def test_a_card_keeps_its_colour_when_another_comes_back_empty(order, rows, want
 def test_a_row_belongs_to_the_card_with_the_longest_matching_label():
     """An Active card's label starts with a plain card's label on the same event."""
     source = _page_source()
-    active = "page_view · Daily active users (1 day)"
+    active = "page_view · Daily active account_id (1 day)"
     script = "\n".join(
         [
             f"let seriesOrder = {json.dumps([active, 'page_view'])};",

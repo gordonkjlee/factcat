@@ -1,15 +1,15 @@
-"""Ground-truth tests for a retention definition no other tool can express.
+"""Ground-truth tests for a payment-state retention definition.
 
-A subscription business whose retention definition no product analytics tool
-can express:
+A subscription business that bills every 35 days:
 
     1. Who is being measured:  the SUBSCRIPTION
     2. What is being measured: any subscription start date
-    3. Period:                 35 days (30-day billing + 5 days dunning)
-    4. Retained:               payment collected; churned if dunning fails
+    3. Period:                 35 days, the billing interval
+    4. Retained:               payment collected within 5 days (dunning)
 
-The entity is not the user, the period is not a calendar bucket, and "retained"
-is a payment state rather than an event occurrence. Every expected matrix below
+The entity is not the user, the period is not a day, week or month, and "retained"
+is a payment state rather than an event occurrence. The documented 30-day example
+is in ``test_documented_retention_example.py``. Every expected matrix below
 is computed by hand from the fixture in ``conftest.py``.
 """
 
@@ -82,5 +82,5 @@ def test_failed_payments_never_retain(con):
 
     assert got[("2026-02-01", 1)] == 100.00, (
         "the naive 'any event retains' model counts a FAILED payment as "
-        "retention - this is the number the incumbent tools report"
+        "retention - this is the number an 'any event' definition reports"
     )

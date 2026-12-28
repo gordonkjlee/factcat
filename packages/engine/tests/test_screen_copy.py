@@ -79,6 +79,13 @@ def test_the_source_line_is_one_sentence_on_every_report(tmp_path):
         assert "· {{ config" not in (TEMPLATES / name).read_text(encoding="utf-8"), name
 
 
+def test_the_source_line_takes_the_columns_article():
+    """Mutation: hard-code "a" before the id column again -> red."""
+    line = source_line({**MAPPED, "entity_label": "Account", "entity": "account_id"})
+    assert "Each account is an account_id;" in line
+    assert "Each account is a user_id;" in source_line({**MAPPED, "entity_label": "Account", "entity": "user_id"})
+
+
 def test_a_blank_label_names_the_id_column_not_a_guess():
     line = source_line({**MAPPED, "entity_label": ""})
     assert line == "Reading analytics.events. Each event's id is workspace_id; each event's time is occurred_at."
@@ -186,12 +193,49 @@ def test_the_plain_ticks_and_empty_states_are_on_the_pages(tmp_path):
     funnel = client.get("/funnel").text
     assert 'else copy.textContent = "Press Run to see the funnel.";' in funnel
     assert "const ENTITY_LABELLED = true;" in funnel
-    assert 'FUNNEL_COPY.empty_named.replace("{entities}", ENTITIES.toLowerCase()) : FUNNEL_COPY.empty;' in funnel
+    assert 'FUNNEL_COPY.empty_named.replace("{entities}", ENTITIES_WORD);' in funnel
     assert FUNNEL_COPY["empty_named"] == "No {entities} did step 1 in these dates."
-    assert FUNNEL_COPY["empty"] == "Nobody did step 1 in these dates."
     retention = client.get("/retention").text
     assert 'cardsIncomplete() || "Press Run to see the chart.";' in retention
     for page in (funnel, retention):
         assert "No rows yet" not in page
     _mapped(tmp_path, entity_label="")
     assert "const ENTITY_LABELLED = false;" in TestClient(app).get("/funnel").text
+
+
+@pytest.mark.parametrize("label", ["", "  "])
+def test_a_blank_entity_label_names_the_id_column_on_every_screen(tmp_path, label):
+    """Mutation: put back `entity_label_plural or "Users"` on Events, or
+    "Entities" in entity_words' heading -> red."""
+    _mapped(tmp_path, entity_label=label, entity_label_plural="")
+    client = TestClient(app)
+    events = client.get("/events").text
+    assert re.search(r'<option value="uniques"[^>]*>Unique workspace_id</option>', events)
+    assert re.search(r'<option value="average"[^>]*>Average per workspace_id</option>', events)
+    assert ">Weekly active workspace_id</option>" in events
+    for page in ("/funnel", "/retention"):
+        html = client.get(page).text
+        assert ">workspace_id</th>" in html, page
+        assert "Entities" not in html, page
+    for html in (events, client.get("/funnel").text, client.get("/retention").text):
+        assert "Unique Users" not in html and ">Users<" not in html
+        assert 'id="entity_label_plural" value="Users"' not in html
+
+
+def test_a_blank_label_never_reads_as_a_guessed_word():
+    """Mutation: let entity_words fall back to a fixed word -> red."""
+    from factcat_app.config import entity_words
+
+    assert entity_words({"entity": "account_id", "entity_label": ""}) == {
+        "one": "account_id", "many": "account_id", "heading": "account_id", "labelled": False,
+        "an_one": "an account_id",
+    }
+    assert entity_words({"entity": "user_id"})["an_one"] == "a user_id"
+    assert entity_words({"entity": "ACCOUNT_ID", "entity_label_plural": "Users"})["many"] == "ACCOUNT_ID"
+    assert entity_words({"entity": "x", "entity_label": "Kid"})["many"] == "Kids"
+    # Nothing mapped yet: the plain noun, never an empty word in a sentence.
+    assert entity_words({})["one"] == "entity" and entity_words({})["many"] == "entities"
+    # An id column keeps its own spelling in Active copy too, as the page writes it.
+    from factcat_app.query import active_grain_reason
+
+    assert active_grain_reason({"entity": "ACCOUNT_ID"}).startswith("Active ACCOUNT_ID are")

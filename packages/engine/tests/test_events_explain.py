@@ -207,7 +207,7 @@ def test_two_identical_cards_keep_their_own_lines():
 
 
 def test_an_active_series_keeps_its_window_after_the_filter():
-    form = {**FORM, "entity_label_plural": "accounts", "series": [
+    form = {**FORM, "entity_label": "Account", "entity_label_plural": "accounts", "series": [
         {"event": "page_view", "measure": "active", "window_days": 7, "filters": [IOS]},
         {"event": "page_view", "measure": "active", "window_days": 7, "filters": [ANDROID]},
     ]}

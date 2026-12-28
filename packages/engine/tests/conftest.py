@@ -1,8 +1,8 @@
 """Shared fixtures.
 
 The payments table is the fixture for the whole suite because it is the shape
-the library exists for: a subscription business whose retention definition no
-product analytics tool can express.
+the library exists for: a subscription business that bills every 35 days, counts
+subscriptions rather than users, and allows 5 days to collect.
 """
 
 from __future__ import annotations

@@ -7,9 +7,9 @@
         entity="subscription_id",   # not the user
         entity_time="sub_start",
         event_time="paid_at",
-        period_days=35,             # not a calendar bucket
+        period_days=30,             # how often the bill falls due
         n_periods=2,
-        retained="status = 'collected' AND within_period_offset <= 5",
+        retained="status = 'collected' AND within_period_offset <= 5",  # 5 days of dunning
     )
     print(retention_sql(spec, dialect="snowflake"))
 """
