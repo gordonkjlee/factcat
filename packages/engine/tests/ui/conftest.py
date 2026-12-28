@@ -142,10 +142,12 @@ def base_url(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def browser():
+def browser(request):
+    """Headless Chromium hides scrollbars; a module that measures what one takes sets ``REAL_SCROLLBARS = True``."""
     sync_api = pytest.importorskip("playwright.sync_api")
+    shown = ["--hide-scrollbars"] if getattr(request.module, "REAL_SCROLLBARS", False) else None
     with sync_api.sync_playwright() as p:
-        b = p.chromium.launch()
+        b = p.chromium.launch(ignore_default_args=shown)
         yield b
         b.close()
 

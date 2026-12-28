@@ -7,7 +7,19 @@
     .format-pop[open] > .format-body {
       position: absolute; right: 0; top: calc(100% + 0.2rem); z-index: 8;
       background: var(--fc-snow); border: 1px solid var(--fc-line); padding: 0.65rem 0.75rem;
-      min-width: 14rem; box-shadow: 0 4px 14px rgba(28, 25, 23, .08);
+      /* Ten colours across, fewer only when the results column is narrower than that. 7.5rem is
+         the copy and download buttons beside this one, the menu's own padding and a scrollbar. */
+      --swatch: max(24px, 1.5rem); --swatch-gap: 0.35rem; --swatch-pad: 0.35rem;
+      --swatches: calc(10 * var(--swatch) + 9 * var(--swatch-gap));
+      --menu-most: calc(100cqw - 7.5rem);
+      --menu-least: min(var(--swatches) + 2 * var(--swatch-pad), var(--menu-most));
+      width: min-content; min-width: var(--menu-least); box-shadow: 0 4px 14px rgba(28, 25, 23, .08);
+    }
+    /* Too narrow to open leftwards from its button: line up with the pane instead. */
+    @container (max-width: 27rem) {
+      .pane-head:has(.format-body) { position: relative; }
+      .format-pop:has(> .format-body) { position: static; }
+      .format-pop[open] > .format-body { --menu-most: calc(100cqw - 2.75rem); }
     }
     .format-body label {
       display: flex; justify-content: space-between; align-items: center;
@@ -77,8 +89,14 @@
     }
     #cap-override[hidden] { display: none !important; }
     .format-body .format-head { margin: 0.4rem 0 0.25rem; font-size: 0.7rem; color: var(--fc-ink); }
-    .line-colour-list { list-style: none; margin: 0; padding: 0; max-height: 14rem; overflow-y: auto; }
-    .line-colour-list li { margin: 0; }
+    /* A long list's scrollbar sits in the menu's own right padding, so it never takes a colour's room. */
+    .line-colour-list { list-style: none; margin: 0 -0.75rem 0 0; padding: 0; contain: inline-size; max-height: 14rem; overflow: hidden auto; scrollbar-width: thin; }
+    /* The list no longer widens the menu, so the longest name does, up to the room there is. */
+    #line-colours::after {
+      content: attr(data-longest); display: block; box-sizing: border-box; height: 0; visibility: hidden;
+      max-width: var(--menu-most); padding-right: 5.25rem; overflow: hidden; white-space: nowrap; font-size: 0.7rem;
+    }
+    .line-colour-list li { margin: 0 0.75rem 0 0; min-width: var(--menu-least); }
     .format-body button.line-colour {
       display: flex; align-items: center; gap: 0.45rem; width: 100%; margin: 0; padding: 0.25rem 0.2rem;
       background: none; color: var(--fc-ink); border: 0; border-radius: 0.2rem;
@@ -88,9 +106,9 @@
     .line-colour .swatch { flex: none; width: 0.8rem; height: 0.8rem; border-radius: 0.15rem; }
     .line-colour .line-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .line-colour .line-how { flex: none; color: var(--fc-slate); font-size: 0.65rem; }
-    .line-colour-list .palette { padding: 0.35rem 0.35rem 0.4rem; }
+    .line-colour-list .palette { padding: 0.35rem var(--swatch-pad) 0.4rem; }
     .line-colour-list .palette[hidden] { display: none; }
-    .line-colour-list .palette-colours { display: grid; grid-template-columns: repeat(10, 1fr); gap: 0.35rem; }
+    .line-colour-list .palette-colours { display: grid; grid-template-columns: repeat(auto-fill, var(--swatch)); gap: var(--swatch-gap); max-width: var(--swatches); }
     .format-body button.palette-swatch {
       width: 100%; height: auto; aspect-ratio: 1; min-width: 0; margin: 0; padding: 0;
       border: 0; border-radius: 0.15rem; cursor: pointer;
