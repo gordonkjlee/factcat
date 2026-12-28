@@ -387,6 +387,7 @@ def test_a_project_not_checked_yet_is_checked_before_it_is_saved(new_page, base_
     assert project in login and load()["project"] == kept
     if project == "denied-project":
         s.page.wait_for_function("() => document.querySelector('#status').classList.contains('fail')")
+        s.page.locator("#status").wait_for()  # it fades in: no text until then
         text = s.page.locator("#status").inner_text()
         assert text.startswith("Could not save Setup. This login cannot run queries in denied-project.")
         # Setup's own save as it loads does not take it down, and it is said once.
@@ -420,18 +421,25 @@ def test_a_save_that_comes_too_late_is_said_and_changes_nothing(new_page, base_u
     s = Settings(new_page, base_url, screen)
 
     late = asyncio.Event()
-    hold(late.wait)
+    hold(lambda: asyncio.wait_for(late.wait(), 20))
     s.edit()
     s.reload()
     s.page.wait_for_function("() => { const el = document.querySelector('#status'); return el && el.classList.contains('fail'); }")
     s.usable()
     assert s.shown() == s.old
+    s.page.locator("#status").wait_for()
     assert s.page.locator("#status").inner_text().startswith("Could not save ")
     late._loop.call_soon_threadsafe(late.set)
+    s.page.wait_for_timeout(500)
+    assert s.kept() == s.old  # before the next edit, which would write it back
     s.edit_another()
-    s.page.wait_for_timeout(1800)
+    # The file, not the first "Saved": Setup also saves by itself as it loads.
+    for _ in range(100):
+        if s.kept_another():
+            break
+        s.page.wait_for_timeout(100)
+    s.page.wait_for_function("() => document.querySelector('#status').textContent === 'Saved'")
     assert (s.kept(), s.kept_another()) == (s.old, True)
-    assert s.page.locator("#status").inner_text() == "Saved"
 
 
 @pytest.mark.parametrize("screen", SCREENS)

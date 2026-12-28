@@ -313,6 +313,7 @@ def test_a_refused_edit_is_said_and_leaves_what_is_kept(new_page, base_url, monk
     pick(page, sel, "workspace_created")
     _reload(page)
     page.wait_for_function("() => document.querySelector('#status.fail')")
+    page.locator("#status").wait_for()  # it fades in: no text until then
     assert page.inner_text("#status") == "The file is read-only."
     _ready(page)
     assert page.locator(sel).first.input_value() == "signup_completed" == KEPT["funnel"](load())
@@ -333,6 +334,7 @@ def test_an_edit_does_not_go_onto_a_report_another_tab_opened(new_page, base_url
     other = reports.save_current("funnel", {**MAPPING, "funnel_window_days": 14}, "Elsewhere", as_new=True)
     _reload(page)
     page.wait_for_function("() => document.querySelector('#status.fail')")
+    page.locator("#status").wait_for()  # it fades in: no text until then
     assert page.inner_text("#status") == reports.MOVED_ON
     assert load()["open_report_funnel"] == other["id"] and KEPT["funnel"](load()) == "signup_completed"
 
@@ -583,6 +585,7 @@ def test_no_answer_to_the_edit_is_said_and_the_next_reload_sends_it(new_page, ba
     pick(page, sel, "workspace_created")
     _reload(page)
     page.wait_for_function("() => document.querySelector('#status.fail')")
+    page.locator("#status").wait_for()  # it fades in: no text until then
     assert page.inner_text("#status") == "That did not work."
     _ready(page)
     down[0] = False
