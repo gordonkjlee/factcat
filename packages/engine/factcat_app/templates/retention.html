@@ -103,7 +103,7 @@
 {% endblock %}
 {% block body %}
 <main class="workspace">
-  {% set fc_entities = ((config.entity_label_plural or "Entities") if config.entity_label else "Entities") %}{% set fc_entities = fc_entities[:1]|upper ~ fc_entities[1:] %}
+  {% set fc_entities = entity_words(config).heading %}
   {% set src = config.retention_source or {} %}
   {% set other = (src.mode == "table") %}
   <form id="f" class="workspace-form{% if config.retention_layout_config_collapsed %} config-collapsed{% endif %}{% if config.layout_config_side == 'right' %} dock-right{% endif %}"{% if config.retention_layout_config_px %} style="--fc-config-col: {{ config.retention_layout_config_px }}px"{% endif %}>
@@ -155,7 +155,7 @@
         </div>
         <div class="src-field">
           <label for="src-label">Call them</label>
-          <input id="src-label" type="text" autocomplete="off" placeholder="Entities" value="{{ src.entity_label_plural or '' }}">
+          <input id="src-label" type="text" autocomplete="off" placeholder="{{ src.entity or '' }}" value="{{ src.entity_label_plural or '' }}">
         </div>
       </div>
       <div id="src-tz-wrap" hidden>
@@ -338,7 +338,9 @@ const JSON_TYPES = new Set({{ json_types|tojson }});
 const SUPPORTS_JSON_VALUE = {{ supports_json_value|tojson }};
 const TYPE_SETS = {{ type_sets|tojson }};
 const SETUP_ENTITIES = {{ fc_entities|tojson }};
-const SETUP_ENTITY = {{ (config.entity_label or "")|tojson }};
+{%- set fc_words = entity_words(config) %}
+const SETUP_ENTITY = {{ ((fc_words.one | lower) if fc_words.labelled else fc_words.one)|tojson }};
+const SETUP_AN = {{ fc_words.an_one|tojson }};
 const SETUP_EVENT_TIME = {{ (config.event_time or "")|tojson }};
 const TABLE_PARTS = {{ table_steps.parts|tojson }};
 const TABLE_PART_IDS = new Set(TABLE_PARTS.map((step) => step.id));
@@ -413,7 +415,8 @@ function hasEventList() {
 }
 function entitiesWord() {
   if (!otherTable()) return SETUP_ENTITIES;
-  const raw = (source.entity_label_plural || "").trim() || "Entities";
+  const raw = (source.entity_label_plural || "").trim();
+  if (!raw) return (source.entity || "").trim();
   return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 let entryOpened = false;
@@ -424,14 +427,20 @@ function singularToOne(word) {
   if (/s$/.test(word) && !/ss$/.test(word)) return word.slice(0, -1);
   return word;
 }
+// Another table's words are typed here; config.with_article is the same rule, change them together.
 function anEntityOne(word) {
-  return (/^(?:[aeio]|u(?![sn]i|s|r))/i.test(word) ? "an " : "a ") + word;
+  if (!word) return "";
+  return (/^(?:[ai]|e(?!u)|o(?!ne)|u(?![sn]i|[sruit]))/i.test(word) ? "an " : "a ") + word;
+}
+// Setup's table: the server's own words.
+function anEntityHere() {
+  return otherTable() ? anEntityOne(entityOne()) : SETUP_AN;
 }
 function entityOne() {
-  const raw = otherTable() ? entitiesWord() : (SETUP_ENTITY || "");
-  if (!raw || raw === "Entities") return "entity";
-  const word = raw.toLowerCase();
-  return otherTable() ? singularToOne(word) : word;
+  if (!otherTable()) return SETUP_ENTITY;
+  // An unlabelled table is named by its id column, as it is spelled.
+  if (!(source.entity_label_plural || "").trim()) return entitiesWord();
+  return singularToOne(entitiesWord().toLowerCase());
 }
 // Filters read the table the cards read: another table's own columns, never Setup's.
 function filterColumns() {
@@ -519,7 +528,9 @@ function syncSourceChrome() {
   document.getElementById("refresh-events").hidden = !HAS_EVENT_COLUMN || other;
   document.getElementById("source-mode-setup").checked = !other;
   document.getElementById("source-mode-table").checked = other;
-  document.getElementById("table-entities").textContent = entitiesWord();
+  // A shown result keeps the name it was counted under until the next run.
+  document.getElementById("table-entities").textContent = (lastData && lastData.entities_label) || entitiesWord();
+  document.getElementById("src-label").placeholder = (source.entity || "").trim();
   syncSourceTimeKind();
 }
 function sourceBody(extra) {
@@ -646,10 +657,11 @@ function bindSource() {
       resetAfter(step.id);
       source.table = sourceTable();
       paintSource();
+      syncSourceChrome();
       loadAfter(step.id);
     });
   });
-  on("src-entity", (v) => { source.entity = v; });
+  on("src-entity", (v) => { source.entity = v; syncSourceChrome(); });
   on("src-time", (v) => pickTimestamp(v));
   on("src-entry", (v) => { source.entry_time = v; });
   on("src-tz", (v) => { source.event_time_tz = v === "UTC" ? "utc" : v; });
@@ -782,7 +794,8 @@ function cardIncomplete(c) {
 }
 // The server says the same; this keeps Run and the estimate quiet until it would.
 function cardsIncomplete() {
-  const one = anEntityOne(entityOne());
+  // No id column picked yet: the sentence drops the noun rather than read "a ".
+  const one = anEntityHere() || "it";
   if (cardIncomplete(readCard(returnEl))) return "Pick what brings " + one + " back.";
   if (cardIncomplete(readCard(startEl))) return "Pick what starts " + one + ".";
   return "";
@@ -816,7 +829,7 @@ function syncCards() {
   });
   if (!otherTable()) fillEntryTime();
   const one = entityOne();
-  document.getElementById("start-title-text").textContent = "Starts when " + anEntityOne(one);
+  document.getElementById("start-title-text").textContent = one ? "Starts when " + anEntityHere() : "Starts when";
   const startHint = document.getElementById("start-hint-text");
   // Another date is offered only when the table has one; an entry already chosen shows its picker.
   const otherDates = !otherTable() && entryEl.options.length > 1;
@@ -825,9 +838,8 @@ function syncCards() {
   document.getElementById("entry-time-open").hidden = !otherDates || showPicker;
   if (otherTable()) {
     const at = source.entry_time || source.event_time;
-    startHint.textContent = at
-      ? "Each " + one + " counts once, from its first " + at + "."
-      : "Pick a table above.";
+    startHint.textContent = !at ? "Pick a table above."
+      : one ? "Each " + one + " counts once, from its first " + at + "." : "Pick an entity above.";
   } else {
     startHint.textContent = "Each " + one + " counts once, from the first time it ever did this.";
   }
@@ -1253,6 +1265,7 @@ function renderHeatmap(data) {
   table.style.setProperty("--hm-periods", String(n));
   const p = data.period_days;
   const word = (data.entities_label || entitiesWord());
+  const inSentence = data.entities_word || word;
   const colgroup = document.createElement("colgroup");
   colgroup.innerHTML = '<col style="width:7.5rem"><col style="width:4.6rem">' + "<col>".repeat(n);
   table.appendChild(colgroup);
@@ -1282,7 +1295,7 @@ function renderHeatmap(data) {
       td.classList.toggle("deep", s.deep);
       td.textContent = fmtPct(a.retention_pct);
       td.dataset.tip = "Average · period " + a.period_index + " (" + periodSpan(a.period_index, p) + ")<br>"
-        + escapeHtml(fmtInt(a.cohort_size)) + " " + escapeHtml(word.toLowerCase()) + " in cohorts that have finished it";
+        + escapeHtml(fmtInt(a.cohort_size)) + " " + escapeHtml(inSentence) + " in cohorts that have finished it";
     }
     avg.appendChild(td);
   });
@@ -1302,7 +1315,7 @@ function renderHeatmap(data) {
       if (cell && cell.state !== "not_started" && cell.retention_pct != null) {
         const tipHead = escapeHtml(label) + " · period " + i + " (" + periodSpan(i, p) + ")<br>"
           + escapeHtml(fmtInt(cell.retained_entities)) + " of " + escapeHtml(fmtInt(cell.cohort_size)) + " "
-          + escapeHtml(word.toLowerCase()) + " · " + escapeHtml(fmtPct(cell.retention_pct));
+          + escapeHtml(inSentence) + " · " + escapeHtml(fmtPct(cell.retention_pct));
         if (cell.state === "in_progress") {
           td.className = "prog";
           td.textContent = fmtPct(cell.retention_pct) + "*";

@@ -35,14 +35,14 @@ separates Factcat from writing the SQL yourself. To just get it running, jump to
 
 ## The problem
 
-Product analytics tools make your modelling decisions for you. The entity is a user
-(accounts or groups are a paid add-on), a period is a calendar bucket, and "active",
-"retained", or "converted" means an event occurred — never a predicate over your own
+Product analytics tools start from modelling decisions made for you. The entity is a user
+(accounts or groups are a paid add-on), a period is a day, a week or a month, and "active",
+"retained", or "converted" means an event occurred, not a SQL condition over your own
 columns:
 
 ```
 entity   = a user
-period   = a calendar bucket (day / week / month)
+period   = a day, a week or a month
 retained = did an event
 ```
 
@@ -59,9 +59,10 @@ definition from an actual room, for an actual subscription business:
 > 3. How is retention measured: considered churned if we didn't collect payment from dunning
 >    in 5 days
 
-Not one line of that fits a product analytics tool. The entity is a subscription, not a
-user. The period is not a calendar bucket. "Retained" is a payment state machine, not an
-event occurrence. So it gets built by hand, in SQL, by a consultant, again.
+A product analytics tool does not give you that definition by default. Amplitude and Mixpanel
+count users, and counting subscriptions takes a paid add-on. Both let you set custom
+retention brackets, but the payments have to be loaded into the tool first. So it gets built
+by hand, in SQL, by a consultant, again.
 
 ## The same definition, in Factcat
 
@@ -73,9 +74,9 @@ spec = RetentionSpec(
     entity="subscription_id",       # not the user
     entity_time="sub_start",
     event_time="paid_at",
-    period_days=35,                 # not a calendar bucket
+    period_days=30,                 # how often the bill falls due
     n_periods=12,
-    retained="status = 'collected' AND within_period_offset <= 5",
+    retained="status = 'collected' AND within_period_offset <= 5",  # 5 days of dunning
 )
 
 print(retention_sql(spec, dialect="snowflake"))
@@ -84,6 +85,13 @@ print(retention_sql(spec, dialect="snowflake"))
 `retained` is arbitrary SQL. It can reference any column in your table plus three derived
 columns: `offset_days`, `period_index`, and `within_period_offset`. A five-day dunning
 window is `within_period_offset <= 5`. That is the whole idea.
+
+The 35 days in the definition are two things: a bill every 30 days, and 5 days of grace to
+collect it. The grace belongs in `retained`, not in `period_days`, because it does not move
+the next bill. With `period_days=35` the periods drift away from the bills: the day-60
+payment lands on day 25 of period 1, outside the 5 days, and a subscription that always pays
+on time reads as not retained in periods 1 to 4. `period_days` is any whole number of days:
+if the bill fell every 35 days, it would be 35.
 
 Periods are elapsed time from each entity's own entry: `offset_days` counts whole 24-hour
 spans, so 23:59 to 00:01 is still day 0 and, on BigQuery timestamps, a daylight-saving
@@ -467,17 +475,17 @@ spans) of that entity's step 1, or at any time with **No limit**, even after the
 ends.
 
 **Retention** (`/retention`) reads Setup's table, or **Another table…** that only this
-screen uses (its own table, entity, timestamp and entry time). **Starts when** says
+screen uses (its own table, entity, timestamp and **Started at**). **Starts when** says
 which rows are an entity's entry (an event with filters, every row, or a SQL condition);
 each entity enters once, at its first entry ever, and the date range picks cohorts by
 that entry. **Comes back when it** is an event with filters, any event, or (headed
 **Counts in a period when**) a SQL condition that may use `offset_days`, `period_index` and `within_period_offset`. A period
 is any whole number of days (1, 7, 14, 30, 35 or Custom), measured in 24-hour spans
-from each entity's own entry; **One row per** only labels the rows. **On** counts a
-return in its own period, **On or after** in every period up to it. The heatmap hatches
+from each entity's own entry; **One row per** only labels the rows. **In that period**
+counts a return in its own period, **Or later** in every period up to it. The heatmap hatches
 cells still in progress and leaves periods nobody has reached blank; the Average row
-weights completed cells by cohort size. The 35-day dunning report is another table
-(`subscription_id`, timestamp `paid_at`, entry time `sub_start`), Period 35 days,
+weights completed cells by cohort size. The dunning report above is another table
+(`subscription_id`, timestamp `paid_at`, started at `sub_start`), Period 30 days,
 retained when `status = 'collected' AND within_period_offset <= 5`.
 
 **BigQuery.** After the extra is present: `gcloud auth application-default login`

@@ -348,12 +348,14 @@ def test_an_epoch_timestamp_cannot_pair_with_a_date_entry():
 
 
 def test_entities_word_is_the_sources_own_label():
-    from factcat_app.query import retention_entities
+    from factcat_app.query import retention_entities, retention_entity_one
 
     assert retention_entities(_form()) == "Accounts"
     assert retention_entities(_other()) == "Subscriptions"
-    assert retention_entities(_other(retention_source={**PAYMENTS_SOURCE, "entity_label_plural": ""})) == "Entities"
-    assert retention_entities(_form(entity_label="")) == "Entities"
+    # No label: the id column's own name, as it is spelled.
+    assert retention_entities(_other(retention_source={**PAYMENTS_SOURCE, "entity_label_plural": ""})) == "subscription_id"
+    assert retention_entities(_form(entity_label="")) == "account_id"
+    assert retention_entity_one(_form(entity_label="")) == "an account_id"
 
 
 # --- values on DuckDB ---------------------------------------------------------
@@ -553,6 +555,35 @@ def test_caption_names_entry_grouping_rule_and_marks():
     )
     assert _plain(got["empty"]) == "No accounts first did signup_completed between 1 Nov and 30 Nov."
     assert all("sql" not in seg for seg in got["caption"])
+
+
+@pytest.mark.parametrize(("extra", "caption", "empty"), [
+    ({}, "Accounts that were first seen between 1 Nov and 30 Nov, grouped by week starting Monday. An account comes back",
+     "No accounts were first seen between 1 Nov and 30 Nov."),
+    ({"entity_label": ""}, "Every account_id that was first seen between 1 Nov and 30 Nov, grouped by week starting Monday. "
+     "An account_id comes back", "No account_id was first seen between 1 Nov and 30 Nov."),
+    ({"entity_label": "", "entity": "ACCOUNT_ID"}, "Every ACCOUNT_ID that was first seen between 1 Nov and "
+     "30 Nov, grouped by week starting Monday. An ACCOUNT_ID comes back", "No ACCOUNT_ID was first seen between 1 Nov and 30 Nov."),
+], ids=["labelled", "unlabelled", "upper-case column"])
+def test_the_retention_caption_reads_as_a_sentence(extra, caption, empty):
+    """An id column is one name, spelled as mapped. Mutation: drop "Every", put back
+    "were" for a column, or lower-case the empty state's column -> red."""
+    form = _form(retention_start={"mode": "any"}, **extra)
+    days = {"range_first": "2026-11-01", "range_last": "2026-11-30"}
+    got = retention_caption(form, days, [], date(2026, 11, 30))
+    assert _plain(got["caption"]).startswith(caption), _plain(got["caption"])
+    assert _plain(got["empty"]) == empty
+
+
+@pytest.mark.parametrize(("word", "an"), [
+    ("account_id", "an account_id"), ("user_id", "a user_id"), ("uuid", "a uuid"),
+    ("eu_customer", "a eu_customer"), ("one_id", "a one_id"), ("ID", "an ID"), ("uid", "a uid"), ("utm_id", "a utm_id"), ("", ""),
+])
+def test_one_article_rule(word, an):
+    """Mutation: drop the uu, ui, ut, eu or one exceptions, or the empty-word guard -> red."""
+    from factcat_app.config import with_article
+
+    assert with_article(word) == an
 
 
 def test_caption_on_another_table_carries_the_sql_as_its_own_segment():
@@ -881,7 +912,7 @@ def test_run_returns_states_average_and_caption(monkeypatch):
     assert [a["retention_pct"] for a in body["average"]] == [80.0, 50.0, 30.0]
     assert body["entities"] == 10
     assert body["grouping"] == "week" and body["period_days"] == 7
-    assert body["entities_label"] == "Accounts"
+    assert body["entities_label"] == "Accounts" and body["entities_word"] == "accounts"
     today = datetime.now(timezone.utc).date()
     when = f"between {_day(date(2026, 11, 1), today)} and {_day(date(2026, 11, 30), today)}"
     assert _plain(body["caption"]).startswith(f"Accounts that first did signup_completed {when}")

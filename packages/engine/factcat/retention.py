@@ -1,16 +1,15 @@
 """Retention SQL generation.
 
-Every product analytics tool, warehouse-native ones included, hard-codes three
-things:
+Product analytics tools start from three assumptions:
 
     entity   = user
-    period   = a calendar bucket (day / week / month)
-    retained = did any event
+    period   = a day, a week or a month
+    retained = did an event
 
-Real retention definitions violate all three. This module fixes none of them in
+Real retention definitions often do not fit them. This module fixes none of them in
 place, so a definition like
 
-    "the subscription is retained in a 35-day billing period if payment is
+    "the subscription is retained in a 30-day billing period if payment is
      collected within 5 days of the period opening"
 
 is expressed directly rather than approximated.
