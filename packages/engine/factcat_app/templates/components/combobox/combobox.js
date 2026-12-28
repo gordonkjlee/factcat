@@ -59,6 +59,8 @@ function fcCombobox(select, words) {
   let open = false;
   let typed = false;
   let active = -1;
+  // The value Enter was last shown to pick; null until typing or an arrow chooses one.
+  let held = null;
   let rows = [];
   let groupSeq = 0;
   const shown = () => {
@@ -152,10 +154,16 @@ function fcCombobox(select, words) {
     if (query && !matched) count.textContent = "No " + one + " contains \u201c" + raw + "\u201d.";
     else if (query) count.textContent = matched + " of " + total + " " + (total === 1 ? one : many);
     else count.textContent = total + " " + (total === 1 ? one : many);
+    // Names can arrive while the list is open: Enter keeps the name it was on, or picks nothing if it has gone.
+    if (held !== null) setActive(rows.findIndex((li) => optionOf(li).value === held));
     // Typing puts the first matching name under Enter; opening puts the current value there.
-    const current = rows.findIndex((li) => li.getAttribute("aria-selected") === "true");
-    const firstHit = rows.findIndex((li) => !fcComboSpecial(select.options[Number(li.dataset.index)]));
-    setActive(query ? firstHit : current);
+    else if (query) choose(rows.findIndex((li) => !fcComboSpecial(optionOf(li))));
+    else setActive(rows.findIndex((li) => li.getAttribute("aria-selected") === "true"));
+  }
+  const optionOf = (li) => select.options[Number(li.dataset.index)];
+  function choose(i) {
+    setActive(i);
+    if (active >= 0) held = optionOf(rows[active]).value;
   }
   function setActive(i) {
     rows.forEach((li) => li.classList.remove("active"));
@@ -171,6 +179,7 @@ function fcCombobox(select, words) {
   function openList() {
     if (open || select.hidden || select.disabled) return;
     open = true;
+    held = null;
     pop.hidden = false;
     box.classList.add("open");
     input.setAttribute("aria-expanded", "true");
@@ -223,6 +232,7 @@ function fcCombobox(select, words) {
   });
   input.addEventListener("input", () => {
     typed = true;
+    held = null;
     if (open) render();
     else openList();
   });
@@ -239,7 +249,7 @@ function fcCombobox(select, words) {
       }
       const step = e.key === "ArrowDown" ? 1 : -1;
       const from = active < 0 ? (step > 0 ? -1 : rows.length) : active;
-      setActive(Math.min(rows.length - 1, Math.max(0, from + step)));
+      choose(Math.min(rows.length - 1, Math.max(0, from + step)));
     } else if (e.key === "Enter") {
       // Never the form's: Enter in a text field would submit it and run the query.
       e.preventDefault();
