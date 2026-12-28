@@ -2168,9 +2168,12 @@ const autosave = fcAutosave({
     setError("");
     setStatus("Saved");
   },
-  onFail: (msg) => setError(withReason("Could not save Setup.", msg)),
+  failed: "Could not save Setup.",
+  onFail: setError,
   suppressed: () => suppressChange,
   gate: jobAccessGate,
+  // Going before the login check has answered: the server asks it, and refuses the save if it must.
+  leaving: () => jobAccess.state !== "denied" || jobAccess.key !== jobAccessKey(),
 });
 
 function scheduleSave() {

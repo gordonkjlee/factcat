@@ -77,6 +77,7 @@ from .sql_display import apply_sql_keyword_case, sql_chrome, sql_plain
 from . import managed as managed_mod
 from . import prefs as prefs_mod
 from . import reports as reports_mod
+from . import saves
 from .query import (
     ACTIVE_GRAIN_REASON,
     ACTIVE_GRAIN_SNAP_NOTE,
@@ -171,6 +172,7 @@ def _install_no_store(application: FastAPI) -> None:
 
     @application.middleware("http")
     async def no_store_html(request: Request, call_next):
+        request.state.saves = saves.mark()
         response = await call_next(request)
         if str(response.headers.get("content-type", "")).startswith("text/html"):
             response.headers["Cache-Control"] = "no-store"
@@ -501,17 +503,19 @@ async def api_job_access(request: Request) -> JSONResponse:
     return JSONResponse({"ok": True, **payload})
 
 
-def _job_refusal(form: dict[str, Any]) -> str:
+def _job_refusal(form: dict[str, Any], unasked: bool = False) -> str:
     """Why this mapping may not be saved, or "" when it may.
 
     Only a verdict of ``denied`` blocks, and only after asking again, so a
-    grant made in the console clears it without a restart.
+    grant made in the console clears it without a restart. ``unasked`` also
+    asks about a login nobody has checked: its page went before the answer.
     """
     # Judge what save will write: a field disabled mid-load is absent from the
     # form but keeps its stored value, and the probe's verdict is keyed the same way.
     mapping = merged_with(form)
     key = job_access_key(mapping)
-    if _JOB_VERDICTS.get(key) != "denied":
+    known = _JOB_VERDICTS.get(key)
+    if known != "denied" and not (unasked and known is None):
         return ""
     try:
         payload = job_access_from_form(mapping)
@@ -669,12 +673,24 @@ async def api_save(request: Request) -> JSONResponse:
     form = await request.json()
     # A denied login must not keep a refetched list or a folded pane out of the
     # file, and no await here keeps those posts in order.
-    if not (isinstance(form, dict) and set(form) <= _NOT_MAPPING):
-        refusal = await run_in_threadpool(_job_refusal, form)
+    if isinstance(form, dict) and set(form) <= _NOT_MAPPING:
+        save(form)
+        return JSONResponse({"ok": True})
+    with saves.Save(request.headers.get(saves.HEADER)) as this:
+        refusal = await run_in_threadpool(_job_refusal, form, this.left)
         if refusal:
-            return JSONResponse({"ok": False, "error": refusal})
-    save(_form_only(form))
-    return JSONResponse({"ok": True})
+            return JSONResponse(this.answer({"ok": False, "error": refusal}))
+        this.write(lambda: save(_form_only(form)))
+        return JSONResponse(this.answer({"ok": True}))
+
+
+@app.post("/api/settled")
+async def api_settled(request: Request) -> JSONResponse:
+    """How the last save of a page that went ended, once it has."""
+    body = await request.json()
+    order = body.get("order")
+    return JSONResponse(await saves.settled(
+        str(body.get("page") or ""), order if isinstance(order, int) else 0, str(body.get("boot") or "")))
 
 
 @app.post("/api/preferences")
@@ -685,11 +701,12 @@ async def api_preferences(request: Request) -> JSONResponse:
             {"ok": False, "error": "preferences must be a JSON object"},
             status_code=400,
         )
-    try:
-        prefs_mod.save(form)
-    except ValueError as exc:
-        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
-    return JSONResponse({"ok": True, "prefs": prefs_mod.load()})
+    with saves.Save(request.headers.get(saves.HEADER)) as this:
+        try:
+            this.write(lambda: prefs_mod.save(form))
+        except ValueError as exc:
+            return JSONResponse(this.answer({"ok": False, "error": str(exc)}), status_code=400)
+        return JSONResponse(this.answer({"ok": True, "prefs": prefs_mod.load()}))
 
 
 @app.post("/api/install_extra")
