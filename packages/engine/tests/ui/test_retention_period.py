@@ -4,7 +4,7 @@ The warehouse is a fake in this process: Save, Open, Revert, SQL and the
 estimate go through the app's own endpoints.
 
 Mutations that must fail:
-- 35 days back in the list and in ``PERIOD_PRESETS`` -> every test but the kept-number one
+- 35 days back in the list and in ``PERIOD_PRESETS`` -> the two that open a 35-day form
 - Custom starts at 35 again -> test_custom_starts_at_30_from_every_preset
 - Custom always starts at 30 (``!periodDaysEl.value`` dropped)
   -> test_custom_keeps_a_number_typed_earlier
@@ -34,8 +34,8 @@ def fake_warehouse(monkeypatch):
     monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: _Fake(kind))
 
 
-def _open(new_page, base_url, days):
-    s = Screen(new_page, base_url, "retention", retention_period_days=days)
+def _open(new_page, base_url, days, **extra):
+    s = Screen(new_page, base_url, "retention", retention_period_days=days, **extra)
     _settle(s.page)
     return s
 
@@ -127,11 +127,13 @@ def test_a_35_day_working_copy_opens_as_custom_35_and_reloads(new_page, base_url
 
 @pytest.mark.parametrize("preset", ["1", "7", "14", "30"])
 def test_custom_starts_at_30_from_every_preset(new_page, base_url, preset):
-    s = _open(new_page, base_url, int(preset))
+    s = _open(new_page, base_url, int(preset), retention_cohort_bucket="auto")
     page = s.page
     assert _period(page) == (preset, "", False)
     page.select_option("#period_choice", "custom")
     assert _period(page) == ("custom", "30", True)
+    # One row per follows the period until it is picked, as it does for the 30-day preset.
+    assert page.input_value("#cohort_bucket") == "month"
     _settle(page)
     assert load()["retention_period_days"] == 30
     assert s.errors == []
