@@ -220,18 +220,24 @@ def classify_unix_epoch(values: list[Any]) -> str:
     return "seconds"
 
 
+def _setup_columns(form: dict[str, Any]) -> list[Any]:
+    """Setup's saved column list. A report page does not post it."""
+    from factcat_app.config import load as load_cfg
+
+    cols = form.get("columns")
+    if not isinstance(cols, list) or not cols:
+        cols = load_cfg().get("columns") or []
+    return cols
+
+
 def _event_time_is_unix(form: dict[str, Any]) -> bool:
     from factcat_app.catalog import type_sets
-    from factcat_app.config import load as load_cfg
 
     name = str(form.get("event_time") or "").strip()
     if not name:
         return False
-    cols = form.get("columns")
-    if not isinstance(cols, list) or not cols:
-        cols = load_cfg().get("columns") or []
     typ = ""
-    for col in cols:
+    for col in _setup_columns(form):
         if str(col.get("name") or "") == name:
             typ = str(col.get("type") or "").upper()
             break
@@ -4227,7 +4233,8 @@ def _refuse_taken_name(retained: str, card: dict[str, Any], sf: dict[str, Any], 
     used = derived_names_used(retained)
     if not used:
         return
-    columns = {str(c.get("name") or "") for c in sf.get("columns") or [] if isinstance(c, dict)}
+    listed = sf["columns"] if mode == "table" else _setup_columns(sf)
+    columns = {str(c.get("name") or "") for c in listed if isinstance(c, dict)}
     if form_kind(sf) == "snowflake":
         # The list holds stored names, and there a lower-case one is another name.
         taken = {name for name in used if sf_ident_key(name) in columns}

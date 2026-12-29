@@ -276,26 +276,30 @@ def refuse_taken_names(relation: str, names: tuple[str, ...], dialect: str) -> s
     """``relation`` as a FROM item that makes the query fail if it already has a
     column called one of ``names``, in DuckDB dialect for the transpiler.
     Unchanged where the engine refuses such a name by itself."""
-    if not names or dialect not in ("duckdb", "clickhouse"):
+    guard = {"duckdb": _duckdb_name_guard, "clickhouse": _clickhouse_name_guard}.get(dialect)
+    if not names or guard is None:
         return relation
-    if dialect == "duckdb":
-        # The bare name is ambiguous, which DuckDB refuses, only if both sides have it.
-        value = "1"
-        checks = [f"{name} IS NOT NULL" for name in names]
-    else:
-        # ClickHouse reads the left side's column. A table cannot store an
-        # Interval, so any other type means the name is the relation's own.
-        value = "toIntervalQuarter(1)"
-        checks = [
-            f"throwIf(toTypeName({name}) <> 'IntervalQuarter', "
-            f"'{name} is ambiguous: the table has its own column with that name') = 0"
-            for name in names
-        ]
+    value, checks = guard(names)
     ours = ", ".join(f"{value} AS {name}" for name in names)
     return (
         f"(SELECT fc_rel.* FROM {relation} AS fc_rel "
         f"CROSS JOIN (SELECT {ours}) AS fc_names WHERE {' AND '.join(checks)})"
     )
+
+
+def _duckdb_name_guard(names: tuple[str, ...]) -> tuple[str, list[str]]:
+    """The bare name is ambiguous, which DuckDB refuses, only if both sides have it."""
+    return "1", [f"{name} IS NOT NULL" for name in names]
+
+
+def _clickhouse_name_guard(names: tuple[str, ...]) -> tuple[str, list[str]]:
+    """ClickHouse reads the left side's column. A table cannot store an Interval,
+    so any other type means the name is the relation's own."""
+    return "toIntervalQuarter(1)", [
+        f"throwIf(toTypeName({name}) <> 'IntervalQuarter', "
+        f"'{name} is ambiguous: the table has its own column with that name') = 0"
+        for name in names
+    ]
 
 
 UNIX_KINDS = frozenset({"unix_s", "unix_ms", "unix_us"})

@@ -25,6 +25,7 @@ from factcat.warehouses import (
 )
 from factcat.warehouses.bigquery import DEFAULT_MAXIMUM_BYTES_BILLED
 from factcat_app.catalog import catalog_steps, catalog_steps_by_kind, type_sets
+from factcat_app.config import save as save_config
 from factcat_app.main import SETUP_DOCS
 from factcat_app.main import app as main_app
 from factcat_app.query import (
@@ -720,6 +721,22 @@ def test_a_retention_name_the_table_also_has_is_refused_in_words(kind, source, w
         f"Your filter under \u201cComes back when\u201d uses this table's own column called `{name}`. "
         f"Retention already uses that name for {MEANS[name]}, so the filter cannot use it. {FIX}{where}"
     )
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_a_retention_name_is_looked_up_in_the_mapping_the_page_does_not_send(kind):
+    """The page posts no column list for Setup's table, and another table's own
+    list never falls back to Setup's. Mutation: read only the posted form -> red."""
+    column = [{"name": _stored(kind, "period_index"), "type": "NUMERIC"}]
+    save_config({"kind": kind, "columns": column})
+    condition = {"retention_return": {"mode": "sql", "sql": "period_index <= 5"}}
+    form = _named_column_form(kind, "setup", "", **condition)
+    del form["columns"]
+    with pytest.raises(ValueError, match="cannot tell which"):
+        retention_sql_from_form(form)
+    form = _named_column_form(kind, "table", "", **condition)
+    form["retention_source"]["columns"] = []
+    assert retention_sql_from_form(form)
 
 
 @pytest.mark.parametrize("kind", list(ADAPTERS))

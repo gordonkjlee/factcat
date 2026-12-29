@@ -528,8 +528,8 @@ def test_a_public_name_is_added_only_when_retained_uses_it(dialect, on_or_after,
 
 
 def test_clickhouse_throws_on_a_name_the_table_already_has():
-    """ClickHouse picks the table's column and says nothing, so the query tests
-    each name it uses for a type no table can store."""
+    """ClickHouse picks one of the two columns and says nothing, so the query
+    tests each name it uses for a type no table can store."""
     sql = "".join(retention_sql(RETENTION, dialect="clickhouse").split())
     assert (
         "FROMbaseASfc_relCROSSJOIN(SELECTtoIntervalQuarter(1)ASwithin_period_offset)"
