@@ -195,24 +195,24 @@ function fcTakeLeft(kind) {
 
 // A page that goes while its Save is unanswered leaves its id, and no more, to the next one,
 // and so does each page after it: nothing tells them the Save has landed. Their saves then
-// count as newer, and are about the report the Save makes.
+// count as newer. It ends when something else is opened on that screen.
 const FC_SAVING = "fcSavingPage:";
-function fcFollowMe(kind, pages) {
+function fcFollowMe(kind, turn, pages) {
   try {
-    sessionStorage.setItem(FC_SAVING + kind, pages);
+    sessionStorage.setItem(FC_SAVING + kind, turn + " " + pages);
   } catch (err) {
     /* storage off */
   }
 }
-function fcTakeFollowed(kind) {
-  let pages = "";
+function fcTakeFollowed(kind, turn) {
+  let left = "";
   try {
-    pages = sessionStorage.getItem(FC_SAVING + kind) || "";
+    left = sessionStorage.getItem(FC_SAVING + kind) || "";
     sessionStorage.removeItem(FC_SAVING + kind);
   } catch (err) {
     /* storage off */
   }
-  return pages;
+  return left.startsWith(turn + " ") ? left.slice(turn.length + 1) : "";
 }
 
 // The strip above a report: name, state, Save and the menu. `opts.form()` is
@@ -230,9 +230,11 @@ function fcReportStrip(opts) {
   const menuList = document.getElementById("report-menu");
   const askBox = document.querySelector("#report-ask .callout");
   const kind = strip.dataset.kind;
+  // What the screen had open when this page was drawn: the server refuses its form once that changed.
+  let turn = strip.dataset.turn;
   let report = {
     id: strip.dataset.id, name: strip.dataset.name, state: strip.dataset.state,
-    error: reasonEl.title,
+    error: reasonEl.title, saved_at: strip.dataset.savedAt,
   };
   let gen = 0;
   // The form the server's working copy holds, as text; null until the page has loaded.
@@ -243,7 +245,7 @@ function fcReportStrip(opts) {
   const newPageId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
   let page = newPageId();
   // The pages before this one whose saves may still be on the way, nearest first, spaced.
-  let pageBefore = fcTakeFollowed(kind);
+  let pageBefore = fcTakeFollowed(kind, turn);
   const following = (one) => [one, ...pageBefore.split(" ")].filter(Boolean).slice(0, 8).join(" ");
   const now = () => performance.timeOrigin + performance.now();
   // When a save was last answered.
@@ -254,6 +256,8 @@ function fcReportStrip(opts) {
   let sending = 0;
   // Those of them the Save button sent.
   let saving = 0;
+  // A Save as new is on its way: which report an edit belongs to is not known until its answer.
+  let copying = false;
   // Numbers this page's saves, so one that lands late is not taken for the newest.
   let order = 0;
   // The number of the save `kept` came from: an answer to an older one says nothing.
@@ -273,6 +277,7 @@ function fcReportStrip(opts) {
   function paint(next) {
     const moved = next.id !== report.id || next.name !== report.name;
     report = next;
+    if (next.turn) turn = next.turn;
     strip.dataset.id = next.id;
     strip.dataset.name = next.name;
     strip.dataset.state = next.state;
@@ -299,7 +304,7 @@ function fcReportStrip(opts) {
   }
   // Which report this tab shows: the server answers about that one, whatever another tab opened.
   function about() {
-    return { shown_report: report.id || "", page_id: page, page_before: pageBefore };
+    return { shown_report: report.id || "", shown_saved_at: report.saved_at || "", page_turn: turn, page_id: page, page_before: pageBefore };
   }
   // The working copy belongs to the report this tab shows; the server refuses
   // it once another tab has put a different one there.
@@ -322,11 +327,11 @@ function fcReportStrip(opts) {
     page = newPageId();
   }
   // Revert and New replace the form: this page's saves stop, unless it
-  // failed or was cancelled.
-  function carryOn() {
+  // failed or was cancelled. `quiet` when what failed has its own message.
+  function carryOn(quiet) {
     outdated = false;
     renew();
-    check();
+    check(quiet);
   }
   // Until the handed-over form is in, this page shows the one before it: an edit made
   // now would write that back, so nothing can be used until the answer.
@@ -341,7 +346,7 @@ function fcReportStrip(opts) {
     let data = null;
     try {
       data = await post(opts.saveUrl, {
-        ...left.form, shown_report: left.report, page_id: left.page, page_before: pageBefore, page_left: true,
+        ...left.form, shown_report: left.report, page_turn: left.turn, page_id: left.page, page_before: pageBefore, page_left: true,
       });
     } catch (err) {
       /* no answer, or this page is being reloaded too: the next reload sends it again */
@@ -356,8 +361,8 @@ function fcReportStrip(opts) {
     kept = JSON.stringify(keepable());
     check();
   }
-  async function check() {
-    if (outdated) return;
+  async function check(quiet) {
+    if (outdated || copying) return;
     nameEl.placeholder = opts.title() || nameEl.placeholder;
     sizeName();
     const mine = ++gen;
@@ -376,12 +381,17 @@ function fcReportStrip(opts) {
         kept = text;
         keptAt = now();
         fcDropLeft();
-      } else if (!data.ok && mine === gen) fcReportFail(data);
+      } else if (!data.ok && mine === gen && !quiet) fcReportFail(data);
       refusal = data.ok ? "" : data.error || "";
+      // Refused: the strip still says what Save would do with this form.
+      if (!data.ok && mine === gen) data = await post("/api/reports/state", { kind: kind, form: whole, ...about() });
     } else {
       data = await post("/api/reports/state", { kind: kind, form: whole, ...about() });
     }
-    if (mine === gen && data.ok) paint(data.report);
+    if (mine !== gen || !data.ok) return;
+    // Only this tab's own Save moves the time it knows, or it would save over another tab's.
+    const known = data.report.id === report.id ? report.saved_at : data.report.saved_at;
+    paint({ ...data.report, saved_at: known });
   }
   function keepable() {
     return opts.keepable ? opts.keepable() : opts.form();
@@ -403,12 +413,12 @@ function fcReportStrip(opts) {
   // Closing or reloading before the next check: only a keepalive post outlives the page.
   function flush() {
     const follow = saving ? following(page) : pageBefore;
-    if (follow) fcFollowMe(kind, follow);
+    if (follow) fcFollowMe(kind, turn, follow);
     if (outdated) return;
     const form = unkept();
     if (!form) return keptAt && fcHandOver({ kind: kind, at: keptAt });
     fcHandOver({
-      kind: kind, form: form, report: report.id || "", page: page, refusal: refusal, at: now(),
+      kind: kind, form: form, report: report.id || "", turn: turn, page: page, refusal: refusal, at: now(),
     });
     keep(form, { keepalive: true });
   }
@@ -417,9 +427,10 @@ function fcReportStrip(opts) {
   async function leaveBy(e) {
     const link = e.target.closest ? e.target.closest("a[href]") : null;
     if (!link || link.target || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
-    const form = unkept();
-    if (!form) return;
+    if (!unkept()) return;
     e.preventDefault();
+    if (copying) await settled();
+    const form = keepable();
     const text = JSON.stringify(form);
     try {
       const data = await keep(form);
@@ -438,6 +449,23 @@ function fcReportStrip(opts) {
       body: JSON.stringify({ ...form, page_id: page }),
     });
   }
+  // One Save at a time, and nothing else is done with the report until it is answered.
+  // A Save that takes longer than this is said to have failed, not waited for in silence.
+  const SAVE_WAIT_MS = 10000;
+  let answered = Promise.resolve();
+  let waiting = false;
+  const settled = () => Promise.race([answered, new Promise((done) => setTimeout(done, SAVE_WAIT_MS))]);
+  async function afterSave(action) {
+    if (waiting) return;
+    waiting = true;
+    try {
+      await settled();
+    } finally {
+      waiting = false;
+    }
+    if (saving) return fcReportFail();
+    return action();
+  }
   async function save(asNew) {
     const mine = ++gen;
     const sent = body({ name: nameEl.value, as_new: !!asNew, page_order: ++order });
@@ -445,13 +473,18 @@ function fcReportStrip(opts) {
     let data;
     ++sending;
     ++saving;
+    copying = !!asNew;
     try {
-      data = await post("/api/reports/save", sent);
+      data = await post("/api/reports/save", sent).catch(() => ({ ok: false }));
     } finally {
       --sending;
       --saving;
+      copying = false;
     }
-    if (!data.ok) return fcReportFail(data);
+    if (!data.ok) {
+      if (asNew) check(true);
+      return fcReportFail(data);
+    }
     // It carries the form as it was at the click: an edit kept since is newer.
     if (sent.page_order > keptOrder) {
       keptOrder = sent.page_order;
@@ -479,12 +512,12 @@ function fcReportStrip(opts) {
     sizeName();
   }
   async function act(action) {
-    if (action === "save-as") return save(true);
+    if (action === "save-as") return void (answered = save(true).catch(() => null));
     if (action === "rename") return nameEl.select();
     if (action === "revert") {
       outdated = true;
       const data = await post("/api/reports/revert", { kind: kind, ...about() }).catch(() => ({ ok: false }));
-      if (!data.ok) carryOn();
+      if (!data.ok) carryOn(true);
       if (!data.ok) return fcReportFail(data);
       fcDropLeft();
       return location.reload();
@@ -519,8 +552,8 @@ function fcReportStrip(opts) {
     }
   }
 
-  fcMenu(document.getElementById("report-menu-btn"), menuList, act);
-  saveBtn.addEventListener("click", () => save(false));
+  fcMenu(document.getElementById("report-menu-btn"), menuList, (action) => afterSave(() => act(action)));
+  saveBtn.addEventListener("click", () => afterSave(() => { answered = save(false).catch(() => null); }));
   nameEl.addEventListener("change", rename);
   nameEl.addEventListener("input", sizeName);
   nameEl.addEventListener("keydown", (e) => {

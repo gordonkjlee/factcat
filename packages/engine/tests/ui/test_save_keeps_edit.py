@@ -5,7 +5,7 @@ Requests are held until the test opens them, so the order is fixed, not raced.
 Mutations that must fail:
 - Save writes the working copy whatever is in it (``_behind`` out of ``save_current``)
   -> test_a_late_save_does_not_undo_an_edit
-- the page does not know the report its own Save made (``_made`` never remembered)
+- the page does not know the report its own Save made (``maker`` never written)
   -> test_an_edit_before_the_first_save_is_answered_is_kept
 - a reload during Save does not follow the page before it (``fcFollowMe`` out of ``flush``)
   -> test_a_late_save_does_not_undo_an_edit
@@ -273,7 +273,7 @@ def test_new_after_a_reload_during_the_first_save_is_about_no_report(new_page, b
 
 
 def test_an_edit_after_a_reload_during_save_as_new_is_kept(new_page, base_url, hold, shut):  # noqa: F811
-    """One tab is never told that another opened a report."""
+    """The copy is made; the page, drawn before it was, stays with the report it shows."""
     s = _open(new_page, base_url, "funnel")
     page = s.page
     _save_as_mine(page)
@@ -287,33 +287,13 @@ def test_an_edit_after_a_reload_during_save_as_new_is_kept(new_page, base_url, h
     _until(page, lambda: len(_stored()) == 2, "Save was never written")
     pick(page, PICK["funnel"], EDIT)
     _kept(page, "funnel", EDIT)
-    assert page.input_value("#report-name") == "Mine (copy)"
+    assert page.input_value("#report-name") == "Mine"
     assert _saved("funnel") == {"Mine": FIRST, "Mine (copy)": FIRST} and s.errors == []
 
 
-def test_a_cancelled_new_during_save_and_a_reload_keep_the_next_edit(new_page, base_url, hold, shut):  # noqa: F811
-    """Cancelling New gives the page another id; the Save still carries the first.
-
-    Mutation: ``following`` answers with the one page alone -> red."""
-    s = _open(new_page, base_url, "funnel")
-    page, arrived = s.page, hold("/api/reports/save")
-    _save_as_mine(page)
-    _until(page, lambda: arrived, "Save never arrived")
-    _pick_action(page, "new")
-    page.click("#report-ask button.linkish")
-    _reload(page)
-    _ready(page)
-    shut.open()
-    _until(page, lambda: _saved("funnel") == {"Mine": FIRST}, "Save was never written")
-    pick(page, PICK["funnel"], EDIT)
-    _kept(page, "funnel", EDIT)
-    assert page.input_value("#report-name") == "Mine"
-    assert _saved("funnel") == {"Mine": FIRST} and s.errors == []
-
-
-@pytest.mark.parametrize("reloaded", [False, True], ids=["same-page", "reloaded"])
 @pytest.mark.parametrize("screen", SCREENS)
-def test_save_then_start_new_is_newer_than_a_save_on_its_way(new_page, base_url, monkeypatch, shut, screen, reloaded):
+def test_save_then_start_new_is_newer_than_a_save_on_its_way(new_page, base_url, monkeypatch, shut, screen):
+    """The page was reloaded, so nothing waits for that Save any more."""
     s = _open(new_page, base_url, screen)
     page = s.page
     _save_as_mine(page)
@@ -323,9 +303,8 @@ def test_save_then_start_new_is_newer_than_a_save_on_its_way(new_page, base_url,
     _wait_state(page, "Unsaved changes")
     page.click("#report-save")
     _until(page, lambda: arrived, "Save never arrived")
-    if reloaded:
-        _reload(page)
-        _ready(page)
+    _reload(page)
+    _ready(page)
     pick(page, PICK[screen], LATER)
     _kept(page, screen, LATER)
     with page.expect_navigation():

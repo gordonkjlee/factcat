@@ -203,6 +203,11 @@ DEFAULTS: dict[str, Any] = {
     "open_report_events": "",
     "open_report_funnel": "",
     "open_report_retention": "",
+    # Changes whenever another report, or a new one, is opened there. After a first Save
+    # it also says which page made it, for a page that never heard the answer.
+    "open_report_turn_events": "",
+    "open_report_turn_funnel": "",
+    "open_report_turn_retention": "",
 }
 
 # What a saved Events report holds: the query, the range, the comparison and
@@ -285,6 +290,7 @@ RETENTION_LAYOUT_KEYS = tuple(k for k in DEFAULTS if k.startswith(("retention_pa
 RETENTION_SCOPE = "retention"
 REPORT_KEYS = {"events": EVENTS_KEYS, "funnel": FUNNEL_KEYS, "retention": RETENTION_KEYS}
 OPEN_REPORT_KEYS = {kind: "open_report_" + kind for kind in REPORT_KEYS}
+TURN_KEYS = {kind: "open_report_turn_" + kind for kind in REPORT_KEYS}
 # Each screen's chart title; "<key>_locked" says it was typed rather than automatic.
 TITLE_KEYS = {"events": "chart_title", "funnel": "funnel_chart_title", "retention": "retention_chart_title"}
 

@@ -6,7 +6,7 @@
     Used by: index.html, funnel.html, retention.html, reports.html
 #}
 {% set off = 'true' if report.error or not report.id else 'false' %}
-    <div id="report-strip" class="report-strip" data-kind="{{ report.kind }}" data-id="{{ report.id }}" data-name="{{ report.name }}" data-state="{{ report.state }}">
+    <div id="report-strip" class="report-strip" data-kind="{{ report.kind }}" data-id="{{ report.id }}" data-name="{{ report.name }}" data-state="{{ report.state }}" data-saved-at="{{ report.saved_at }}" data-turn="{{ report.turn }}">
       <input id="report-name" class="report-name" type="text" aria-label="Report name" maxlength="120" autocomplete="off" spellcheck="false" value="{{ report.name }}" placeholder="{{ report_title }}" title="{{ report.name or report_title }}">
       <span class="report-status">
         <span id="report-state" class="report-state{% if report.state == 'changed' %} changed{% endif %}" role="status">{{ report.label }}</span>

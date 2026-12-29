@@ -22,6 +22,7 @@ from . import prefs as prefs_mod
 from .config import (
     DEFAULTS,
     OPEN_REPORT_KEYS,
+    TURN_KEYS,
     REPORT_KEYS,
     TITLE_KEYS,
     WriteRefused,
@@ -57,6 +58,10 @@ NOT_SAVED = "Not saved"
 # Beside an autosaved form: the id of the report the page is showing, empty
 # for one not saved. A tab left behind must not write over what is open now.
 SHOWN_KEY = "shown_report"
+# When that report was last saved, as the page knows it.
+SHOWN_AT_KEY = "shown_saved_at"
+# The mapping's turn for that screen when the page was drawn.
+TURN_KEY = "page_turn"
 # Which load of the page is saving, the place of this save among its own, and
 # whether that page has since been reloaded.
 PAGE_KEY = "page_id"
@@ -65,8 +70,16 @@ PAGE_LEFT_KEY = "page_left"
 # The page this one replaced, whose own last form could not be written.
 PAGE_BEFORE_KEY = "page_before"
 MOVED_ON = (
-    "Another tab opened a different report here, so this change was not kept. "
-    "Reload the page to carry on."
+    "Another tab opened a different report here, so changes in this tab are kept only when you press Save. "
+    "Reload the page to see the other report."
+)
+CHANGED_ELSEWHERE = (
+    "This report was changed or deleted in another tab, so it was not saved. "
+    "Use Save as new report to keep what is on this page."
+)
+NOT_REVERTED = (
+    "Another tab opened a different report here, so nothing was reverted. "
+    "Reload the page to see the other report."
 )
 UNSAVED_CHANGES = "Unsaved changes"
 
@@ -106,13 +119,8 @@ _latest: dict[str, float] = {}
 _LATEST_PAGES = 256
 _PAGES_BEFORE = 8
 _DONE = 1e18
-# A page whose form was replaced on purpose. Its Save, landing later, opens nothing.
-_REPLACED = float("inf")
-# What a page showed when its own Save made a report, and that report: until the answer
-# reaches it, the page still names the first. Forgotten once anything else opens there.
-_made: dict[str, tuple[str, str, str]] = {}
-# The report each page's latest Save wrote, and its place: an earlier one landing after it is older.
-_saves: dict[str, tuple[str, float]] = {}
+# The report each page's latest Save wrote, its place and when: an earlier one landing after it is older.
+_saves: dict[str, tuple[str, float, str]] = {}
 
 
 def reports_path() -> Path:
@@ -168,20 +176,19 @@ def _write(reports: list[dict[str, Any]]) -> None:
         raise ReportsWriteError(str(exc)) from exc
 
 
-def _save_mapping(data: dict[str, Any], undo: list[dict[str, Any]] | None = None) -> None:
+def _save_mapping(data: dict[str, Any], undo: list[dict[str, Any]] | None = None, opens: str = "") -> None:
     """Write a screen's working copy. If that fails after the reports file
     was written, ``undo`` (the list as it was) goes back, so the two files
-    never disagree about what was saved."""
-    cfg = load()
-    moved = [kind for kind, key in OPEN_REPORT_KEYS.items() if key in data and data[key] != cfg.get(key)]
+    never disagree about what was saved. ``opens`` is the kind whose screen it
+    gives something else to show."""
+    if opens:
+        data = {**data, TURN_KEYS[opens]: secrets.token_urlsafe(6)}
     try:
         save(data)
     except OSError as exc:
         if undo is not None:
             _write(undo)
         raise ReportsWriteError(str(refused(config_path(), exc))) from exc
-    for page in [page for page, made in _made.items() if made[0] in moved]:
-        del _made[page]
 
 
 def _kind(raw: Any) -> str:
@@ -218,14 +225,54 @@ def _pages_before(page: dict[str, Any]) -> list[str]:
     return str(page.get(PAGE_BEFORE_KEY) or "").split()[:_PAGES_BEFORE]
 
 
+def _turn(kind: str) -> tuple[str, str]:
+    now, _, maker = str(load().get(TURN_KEYS[kind]) or "").partition(" ")
+    return now, maker
+
+
+def turn(kind: str) -> str:
+    """Names what that screen has open now. It changes when something else is opened there,
+    and not when a Save gives the report already there its first id."""
+    return _turn(kind)[0]
+
+
 def _shown_by(kind: str, page: dict[str, Any], open_id: str) -> str:
-    """The report a page is about: the one it names, or the open one if the page's own
-    Save just made that. A caller that names none means the open one."""
-    if page.get(SHOWN_KEY) is None:
+    """The report a page is about: the one it names. One that names none is about the open
+    one only if its own first Save made that, unheard. A caller with no page means the open one."""
+    shown = page.get(SHOWN_KEY)
+    if shown is None:
         return open_id
-    shown = str(page[SHOWN_KEY])
-    made = [_made.get(one) for one in (str(page.get(PAGE_KEY) or ""), *_pages_before(page))]
-    return open_id if (kind, shown, open_id) in made else shown
+    now, maker = _turn(kind)
+    mine = maker in (str(page.get(PAGE_KEY) or ""), *_pages_before(page))
+    if not shown and maker and mine and page.get(TURN_KEY) == now:
+        return open_id
+    return str(shown)
+
+
+def up_to_date(body: dict[str, Any], kind: str) -> bool:
+    """Whether nothing else was opened on that screen since the page was drawn."""
+    with _lock:
+        return not _left_behind(kind, body, str(load().get(OPEN_REPORT_KEYS[kind]) or ""))
+
+
+def _left_behind(kind: str, page: dict[str, Any], open_id: str) -> bool:
+    """Another tab, or this one since, opened something else on that screen. Two unsaved
+    reports both have no id, so only the turn tells them apart."""
+    if _shown_by(kind, page, open_id) != open_id:
+        return True
+    return not open_id and page.get(TURN_KEY) not in (None, turn(kind))
+
+
+def _changed_elsewhere(reports: list[dict[str, Any]], kind: str, shown: str, page: dict[str, Any]) -> bool:
+    """Whether the report a tab left behind shows was saved or deleted since that tab read
+    it. Only a deletion is certain for a caller that does not say when it was saved."""
+    report = _of_kind(reports, kind, shown)
+    known = page.get(SHOWN_AT_KEY)
+    if not shown or report is None:
+        return bool(shown)
+    # The page may not have heard yet of its own last Save, or of one before it.
+    own = [_saves.get(one, ("", 0, "")) for one in (str(page.get(PAGE_KEY) or ""), *_pages_before(page))]
+    return known is not None and report.get("saved_at") not in (known, *(at for made, _, at in own if made == shown))
 
 
 def _name(report: dict[str, Any]) -> str:
@@ -581,8 +628,10 @@ def _describe(kind: str, report: dict[str, Any] | None, changed: bool, user: dic
         "state": "unsaved",
         "label": NOT_SAVED,
         "saved_label": "",
+        "saved_at": "",
         "error": "",
         "reason": "",
+        "turn": "",
     }
     if report is not None:
         when = saved_label(report.get("saved_at"), user)
@@ -592,6 +641,7 @@ def _describe(kind: str, report: dict[str, Any] | None, changed: bool, user: dic
             state="changed" if changed else "saved",
             label=UNSAVED_CHANGES if changed else ("Saved " + when).strip(),
             saved_label=when,
+            saved_at=str(report.get("saved_at") or ""),
         )
     return out
 
@@ -618,14 +668,15 @@ def state(
         return out
     report = _open_report(reports, kind, cfg)
     open_id = report["id"] if report else ""
-    shown = _shown_by(kind, page or {}, open_id)
-    if shown != open_id:
+    behind = _left_behind(kind, page or {}, open_id)
+    if behind:
+        shown = _shown_by(kind, page or {}, open_id)
         report = _of_kind(reports, kind, shown)
         if shown and report is None:
             raise ReportsError(MOVED_ON)
     working = cfg if form is None else form
     changed = report is not None and not same_form(kind, working, report["form"])
-    return _describe(kind, report, changed, user)
+    return {**_describe(kind, report, changed, user), "turn": "" if behind else turn(kind)}
 
 
 # Keys a page keeps by itself and the essence leaves out (a line's remembered colour).
@@ -662,7 +713,7 @@ def finish_page(page: dict[str, Any]) -> None:
     of a page it replaced, is ignored."""
     with _lock:
         for one in (str(page.get(PAGE_KEY) or ""), *_pages_before(page)):
-            _saved_from(one, _REPLACED)
+            _saved_from(one, _DONE)
 
 
 def keep_working_copy(kind: str, form: dict[str, Any]) -> dict[str, Any]:
@@ -676,8 +727,9 @@ def keep_working_copy(kind: str, form: dict[str, Any]) -> dict[str, Any]:
             return state(kind)
         if form.get(SHOWN_KEY) is not None:
             open_id = state(kind)["id"]
-            if _shown_by(kind, form, open_id) != open_id:
-                raise ReportsError(MOVED_ON)
+            if _left_behind(kind, form, open_id):
+                late = _changed_elsewhere(_read(), kind, str(form[SHOWN_KEY]), form)
+                raise ReportsError(CHANGED_ELSEWHERE if late else MOVED_ON)
         _save_mapping({key: form[key] for key in REPORT_KEYS[kind] if form.get(key) is not None})
         _saved_from(str(form.get(PAGE_KEY) or ""), _place(form))
         for one in _pages_before(form):
@@ -766,8 +818,9 @@ def save_current(
     page: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Save the form in front of the user: a new report the first time (or
-    when asked for one), over the open report after that. The working copy takes
-    the form too, unless the page has saved a newer one there since."""
+    when asked for one), over the report the page shows after that. The working copy
+    takes the form too, unless the page has saved a newer one there since, or it
+    belongs to a report another tab opened."""
     kind = _kind(kind)
     page = page or {}
     page_id = str(page.get(PAGE_KEY) or "")
@@ -776,16 +829,25 @@ def save_current(
         reports = _read()
         before = copy.deepcopy(reports)
         clean = form_of(kind, cfg if form is None else form)
-        source = _open_report(reports, kind, cfg)
-        replaced = _latest.get(page_id) == _REPLACED
-        if replaced and page.get(SHOWN_KEY) is not None:
-            # What is open came after this page: its Save is about the report it named or had made.
-            source = _of_kind(reports, kind, str(page[SHOWN_KEY]) or _saves.get(page_id, ("", 0))[0])
+        opened = _open_report(reports, kind, cfg)
+        open_id = opened["id"] if opened else ""
+        behind = _left_behind(kind, page, open_id)
+        saved, place, _ = _saves.get(page_id, ("", 0, ""))
+        # The report the page names, whatever is open. One that names none has not been saved,
+        # or its first Save made a report it has not heard of.
+        shown = str(page.get(SHOWN_KEY) or "")
+        source = _of_kind(reports, kind, shown or (saved if behind else open_id))
         report = None if as_new else source
-        if report is not None:
-            saved, place = _saves.get(page_id, ("", 0))
-            if saved == report["id"] and place > _place(page):
-                return report
+        if report is not None and saved == report["id"] and place > _place(page):
+            return report
+        # Two tabs on the open report save over each other; one left behind cannot see it is
+        # late, and one that does not say what it knows may be.
+        unsaid = shown and page.get(SHOWN_AT_KEY) is None
+        if behind and not as_new and (unsaid or _changed_elsewhere(reports, kind, shown, page)):
+            if shown in _deleted:
+                # Undo brings back what was last saved, though the page may be gone by now.
+                _deleted[shown][1]["form"] = clean
+            raise ReportsError(CHANGED_ELSEWHERE)
         now = _stamp()
         if report is None:
             named = clean_name(name) or default_name(kind, clean)
@@ -807,19 +869,22 @@ def save_current(
         # The report first: a write that fails leaves the working copy alone.
         _write(reports)
         if not as_new:
-            _remember(_saves, page_id, (report["id"], _place(page)))
+            _remember(_saves, page_id, (report["id"], _place(page), report["saved_at"]))
             for one in _pages_before(page):
-                if _latest.get(one) != _REPLACED:
-                    _remember(_saves, one, (report["id"], _DONE))
-        if replaced:
+                _remember(_saves, one, (report["id"], _DONE, report["saved_at"]))
+        late = _behind(page)
+        # A late one opens its report only if it was the first Save of what is still there.
+        if behind or (late and (open_id or shown or as_new)):
             return report
         opened = {OPEN_REPORT_KEYS[kind]: report["id"]}
-        _save_mapping(opened if _behind(page) else {**clean, **opened}, undo=before)
+        # A first Save names what is already there; Save as new opens another report.
+        moves = kind if open_id not in ("", report["id"]) else ""
+        if not open_id:
+            opened[TURN_KEYS[kind]] = f"{turn(kind)} {page_id}".rstrip()
+        _save_mapping(opened if late else {**clean, **opened}, undo=before, opens=moves)
         _saved_from(page_id, _place(page))
         for one in _pages_before(page):
             _saved_from(one, _DONE)
-        if page.get(SHOWN_KEY) is not None:
-            _remember(_made, page_id, (kind, str(page[SHOWN_KEY]), report["id"]))
         return report
 
 
@@ -863,7 +928,7 @@ def delete(report_id: Any) -> dict[str, Any]:
         reports.pop(at)
         _write(reports)
         if was_open:
-            _save_mapping({key: ""}, undo=before)
+            _save_mapping({key: ""}, undo=before, opens=report["kind"])
         _deleted[report["id"]] = (at, report, _essence(report["kind"], cfg) if was_open else None)
         return report
 
@@ -937,6 +1002,12 @@ def _replace(
     page: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     cfg = load()
+    opened = _open_report(_read(), kind, cfg)
+    open_id = opened["id"] if opened else ""
+    if _left_behind(kind, page or {}, open_id):
+        # What is replaced is the other tab's work, not the form this tab shows.
+        form, name = None, ""
+        page = None
     question = _question(kind, cfg, _read(), form)
     if question and save_first:
         # The last Save of this page: one of its own still on the way is older.
@@ -945,7 +1016,8 @@ def _replace(
         return {"ask": _ask(question, target)}
     source = DEFAULTS if target is None else target["form"]
     _save_mapping(
-        {**form_of(kind, source), OPEN_REPORT_KEYS[kind]: "" if target is None else target["id"]}
+        {**form_of(kind, source), OPEN_REPORT_KEYS[kind]: "" if target is None else target["id"]},
+        opens=kind,
     )
     return {"url": KIND_URLS[kind]}
 
@@ -982,10 +1054,15 @@ def new_report(
         return _replace(kind, None, form, name, force, save_first, page)
 
 
-def revert(kind: str) -> dict[str, Any]:
+def revert(kind: str, page: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Put the open report's saved form back. Refused in a tab left behind: what it
+    would replace is another tab's work."""
     kind = _kind(kind)
     with _lock:
         report = _open_report(_read(), kind, load())
+        open_id = report["id"] if report else ""
+        if _left_behind(kind, page or {}, open_id):
+            raise ReportsError(NOT_REVERTED)
         if report is None:
             raise ReportsError("This report has not been saved, so there is nothing to revert to.")
         _save_mapping(form_of(kind, report["form"]))

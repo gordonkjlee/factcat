@@ -1492,6 +1492,11 @@ def _report_form(body: dict[str, Any]) -> dict[str, Any] | None:
     return form if isinstance(form, dict) else None
 
 
+def _reports_kind(body: dict[str, Any]) -> str:
+    """The Reports page deletes without saying which screen it is on: it is on none."""
+    return body.get("kind") if body.get("kind") in REPORT_KEYS else next(iter(REPORT_KEYS))
+
+
 def _report_replace(body: dict[str, Any]) -> dict[str, Any]:
     return {
         "form": _report_form(body),
@@ -1566,8 +1571,11 @@ async def api_reports_duplicate(request: Request) -> JSONResponse:
 @app.post("/api/reports/delete")
 async def api_reports_delete(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
+        kept = reports_mod.up_to_date(body, _reports_kind(body))
         gone = reports_mod.delete(body.get("id"))
         page = {**body, reports_mod.SHOWN_KEY: ""} if reports_mod.SHOWN_KEY in body else body
+        # This page's own doing: it stays with its screen.
+        page = {**page, reports_mod.TURN_KEY: reports_mod.turn(gone["kind"])} if kept else page
         return {"id": gone["id"], "name": gone.get("name") or "", **_report_state(gone["kind"], page)}
 
     return await _reports_call(request, action)
@@ -1607,7 +1615,7 @@ async def api_reports_new(request: Request) -> JSONResponse:
 @app.post("/api/reports/revert")
 async def api_reports_revert(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
-        kind = reports_mod.revert(body.get("kind"))["kind"]
+        kind = reports_mod.revert(body.get("kind"), page=body)["kind"]
         reports_mod.finish_page(body)
         return _report_state(kind)
 
