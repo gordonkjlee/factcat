@@ -117,6 +117,10 @@ def _hour(live: Any) -> dict[str, Any]:
     return live.form(grain="hour", range_mode="last", range_n=24, range_unit="hour")
 
 
+def _hour_complete(live: Any) -> dict[str, Any]:
+    return {**_hour(live), "include_current": False}
+
+
 def _day_of_week(live: Any) -> dict[str, Any]:
     return live.form(grain="day_of_week")
 
@@ -302,6 +306,7 @@ EVENT_SHAPES: dict[str, Callable[[Any], dict[str, Any]]] = {
     "compare_base": _compared(_base),
     "compare_year_earlier": _compared(_base, **_YEAR_EARLIER),
     "compare_week": _compared(_week),
+    "hour_complete": _hour_complete,
     "compare_hour": _compared(_hour),
     "compare_hour_year_earlier": _compared(_hour, **_YEAR_EARLIER),
     "compare_day_of_week": _compared(_day_of_week),

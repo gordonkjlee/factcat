@@ -560,8 +560,9 @@ def _window_bounds(
 
     Each is ``("period", (unit, shift))`` - the start of today's ``unit``
     shifted ``shift`` units - ``("day", date)``, ``("hours_ago", n)`` or
-    ``("hour_start", None)``; the end is ``None`` when the window runs to
-    now. The SQL recipes and the calendar dates both evaluate these.
+    ``("hour_start", n)``, the start of the hour ``n`` hours back; the end is
+    ``None`` when the window runs to now. The SQL recipes and the calendar
+    dates both evaluate these.
 
     A form from ``earlier_form`` answers with the window it is compared to.
     """
@@ -603,8 +604,8 @@ def _chart_bounds(
     if mode == "previous":
         return ("period", (unit, -1)), ("period", (unit, 0))
     if unit == "hour":
-        end = ("hour_start", None) if _exclude_current(form, unit) else None
-        return ("hours_ago", n), end
+        end = ("hour_start", 0) if _exclude_current(form, unit) else None
+        return ("hour_start", n), end
     if unit == "day":
         end = ("period", ("day", 0)) if _exclude_current(form, unit) else None
         return ("period", ("day", -n)), end
@@ -729,7 +730,7 @@ def _compare_bounds(
                 months = (stop.year - first.year) * 12 + stop.month - first.month
                 return ("day", _months_back(first, months)), start
             return ("day", _days_back(first, (stop - first).days)), start
-        return ("hours_ago", 2 * start[1]), start
+        return _hours_earlier(start, end, start[1])
     n, unit = _compare_offset(form)
     refused = ValueError(
         f"A range counted in {counted}s cannot be compared "
@@ -754,8 +755,15 @@ def _compare_bounds(
         return ("day", _months_back(start[1], months)), ("day", _months_back(end[1], months))
     if unit not in _DAYS_IN:
         raise refused
-    hours = 24 * n * _DAYS_IN[unit]
-    return ("hours_ago", start[1] + hours), ("hours_ago", hours)
+    return _hours_earlier(start, end, 24 * n * _DAYS_IN[unit])
+
+
+def _hours_earlier(
+    start: tuple[str, Any], end: tuple[str, Any], hours: int
+) -> tuple[tuple[str, Any], tuple[str, Any]]:
+    """Both ends back by the same elapsed hours. Outside a clock change, each
+    hour then pairs with the same hour of the day."""
+    return (start[0], start[1] + hours), (end[0], end[1] + hours)
 
 
 def _bound_recipe(bound: tuple[str, Any], form: dict[str, Any]) -> tuple[str, Any]:
@@ -774,7 +782,7 @@ def _window_recipes(
     """``_window_bounds`` as SQL recipes: (start, end-exclusive).
 
     Each recipe is ``("date", date_sql)``, ``("hours_ago", n)``, or
-    ``("hour_start", None)``; the end is ``None`` when the window runs to
+    ``("hour_start", n)``; the end is ``None`` when the window runs to
     now. The window WHERE clauses and the breakdown anchor expressions both
     render from these, so they cannot drift.
     """
@@ -826,7 +834,6 @@ def _window_instants(
     """
     today = now.date()
     week_start = _week_start(form)
-    hour_start = now.replace(minute=0, second=0, microsecond=0)
 
     def instant(bound: tuple[str, Any]) -> datetime | date:
         kind, payload = bound
@@ -835,11 +842,12 @@ def _window_instants(
             return _period_start_shifted(today, unit, week_start, shift)
         if kind == "day":
             return payload
+        # Through UTC, so an hour across a clock change is an elapsed hour.
+        back = now.astimezone(timezone.utc) - timedelta(hours=payload)
+        back = back.astimezone(now.tzinfo)
         if kind == "hours_ago":
-            # Through UTC, so an hour across a clock change is an elapsed hour.
-            back = now.astimezone(timezone.utc) - timedelta(hours=payload)
-            return back.astimezone(now.tzinfo)
-        return hour_start
+            return back
+        return back.replace(minute=0, second=0, microsecond=0)
 
     start, end = _window_bounds(form)
     return instant(start), (None if end is None else instant(end))
@@ -854,7 +862,7 @@ def _window_rhs(recipe: tuple[str, Any], form: dict[str, Any]) -> str:
     tk = _event_time_kind(form)
     if kind == "hours_ago":
         return f"factcat_hours_ago({payload}, {tz}, '{tk}')"
-    return f"factcat_current_hour_start({tz}, '{tk}')"
+    return f"factcat_current_hour_start({tz}, '{tk}', {payload})"
 
 
 def _anchor_rhs(recipe: tuple[str, Any], form: dict[str, Any]) -> str:
@@ -871,7 +879,7 @@ def _anchor_rhs(recipe: tuple[str, Any], form: dict[str, Any]) -> str:
         return f"factcat_ts_at_date({payload}, {tz}, '{tk}')"
     if kind == "hours_ago":
         return f"factcat_hours_ago({payload}, {tz}, '{tk}')"
-    return f"factcat_current_hour_start({tz}, '{tk}')"
+    return f"factcat_current_hour_start({tz}, '{tk}', {payload})"
 
 
 def _time_clauses(
@@ -1373,7 +1381,7 @@ def compare_sentence(form: dict[str, Any], now: datetime | None = None) -> str |
     counted = _window_counted_in(form)
     if start[0] == "period":
         size = end[1][1] - start[1][1]
-    elif start[0] == "hours_ago":
+    elif start[0] == "hour_start":
         size = start[1]
     elif counted == "month":
         size = (end[1].year - start[1].year) * 12 + end[1].month - start[1].month

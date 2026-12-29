@@ -68,8 +68,8 @@ def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
           AND ({spec.retained})"""
         retained_join = "r.period_index = g.period_index"
 
-    # `cohort_ts` is exposed under that exact name because `spec.cohort_bucket`
-    # and `spec.cohort_where` are caller-supplied SQL that reference it.
+    # Caller SQL (`cohort_bucket`, `cohort_where`) reads the name `cohort_ts`. It
+    # is given above the MIN because ClickHouse reads an alias in WHERE as well.
     # `cohorts` is DISTINCT because a `cohort_bucket` returning several rows can
     # name the same cohort twice, and the final counts are plain.
     sql = f"""
@@ -85,14 +85,17 @@ def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
         FROM src
     ),
     entities AS (
-        SELECT
-            fc_entity,
-            MIN(fc_entity_ts) AS cohort_ts
-        FROM base
-        WHERE fc_entity IS NOT NULL
-          AND fc_entity_ts IS NOT NULL
-          {entry}
-        GROUP BY 1
+        SELECT fc_entity, fc_first_ts AS cohort_ts
+        FROM (
+            SELECT
+                fc_entity,
+                MIN(fc_entity_ts) AS fc_first_ts
+            FROM base
+            WHERE fc_entity IS NOT NULL
+              AND fc_entity_ts IS NOT NULL
+              {entry}
+            GROUP BY 1
+        ) _fc_first
     ),
     cohorts AS (
         SELECT DISTINCT
