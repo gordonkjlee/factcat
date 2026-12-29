@@ -15,6 +15,8 @@ Mutations that must fail:
 - the first key after a pick typed into the picked name -> test_a_second_search_straight_after_a_pick_starts_afresh
 - the first edit after a pick made inside the shown name -> test_the_first_edit_after_a_pick_starts_afresh
 - the selection taken again once a search is under way -> test_a_search_under_way_is_edited_where_the_caret_is
+- a key the input method is using acts on the list -> test_a_key_during_a_composition_leaves_the_list_alone
+- the key that ends a composition in Safari picks a row -> test_the_key_that_ends_a_composition_picks_nothing
 """
 
 from __future__ import annotations
@@ -368,4 +370,62 @@ def test_a_search_under_way_is_edited_where_the_caret_is(new_page, base_url):
     assert field(page, CARD).input_value() == "memberop"
     _ime(page)
     assert field(page, CARD).input_value() == "membermember_opop"
+    assert ev.errors == []
+
+
+def _state(page, box):
+    return (box.input_value(), box.get_attribute("aria-expanded"), box.get_attribute("aria-activedescendant"),
+            page.input_value(CARD))
+
+
+@pytest.mark.parametrize("key,code", [("Enter", 13), ("ArrowDown", 40), ("ArrowUp", 38), ("Escape", 27)])
+def test_a_key_during_a_composition_leaves_the_list_alone(new_page, base_url, key, code):
+    """Keys injected into Chromium during a composition; no real input method is involved."""
+    ev = _events(new_page, base_url)
+    page = ev.page
+    box = field(page, CARD)
+    box.click()
+    page.evaluate("""() => { window.__composing = [];
+      document.addEventListener("keydown", (e) => window.__composing.push([e.key, e.isComposing]), true); }""")
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Input.imeSetComposition", {"text": "report", "selectionStart": 6, "selectionEnd": 6})
+    if key == "ArrowUp":  # from the second row, so that a move up would show
+        page.evaluate("""(sel) => document.querySelector(sel + " + .fc-combo input")
+          .dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowDown", bubbles: true}))""", CARD)
+    before = _state(page, box)
+    assert before[1] == "true" and before[2]
+    page.evaluate("() => { window.__composing.length = 0; }")
+    # Sent as an input method's keys are: no character, so the browser adds nothing of its own.
+    cdp.send("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": key, "code": key, "windowsVirtualKeyCode": code})
+    assert page.evaluate("() => window.__composing") == [[key, True]]
+    assert _state(page, box) == before
+    assert ev.run_calls == []
+    assert ev.errors == []
+
+
+def test_the_list_works_again_once_the_composition_ends(new_page, base_url):
+    ev = _events(new_page, base_url)
+    page = ev.page
+    field(page, CARD).click()
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Input.imeSetComposition", {"text": "member", "selectionStart": 6, "selectionEnd": 6})
+    cdp.send("Input.insertText", {"text": "member_op"})
+    page.keyboard.press("Enter")
+    assert page.input_value(CARD) == "member_opened"
+    assert ev.errors == []
+
+
+def test_the_key_that_ends_a_composition_picks_nothing(new_page, base_url):
+    """Safari sends it after the composition, with isComposing false and the key code 229."""
+    ev = _events(new_page, base_url)
+    page = ev.page
+    box = field(page, CARD)
+    box.click()
+    page.keyboard.type("report")
+    before = _state(page, box)
+    page.evaluate("""(sel) => document.querySelector(sel + " + .fc-combo input")
+      .dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", keyCode: 229, bubbles: true, cancelable: true}))""", CARD)
+    assert _state(page, box) == before
+    page.keyboard.press("Enter")
+    assert page.input_value(CARD) == "report_created"
     assert ev.errors == []

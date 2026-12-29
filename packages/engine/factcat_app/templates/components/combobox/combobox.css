@@ -29,6 +29,8 @@
     .fc-combo-pop li[aria-selected="true"] { font-weight: 600; }
     .fc-combo-pop li[aria-disabled="true"] { color: var(--fc-slate); cursor: not-allowed; }
     .fc-combo-pop li.active { background: var(--fc-paper); box-shadow: inset 2px 0 0 var(--fc-ochre); }
+    /* Forced colours paint out the background and the shadow; the row under Enter keeps an edge. */
+    @media (forced-colors: active) { .fc-combo-pop li.active { outline: 2px solid; outline-offset: -2px; } }
     .fc-combo-pop li strong { font-weight: 700; }
     .fc-combo-pop ul[role="none"] { padding: 0; max-height: none; overflow: visible; }
     .fc-combo-pop .fc-combo-group { padding: 0.4rem 0.5rem 0.1rem; font-size: 0.68rem; font-weight: 600; color: var(--fc-slate); }
