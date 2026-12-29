@@ -468,6 +468,23 @@ def test_retention_entry_and_on_or_after_emit_without_warnings(dialect, sqlglot_
     assert "fc_last_period" in sql
 
 
+@pytest.mark.parametrize("dialect", SUPPORTED)
+@pytest.mark.parametrize("spec", [RETENTION, RETENTION_ENTRY], ids=["on", "on_or_after"])
+def test_retained_entities_never_rest_on_an_unmatched_null(dialect, spec):
+    """ClickHouse fills an unmatched LEFT JOIN row with 0 or empty text, so a
+    count of the joined entity counts entities that did not return."""
+    sql = " ".join(retention_sql(spec, dialect=dialect).split())
+    ctes, final = sql.rsplit(" SELECT g.fc_cohort AS cohort,", 1)
+    select, _ = final.split(" LEFT JOIN retained_periods ", 1)
+
+    retained = "COUNT(CASE WHEN r.fc_hit = 1 THEN g.fc_entity END)"
+    assert f"{retained} AS retained_entities" in select
+    assert select.count(retained) == 2, "the percentage must use the same count"
+    assert re.findall(r"\br\.\w+", select) == ["r.fc_hit"] * 2
+    assert "1 AS fc_hit" in ctes.split("retained_periods AS (", 1)[1]
+    assert "cohorts AS ( SELECT DISTINCT fc_entity" in ctes
+
+
 def test_bigquery_elapsed_days_take_timestamp_operands():
     """BigQuery refuses a sub-day DATE_DIFF on DATE, so both operands are cast.
     Mutation: drop the BigQuery branch of ``elapsed_operand`` -> red."""
