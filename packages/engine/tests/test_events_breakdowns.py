@@ -687,13 +687,27 @@ def test_backfill_fills_only_entities_empty_at_the_anchor(subs):
         (True, {"pro": 3, "free": 2, OTHER_LABEL: 4, None: 1}),
     ],
 )
+@pytest.mark.parametrize(
+    "values_table",
+    [
+        None,
+        "(SELECT entity_id AS fc_entity, occurred_at AS fc_t, plan_tier AS fc_value"
+        " FROM subs WHERE plan_tier IS NOT NULL) AS recorded",
+    ],
+)
 def test_an_unmatched_row_filled_with_defaults_is_not_a_match(
-    subs, backfill, expected, include_other
+    subs, values_table, backfill, expected, include_other
 ):
     """ClickHouse's join fill. Testing ``fc_hit IS NOT NULL`` folds nothing;
     reading the value without its marker turns no value into empty text."""
     spec = _subs_spec(
-        Breakdown("plan_tier", at="last", until=WINDOW_START, backfill=backfill),
+        Breakdown(
+            "plan_tier",
+            at="last",
+            until=WINDOW_START,
+            backfill=backfill,
+            values_table=values_table,
+        ),
         top_n=2,
         include_other=include_other,
     )
