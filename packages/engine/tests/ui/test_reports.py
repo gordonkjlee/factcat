@@ -57,7 +57,7 @@ pytest.importorskip("playwright.sync_api")
 
 # Typed dates in the current year, so the list never has to name the year.
 START, END = f"{date.today().year}-01-05", f"{date.today().year}-01-11"
-TITLE = "Unique Users · signup_completed · Last 7 days"
+TITLE = "Unique account_id · signup_completed · Last 7 days"
 STRIP = """() => ({
   name: document.getElementById("report-name").value,
   placeholder: document.getElementById("report-name").placeholder,

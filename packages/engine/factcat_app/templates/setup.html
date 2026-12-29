@@ -247,6 +247,8 @@
   <div id="entity-layout"></div>
   <label for="entity_label_choice">What to call them</label>
   <select id="entity_label_choice">
+    {#- syncUnnamedRow() owns this row's text: it names the id column. #}
+    <option value="" id="entity_label_unnamed"></option>
     <option value="User">User</option>
     <option value="Customer">Customer</option>
     <option value="Account">Account</option>
@@ -258,9 +260,9 @@
     <label for="entity_label_other">Singular (e.g. order)</label>
     <input id="entity_label_other" autocomplete="off">
     <label for="entity_label_plural">Plural (e.g. orders)</label>
-    <input id="entity_label_plural" name="entity_label_plural" autocomplete="off" value="{{ config.entity_label_plural or 'Users' }}">
+    <input id="entity_label_plural" name="entity_label_plural" autocomplete="off" value="{{ config.entity_label_plural or '' }}">
   </div>
-  <input type="hidden" name="entity_label" id="entity_label" value="{{ config.entity_label or 'User' }}">
+  <input type="hidden" name="entity_label" id="entity_label" value="{{ config.entity_label or '' }}">
   <label for="event_time">When it happened <span id="event_time-loading" class="loading" hidden aria-label="Loading"></span> <span id="event-time-checking" class="layout-checking" hidden>Checking what date filters read…</span> <button type="button" class="linkish" id="event-time-check" hidden>Check what date filters read</button></label>
   <select id="event_time" name="event_time" disabled>
     <option value=""></option>
@@ -782,6 +784,7 @@ function resetFollowing(changedId) {
     }
   }
   tableEl.value = combinedTable();
+  if ("_columns" in dropped) syncPickedColumns();
   if (Object.keys(dropped).length) persistCatalogLists(dropped);
   syncCatalogEnabled();
 }
@@ -843,7 +846,6 @@ function syncKindUi(clearIdentity) {
   document.getElementById("write-bq-wrap").hidden = snow;
   document.getElementById("write-sf-wrap").hidden = !snow;
   syncSnowflakeAuthUi();
-  syncEventTimeKind();
   const pane = document.getElementById("setup-docs-pane");
   if (pane && SETUP_DOCS[currentKind()]) pane.innerHTML = SETUP_DOCS[currentKind()];
   if (clearIdentity) {
@@ -866,6 +868,7 @@ function syncKindUi(clearIdentity) {
     clearColumns();
     resetFetched();
   }
+  syncPickedColumns();
   syncExtraCard();
   syncCatalogEnabled();
   syncManagedChrome();
@@ -920,6 +923,7 @@ async function loadStep(step) {
         fillSelect(el, typedOptions(cols, typeSet(spec.filter)), el.value);
       }
       tableEl.value = combinedTable();
+      syncPickedColumns();
       requestLayout();
       return;
     }
@@ -978,6 +982,7 @@ function bindCatalog() {
             syncEventTimeKind();
             requestLayout();
           }
+          if (id === "entity") syncUnnamedRow();
           if (id === "table_name") requestLayout();
           if (id === "event_column" || id === "entity") requestLayout();
           if (id === "write_dataset" || id === "write_schema" || id === "write_database") {
@@ -1777,6 +1782,16 @@ async function inferUnixEpoch() {
     if (gen !== epochGen) return;
   }
 }
+// After any path that fills or empties the column lists.
+function syncPickedColumns() {
+  syncUnnamedRow();
+  syncEventTimeKind();
+}
+function syncUnnamedRow() {
+  const column = entityEl.value.trim();
+  document.getElementById("entity_label_unnamed").textContent =
+    "(" + (column ? column + ", " : "") + "the column's name)";
+}
 function syncEventTimeKind() {
   const typ = ((eventTimeEl.selectedOptions[0] && eventTimeEl.selectedOptions[0].dataset.type) || "").toUpperCase();
   const tzEl = document.getElementById("event_time_tz");
@@ -1784,6 +1799,12 @@ function syncEventTimeKind() {
   const epochEl = document.getElementById("event_time_epoch");
   const instant = typeSet("event_time_instant").has(typ);
   const unix = typeSet("event_time_unix").has(typ);
+  // No column, or its type not listed yet: nothing to ask, and the stored
+  // timezone and epoch unit are not ours to change.
+  if (!typ) {
+    wrap.hidden = true;
+    return;
+  }
   if (unix) {
     wrap.hidden = true;
     tzEl.value = "utc";
@@ -1893,7 +1914,7 @@ kindSteps().forEach((step) => {
 tableEl.value = combinedTable();
 syncSnowflakeAuthUi();
 seedEventTimeStored();
-syncEventTimeKind();
+syncPickedColumns();
 catalogArmed = true;
 syncCatalogEnabled();
 syncManagedChrome();
@@ -1919,22 +1940,23 @@ function syncEntityName() {
   } else {
     labelOtherWrap.hidden = true;
     labelEl.value = labelChoiceEl.value;
-    labelPluralEl.value = ENTITY_NAME_PRESETS[labelChoiceEl.value] || labelPluralEl.value;
+    labelPluralEl.value = ENTITY_NAME_PRESETS[labelChoiceEl.value] || "";
   }
 }
+// Shows the stored name and writes nothing: only a pick or typing changes it.
 function seedEntityName() {
-  const raw = (labelEl.value || "").trim() || "User";
+  const raw = labelEl.value.trim();
   const preset = Object.keys(ENTITY_NAME_PRESETS).find((p) => p.toLowerCase() === raw.toLowerCase());
-  if (preset) {
-    labelChoiceEl.value = preset;
-    labelOtherEl.value = "";
-  } else {
-    labelChoiceEl.value = "__other__";
-    labelOtherEl.value = raw;
-  }
-  syncEntityName();
+  labelChoiceEl.value = raw ? preset || "__other__" : "";
+  labelOtherEl.value = preset ? "" : raw;
+  labelOtherWrap.hidden = labelChoiceEl.value !== "__other__";
 }
-labelChoiceEl.addEventListener("change", () => { syncEntityName(); scheduleSave(); });
+labelChoiceEl.addEventListener("change", () => {
+  // Neither box may keep a word of the last name beside what is typed next.
+  if (labelChoiceEl.value === "__other__") labelOtherEl.value = labelPluralEl.value = "";
+  syncEntityName();
+  scheduleSave();
+});
 labelOtherEl.addEventListener("input", () => { syncEntityName(); scheduleSave(); });
 seedEntityName();
 
@@ -2154,7 +2176,6 @@ loadManaged(false);
 
 const autosave = fcAutosave({
   save: async (init) => {
-    syncEntityName();
     syncEventTimeStored();
     tableEl.value = combinedTable();
     const body = Object.fromEntries(new FormData(form).entries());

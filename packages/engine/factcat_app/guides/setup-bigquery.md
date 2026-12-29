@@ -72,7 +72,7 @@ The User / Customer label is display only. It does not pick the column.
 
 Must be an **instant**, not a calendar DATE and not a wall-clock TIME.
 
-| Type | Meaning | Set “Timestamp stored as” |
+| Type | Meaning | Timezone of these values |
 |---|---|---|
 | `TIMESTAMP` | UTC instant (BigQuery) | UTC instant |
 | `DATETIME` | Civil date-time, no zone | Pick the zone those numbers are in (shown under When it happened) |

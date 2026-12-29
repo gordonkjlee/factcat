@@ -680,11 +680,11 @@ previous step is set, then loaded so the first click has options. An encrypted
 key's passphrase is
 `SNOWFLAKE_PRIVATE_KEY_PASSPHRASE` in the environment, not in `.factcat.json`.
 
-There is no `user_id` default. **What to call them** on Setup is a display
-label (default User; Other is free text). It does not pick the id column. Left blank, the
-screens use the id column's name instead, such as `account_id`.
-**Volume** is row count, **Unique Users** (or Unique Customers, …) is distinct
-of the mapped id, **Average per User** is Volume / that unique count. Entity
+There is no `user_id` default. **What to call them** on Setup is a display label. It
+starts as the id column's own name, such as `account_id`; pick User, Customer, Account or
+Subscription, or Other to type your own. It does not pick the id column.
+**Volume** is row count, **Unique account_id** (or Unique Customers, …) is distinct
+of the mapped id, **Average per account_id** is Volume / that unique count. Entity
 singular and plural are set on Setup. Day/week/month buckets are dates, not
 timestamps. Chart type is Auto (bar when there are one or two points, else
 line), Line, Area, or Bar. **Format** on the chart sets the **Axis** number
