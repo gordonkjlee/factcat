@@ -29,7 +29,8 @@ to the numbers. Compare lays the same chart over an earlier period (the
 previous period, or a year earlier) in the same query. The change is
 (now − before) ÷ before, measured against the size of the earlier value; it
 reads "no base" when the earlier value is 0 or missing, and a partial period is
-not given a percentage. Save keeps the chart under a name (the form and its chart
+not given a percentage. An hour is compared with the same hour on the clock, and
+one that a clock change skipped or repeated reads "clocks changed". Save keeps the chart under a name (the form and its chart
 settings, never its results) and Reports lists what you have saved. Opening a
 report runs nothing. Saved reports live in `.factcat.reports.json` beside your
 mapping, not in your warehouse; Events, Funnel and Retention can all be saved.
