@@ -612,7 +612,8 @@ sit above the chart with **Run** (warehouse cost is explicit). Grain is
 day / week / month / hour / day of week / hour of day; sugar fills
 `EventsSpec.bucket`, not a period enum. Date range is then in that grain
 (Last 30 days, Last 8 weeks, Last 6 months). Hour reuses the day list plus
-Last 24 hours. Day of week and hour of day use the range as a calendar
+Last 24 hours, which is 24 whole hours, plus the current one when it is included.
+Day of week and hour of day use the range as a calendar
 filter — last N days, weeks, months, or quarters, not locked to the chart
 grain (default last 8 weeks / last 14 days). Include the current period
 follows the *window* (this month, this quarter, today) on those last-N

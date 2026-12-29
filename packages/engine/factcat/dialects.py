@@ -765,33 +765,26 @@ def hours_ago(
     timezone: str = "UTC",
     time_kind: str = "utc",
 ) -> str:
-    """Now minus *n* hours, same type as event_time ``lhs``."""
+    """Now minus *n* hours, same type as event_time ``lhs``.
+
+    Hours come off the instant, not the column's wall clock, so a clock change
+    does not move the bound.
+    """
     if type(n) is not int or n < 0:
         raise ValueError("hours_ago n must be a non-negative int")
     tz = (timezone or "UTC").strip() or "UTC"
     if not re.fullmatch(r"[A-Za-z0-9_+\-/]+", tz):
         raise ValueError("timezone must be an IANA name")
     kind = _parse_time_kind(time_kind)
+    wall = tz if kind == "reporting" else kind if _is_iana_kind(kind) else None
     if dialect == "bigquery":
-        if kind == "reporting":
-            return (
-                f"DATETIME_SUB(CURRENT_DATETIME('{tz}'), INTERVAL {n} HOUR)"
-            )
-        if _is_iana_kind(kind):
-            return (
-                f"DATETIME_SUB(CURRENT_DATETIME('{kind}'), INTERVAL {n} HOUR)"
-            )
-        return f"TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {n} HOUR)"
+        at = f"TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {n} HOUR)"
+        return f"DATETIME({at}, '{wall}')" if wall else at
     if dialect == "snowflake":
-        if kind == "reporting":
+        if wall:
             return (
-                f"DATEADD('hour', -{n}, CAST(CONVERT_TIMEZONE('{tz}', "
-                f"CURRENT_TIMESTAMP()) AS TIMESTAMP_NTZ))"
-            )
-        if _is_iana_kind(kind):
-            return (
-                f"DATEADD('hour', -{n}, CAST(CONVERT_TIMEZONE('{kind}', "
-                f"CURRENT_TIMESTAMP()) AS TIMESTAMP_NTZ))"
+                f"CAST(CONVERT_TIMEZONE('{wall}', DATEADD('hour', -{n}, "
+                f"CURRENT_TIMESTAMP())) AS TIMESTAMP_NTZ)"
             )
         if kind == "instant" or kind in UNIX_KINDS:
             return (
@@ -807,35 +800,35 @@ def hours_ago(
 
 
 def current_hour_start(
-    dialect: str, timezone: str = "UTC", time_kind: str = "utc"
+    dialect: str, timezone: str = "UTC", time_kind: str = "utc", n: int = 0
 ) -> str:
-    """Start of the current reporting hour, same type as event_time ``lhs``."""
+    """Start of the reporting hour *n* hours back, same type as event_time ``lhs``.
+
+    Back first and cut second, on the instant: each hour is a whole reporting
+    hour, whatever zone the column is stored in and across a clock change.
+    """
+    if type(n) is not int or n < 0:
+        raise ValueError("current_hour_start n must be a non-negative int")
     tz = (timezone or "UTC").strip() or "UTC"
     if not re.fullmatch(r"[A-Za-z0-9_+\-/]+", tz):
         raise ValueError("timezone must be an IANA name")
     kind = _parse_time_kind(time_kind)
+    # The zone whose wall clock the column holds, when it holds one.
+    wall = tz if kind == "reporting" else kind if _is_iana_kind(kind) else None
     if dialect == "bigquery":
-        if _is_iana_kind(kind):
-            return f"DATETIME_TRUNC(CURRENT_DATETIME('{kind}'), HOUR)"
-        civil = f"DATETIME_TRUNC(CURRENT_DATETIME('{tz}'), HOUR)"
-        if kind == "reporting":
-            return civil
-        return f"TIMESTAMP({civil}, '{tz}')"
+        at = f"TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {n} HOUR)" if n else "CURRENT_TIMESTAMP()"
+        start = f"TIMESTAMP_TRUNC({at}, HOUR, '{tz}')"
+        return f"DATETIME({start}, '{wall}')" if wall else start
     if dialect == "snowflake":
-        if _is_iana_kind(kind):
-            return (
-                f"CAST(DATE_TRUNC('HOUR', CONVERT_TIMEZONE('{kind}', "
-                f"CURRENT_TIMESTAMP())) AS TIMESTAMP_NTZ)"
-            )
-        civil = (
-            f"DATE_TRUNC('HOUR', CONVERT_TIMEZONE('{tz}', CURRENT_TIMESTAMP()))"
-        )
-        if kind == "reporting":
-            return f"CAST({civil} AS TIMESTAMP_NTZ)"
+        at = f"DATEADD('hour', -{n}, CURRENT_TIMESTAMP())" if n else "CURRENT_TIMESTAMP()"
+        start = f"DATE_TRUNC('HOUR', CONVERT_TIMEZONE('{tz}', {at}))"
         if kind == "instant" or kind in UNIX_KINDS:
-            return civil
-        return f"CAST(CONVERT_TIMEZONE('UTC', {civil}) AS TIMESTAMP_NTZ)"
-    return "date_trunc('hour', CURRENT_TIMESTAMP)"
+            return start
+        if kind == "reporting":
+            return f"CAST({start} AS TIMESTAMP_NTZ)"
+        return f"CAST(CONVERT_TIMEZONE('{wall or 'UTC'}', {start}) AS TIMESTAMP_NTZ)"
+    at = f"CURRENT_TIMESTAMP - INTERVAL {n} HOUR" if n else "CURRENT_TIMESTAMP"
+    return f"date_trunc('hour', {at})"
 
 
 def date_shift(expr: str, n: str, dialect: str) -> str:
@@ -1077,11 +1070,15 @@ def splice_placeholders(sql: str, dialect: str) -> str:
 
     def current_hour_call(inner: str) -> str:
         parts = _split_top_args(inner)
-        if len(parts) != 2:
-            raise ValueError("factcat_current_hour_start expects timezone, kind")
+        if len(parts) not in (2, 3):
+            raise ValueError("factcat_current_hour_start expects timezone, kind and an optional n")
+        try:
+            n = int(parts[2].strip()) if len(parts) == 3 else 0
+        except ValueError as exc:
+            raise ValueError("factcat_current_hour_start expects an integer n") from exc
         tz = parts[0].strip().strip("'").strip('"')
         kind = parts[1].strip().strip("'").strip('"')
-        return current_hour_start(dialect, tz, kind)
+        return current_hour_start(dialect, tz, kind, n)
 
     sql = _replace_func_calls(sql, "factcat_hours_ago", hours_ago_call)
     return _replace_func_calls(
