@@ -36,8 +36,9 @@ DEFAULTS: dict[str, Any] = {
     "table_name": "",
     "table": "",
     "entity": "",
-    "entity_label": "User",
-    "entity_label_plural": "Users",
+    # Blank until chosen: screens then use the id column's own name (entity_words).
+    "entity_label": "",
+    "entity_label_plural": "",
     "event_time": "",
     "event_column": "",
     "event_value": "",
@@ -306,7 +307,9 @@ _ENTITY_PLURALS = {
 
 
 def entity_plural(singular: str) -> str:
-    raw = (singular or "").strip() or "User"
+    raw = (singular or "").strip()
+    if not raw:
+        return ""
     for key, value in _ENTITY_PLURALS.items():
         if key.lower() == raw.lower():
             return value

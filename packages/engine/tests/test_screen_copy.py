@@ -222,6 +222,27 @@ def test_a_blank_entity_label_names_the_id_column_on_every_screen(tmp_path, labe
         assert 'id="entity_label_plural" value="Users"' not in html
 
 
+@pytest.mark.parametrize("held", [{}, {"entity_label": None, "entity_label_plural": None}], ids=["no key", "null"])
+def test_a_label_the_file_does_not_hold_is_blank(tmp_path, held):
+    """Mutation: put "User" back in config.DEFAULTS -> red."""
+    from factcat_app.config import entity_words, load, save
+
+    path = tmp_path / "factcat.json"
+    path.write_text(json.dumps({"entity": "account_id", **held}), encoding="utf-8")
+    assert entity_words(load())["heading"] == "account_id"
+    save({"panes": {}})
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert (stored["entity_label"], stored["entity_label_plural"]) == ("", "")
+
+
+def test_a_label_with_no_plural_gets_its_own(tmp_path):
+    from factcat_app.config import entity_words, load
+
+    (tmp_path / "factcat.json").write_text(
+        json.dumps({"entity": "id", "entity_label": "Kid", "entity_label_plural": None}), encoding="utf-8")
+    assert entity_words(load())["heading"] == "Kids"
+
+
 def test_a_blank_label_never_reads_as_a_guessed_word():
     """Mutation: let entity_words fall back to a fixed word -> red."""
     from factcat_app.config import entity_words

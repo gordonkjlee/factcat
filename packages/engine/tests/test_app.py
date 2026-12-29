@@ -270,7 +270,7 @@ def test_setup_explains_events_redirect(monkeypatch, tmp_path):
 
 
 def test_events_renders_when_mapped(monkeypatch, tmp_path):
-    _map_cfg(tmp_path, monkeypatch)
+    _map_cfg(tmp_path, monkeypatch, entity_label="User")
     client = TestClient(app)
     res = client.get("/")
     assert res.status_code == 200
