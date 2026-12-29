@@ -322,12 +322,12 @@ def test_a_page_still_arriving_cannot_be_used_either(new_page, base_url, hold, s
         route.fulfill(response=answer, body=answer.text().replace("</body>", "<script src='/slow.js'></script></body>"))
 
     s.page.route(s.url, unfinished)
-    s.page.route("**/slow.js", lambda route: (s.page.wait_for_timeout(1000), route.fulfill(body="")))
+    scripts = []
+    s.page.route("**/slow.js", scripts.append)
     s.reload()
-    s.page.locator("#week_start").wait_for()
-    s.page.wait_for_timeout(100)
-    state = s.page.evaluate("[document.readyState, document.querySelector('.app').inert]")
-    assert state == ["loading", True]
+    s.page.wait_for_function("""() => { const app = document.querySelector(".app");
+      return document.readyState === "loading" && app && app.inert; }""")
+    scripts[0].fulfill(body="")
     shut.open()
     s.page.unroute_all(behavior="wait")
     s.shows(s.new)

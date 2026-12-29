@@ -216,9 +216,9 @@ def test_a_refused_pages_late_save_does_not_undo_the_next_edit(new_page, base_ur
     async def odd(request, action):
         if request.url.path.endswith("/funnel/save"):
             body = await request.json()
+            left[:] = left or [body[reports.PAGE_KEY]]
             if body.get(reports.PAGE_LEFT_KEY):  # its form from the reloaded page: refused
                 return HTMLResponse("gone", status_code=502)
-            left[:] = left or [body[reports.PAGE_KEY]]
             if body[reports.PAGE_KEY] == left[0]:  # the leaving page's own saves: late
                 await asyncio.sleep(4)
         return await real(request, action)

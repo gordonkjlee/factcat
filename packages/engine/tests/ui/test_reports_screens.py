@@ -44,7 +44,7 @@ from factcat_app.config import TITLE_KEYS, load
 from .combo import pick
 from .test_report_layout import MAPPING as SCREEN_MAPPING
 from .test_report_layout import OTHER_SOURCE, Screen, _Fake
-from .test_reports import _list, _row, _settle, _stored, _strip, _wait_state
+from .test_reports import _list, _row, _said, _settle, _stored, _strip, _wait_state
 
 pytestmark = pytest.mark.ui
 pytest.importorskip("playwright.sync_api")
@@ -195,7 +195,7 @@ def test_delete_acts_at_once_and_undo_brings_it_back(new_page, base_url, screen)
     page.click("#status button")
     _wait_state(page, "Unsaved changes")
     assert _strip(page)["id"] == saved_id and [r["id"] for r in _stored()] == [saved_id]
-    assert page.inner_text("#status") == 'Restored "Kept for undo"'
+    _said(page, 'Restored "Kept for undo"')
     assert s.runs == [] and s.errors == []
 
 

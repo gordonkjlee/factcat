@@ -83,6 +83,12 @@ def _wait_state(page, text: str) -> None:
     )
 
 
+def _said(page, text: str) -> None:
+    """The message was shown. "Saved"-style ones leave the screen after a moment, but keep their text."""
+    page.wait_for_function("""(text) => { const el = document.getElementById("status");
+      return !el.hidden && el.textContent === text; }""", arg=text)
+
+
 def _settle(page) -> None:
     """Past the page's debounce, so the strip has asked about the form as it stands."""
     page.wait_for_timeout(900)
@@ -674,8 +680,7 @@ def test_rename_and_duplicate_from_the_row_menu(new_page, base_url):
     page.wait_for_load_state("load")
     assert "Weekly signups by plan (copy)" in _names(page)
     # The same word for it as on Events.
-    page.wait_for_selector("#status.show")
-    assert page.inner_text("#status") == 'Duplicated as "Weekly signups by plan (copy)"'
+    _said(page, 'Duplicated as "Weekly signups by plan (copy)"')
 
     # The copy is its own report, and the screen still shows the original.
     chips = page.evaluate("""() => [...document.querySelectorAll(".report-chip")].map(
@@ -1026,7 +1031,8 @@ def test_undo_on_events_brings_back_a_report_with_its_unsaved_changes(new_page, 
     _wait_state(page, "Not saved")
     page.click("#status button")
     _wait_state(page, "Unsaved changes")
-    assert _strip(page)["name"] == "Weekly signups" and page.inner_text("#status") == 'Restored "Weekly signups"'
+    assert _strip(page)["name"] == "Weekly signups"
+    _said(page, 'Restored "Weekly signups"')
     page.goto(base_url + "/reports")
     assert _chips(page) == {"Weekly signups": "open · unsaved changes"}
 
@@ -1077,8 +1083,7 @@ def test_one_undo_restores_every_report_deleted_since_it_was_offered(new_page, b
     page.wait_for_load_state("load")
     assert _names(page) == ["Weekly signups by plan", "Trial to paid", "Black Friday week"]
     assert [r["id"] for r in _stored()] == [ids["black"], ids["funnel"], ids["weekly"]]
-    page.wait_for_selector("#status.show")
-    assert page.inner_text("#status") == "Restored 2 reports"
+    _said(page, "Restored 2 reports")
     assert _chips(page)["Trial to paid"] == "open" and page.fc_errors == []
 
 
@@ -1095,8 +1100,7 @@ def test_undo_from_the_list_brings_back_the_unsaved_changes_chip(new_page, base_
         page.click("#status button")
     page.wait_for_load_state("load")
     assert _chips(page)[name] == "open · unsaved changes"
-    page.wait_for_selector("#status.show")
-    assert page.inner_text("#status") == 'Restored "' + name + '"'
+    _said(page, 'Restored "' + name + '"')
 
 
 def test_the_last_delete_leaves_the_page_as_a_fresh_empty_one(new_page, base_url):
