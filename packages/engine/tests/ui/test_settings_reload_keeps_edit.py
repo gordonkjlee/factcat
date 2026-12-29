@@ -110,15 +110,14 @@ class Settings:
 @pytest.fixture()
 def hold(monkeypatch):
     """``hold(seconds, ...)``: each next save of the form waits that long before it is handled.
-    A callable is awaited instead."""
+    ``hold(shut)``: every save from here on waits for that."""
     waits: list = []
     real = Request.json
 
     async def slow(self):
         body = await real(self)
         if self.url.path in SAVES and waits and set(body) != {"catalog_lists"}:
-            wait = waits.pop(0)
-            await (wait() if callable(wait) else asyncio.sleep(wait))
+            await (waits[0]() if callable(waits[0]) else asyncio.sleep(waits.pop(0)))
         return body
 
     monkeypatch.setattr(Request, "json", slow)
@@ -164,9 +163,9 @@ def test_a_change_left_by_a_link_at_once_is_kept(new_page, base_url, screen):
 
 
 @pytest.mark.parametrize("screen", SCREENS)
-def test_the_page_cannot_be_used_until_the_change_is_in(new_page, base_url, hold, screen):
+def test_the_page_cannot_be_used_until_the_change_is_in(new_page, base_url, hold, shut, screen):
     s = Settings(new_page, base_url, screen)
-    hold(2)
+    hold(shut)
     s.edit()
     s.reload()
     s.page.wait_for_load_state("load")
@@ -176,23 +175,27 @@ def test_the_page_cannot_be_used_until_the_change_is_in(new_page, base_url, hold
     s.reload()
     s.page.wait_for_load_state("load")
     assert s.page.evaluate("document.querySelector('.app').inert") is True
+    shut.open()
     s.shows(s.new)
     s.usable()
     assert s.page.evaluate("document.documentElement.style.cursor") == ""
     assert s.page.evaluate("sessionStorage.length") == 0 and s.kept() == s.new
 
 
-def test_a_page_that_waits_asks_the_server_for_nothing_else(new_page, base_url, hold):
+def test_a_page_that_waits_asks_the_server_for_nothing_else(new_page, base_url, hold, shut):
     """Setup checks the login, the write access and the columns as it loads, and some answers are saved."""
     s = Settings(new_page, base_url, "setup")
-    hold(1.5)
+    hold(shut)
     s.edit()
     posts = []
-    s.page.on("request", lambda r: posts.append(r.url.split("/api/")[1]) if r.method == "POST" else None)
+    s.page.on("request", lambda r: posts.append(
+        (r.url.split("/api/")[1], r.headers.get(saves.HEADER.lower(), "").split(" ")[0])) if r.method == "POST" else None)
     s.reload()
     s.page.wait_for_timeout(1000)
-    # The browser may not report the save sent on the way out.
-    assert posts in (["settled"], ["save", "settled"])
+    # The leaving page's own saves are not this page's: one or two, and the browser may not report the last.
+    left = s.page.evaluate("JSON.parse(sessionStorage.getItem('fcLeftSave')).page")
+    assert [name for name, page in posts if page != left] == ["settled"]
+    shut.open()
     s.shows(s.new)
 
 
@@ -255,7 +258,7 @@ def test_a_note_about_a_save_an_earlier_server_answered_is_dropped(new_page, bas
     assert s.shown() == s.new and s.page.evaluate("sessionStorage.length") == 0
 
 
-def _deliver_late(s, ms):
+def _deliver_late(s, ms, meanwhile=lambda: None):
     """The next page is drawn at once and reaches the browser ``ms`` later."""
     drawn = []
 
@@ -263,6 +266,7 @@ def _deliver_late(s, ms):
         if drawn:
             return route.fallback()
         drawn.append(route.fetch())
+        meanwhile()
         s.page.wait_for_timeout(ms)
         route.fulfill(response=drawn[0])
 
@@ -270,16 +274,16 @@ def _deliver_late(s, ms):
 
 
 @pytest.mark.parametrize("screen", SCREENS)
-def test_a_second_reload_that_overlaps_the_answer_keeps_the_change(new_page, base_url, hold, screen):
+def test_a_second_reload_that_overlaps_the_answer_keeps_the_change(new_page, base_url, hold, shut, screen):
     """The waiting page is answered while its replacement is on its way, so the browser drops its
     own reload. No ``evaluate`` before the second reload: it counts as a person's click and hides this."""
     s = Settings(new_page, base_url, screen)
-    hold(1.5)
+    hold(shut)
     s.edit()
     s.reload()
     s.page.wait_for_load_state("load")
     s.page.wait_for_timeout(300)
-    _deliver_late(s, 1800)
+    _deliver_late(s, 1800, shut.open)
     s.reload()
     s.shows(s.new)
     s.usable()
@@ -309,9 +313,9 @@ def test_a_save_still_running_is_waited_for_when_the_change_after_it_is_refused(
     assert load()["project"] == "synthetic-project" and prefs.load()["thousand_sep"] == "comma"
 
 
-def test_a_page_still_arriving_cannot_be_used_either(new_page, base_url, hold):
+def test_a_page_still_arriving_cannot_be_used_either(new_page, base_url, hold, shut):
     s = Settings(new_page, base_url, "preferences")
-    hold(2)
+    hold(shut)
     s.edit()
 
     def unfinished(route):
@@ -319,12 +323,17 @@ def test_a_page_still_arriving_cannot_be_used_either(new_page, base_url, hold):
         route.fulfill(response=answer, body=answer.text().replace("</body>", "<script src='/slow.js'></script></body>"))
 
     s.page.route(s.url, unfinished)
-    s.page.route("**/slow.js", lambda route: (s.page.wait_for_timeout(1000), route.fulfill(body="")))
+    scripts = []
+    s.page.route("**/slow.js", lambda route: scripts.append(route))
     s.reload()
-    s.page.locator("#week_start").wait_for()
-    s.page.wait_for_timeout(100)
-    state = s.page.evaluate("[document.readyState, document.querySelector('.app').inert]")
-    assert state == ["loading", True]
+    s.page.wait_for_function("""() => { const app = document.querySelector(".app");
+      return document.readyState === "loading" && app && app.inert; }""")
+    for _ in range(100):
+        if scripts:
+            break
+        s.page.wait_for_timeout(50)
+    scripts[0].fulfill(body="")
+    shut.open()
     s.page.unroute_all(behavior="wait")
     s.shows(s.new)
 
@@ -379,7 +388,10 @@ def login(monkeypatch):
 @pytest.mark.parametrize("project,kept", [("other-project", "other-project"), ("denied-project", "synthetic-project")])
 def test_a_project_not_checked_yet_is_checked_before_it_is_saved(new_page, base_url, login, project, kept):
     s = Settings(new_page, base_url, "setup")
-    s.page.locator("#project").fill(project)
+    # The check is asked and never answered, so the page leaves without a verdict however late it goes.
+    s.page.route("**/api/job_access", lambda route: None, times=1)
+    with s.page.expect_request("**/api/job_access"):
+        s.page.locator("#project").fill(project)
     s.reload()
     s.page.wait_for_function(
         "v => { const el = document.querySelector('#project'); return el && el.value === v; }", arg=kept)
@@ -416,12 +428,11 @@ def test_no_connection_detail_is_put_in_browser_storage(new_page, base_url, hold
 
 
 @pytest.mark.parametrize("screen", SCREENS)
-def test_a_save_that_comes_too_late_is_said_and_changes_nothing(new_page, base_url, hold, monkeypatch, screen):
+def test_a_save_that_comes_too_late_is_said_and_changes_nothing(
+        new_page, base_url, hold, shut, monkeypatch, screen):
     monkeypatch.setattr(saves, "ARRIVE_S", 0.3)
     s = Settings(new_page, base_url, screen)
-
-    late = asyncio.Event()
-    hold(lambda: asyncio.wait_for(late.wait(), 20))
+    hold(shut)
     s.edit()
     s.reload()
     s.page.wait_for_function("() => { const el = document.querySelector('#status'); return el && el.classList.contains('fail'); }")
@@ -429,7 +440,7 @@ def test_a_save_that_comes_too_late_is_said_and_changes_nothing(new_page, base_u
     assert s.shown() == s.old
     s.page.locator("#status").wait_for()
     assert s.page.locator("#status").inner_text().startswith("Could not save ")
-    late._loop.call_soon_threadsafe(late.set)
+    shut.open()
     s.page.wait_for_timeout(500)
     assert s.kept() == s.old  # before the next edit, which would write it back
     s.edit_another()
