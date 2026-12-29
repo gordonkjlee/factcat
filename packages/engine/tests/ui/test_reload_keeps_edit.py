@@ -55,13 +55,14 @@ def fake_warehouse(monkeypatch):
 
 @pytest.fixture()
 def hold(monkeypatch):
-    """``hold(seconds, ...)``: each next save waits that long inside the app before it is written."""
-    waits: list[float] = []
+    """``hold(seconds, ...)``: each next save waits that long inside the app before it is written.
+    ``hold(shut)``: every save from here on waits for that."""
+    waits: list = []
     real = app_main._reports_call
 
     async def slow(request, action):
         if request.url.path.endswith("/save") and waits:
-            await asyncio.sleep(waits.pop(0))
+            await (waits[0]() if callable(waits[0]) else asyncio.sleep(waits.pop(0)))
         return await real(request, action)
 
     monkeypatch.setattr(app_main, "_reports_call", slow)
@@ -127,10 +128,10 @@ def test_an_edit_reloaded_at_once_shows_and_the_next_edit_keeps_it(new_page, bas
 
 
 @pytest.mark.parametrize("screen", SCREENS)
-def test_the_page_waits_for_the_edit_before_it_can_be_used(new_page, base_url, hold, screen):
+def test_the_page_waits_for_the_edit_before_it_can_be_used(new_page, base_url, hold, shut, screen):
     s = _open(new_page, base_url, screen)
     page = s.page
-    hold(1.5, 1.5)
+    hold(shut)
     pick(page, PICK[screen], "workspace_created")
     _reload(page)
     page.wait_for_load_state("load")
@@ -143,6 +144,7 @@ def test_the_page_waits_for_the_edit_before_it_can_be_used(new_page, base_url, h
     assert page.is_checked("#include_current") is before
     # Reloading again while it waits loses nothing either.
     _reload(page)
+    shut.open()
     _shows(page, PICK[screen], "workspace_created")
     _ready(page)
     assert KEPT[screen](load()) == "workspace_created" and s.errors == []
@@ -209,15 +211,16 @@ def test_a_refused_pages_late_save_does_not_undo_the_next_edit(new_page, base_ur
     """Mutation: ``page_before`` not posted -> red."""
     s = _open(new_page, base_url, "funnel")
     page, sel = s.page, PICK["funnel"]
-    real, calls = app_main._reports_call, []
+    real, left = app_main._reports_call, []
 
     async def odd(request, action):
         if request.url.path.endswith("/funnel/save"):
-            calls.append(1)
-            if len(calls) == 1:  # the leaving page's own last save: late
-                await asyncio.sleep(4)
-            elif len(calls) == 2:  # its form from the reloaded page: refused
+            body = await request.json()
+            left[:] = left or [body[reports.PAGE_KEY]]
+            if body.get(reports.PAGE_LEFT_KEY):  # its form from the reloaded page: refused
                 return HTMLResponse("gone", status_code=502)
+            if body[reports.PAGE_KEY] == left[0]:  # the leaving page's own saves: late
+                await asyncio.sleep(4)
         return await real(request, action)
 
     monkeypatch.setattr(app_main, "_reports_call", odd)
@@ -302,7 +305,7 @@ def test_revert_straight_after_an_edit_stays_reverted(new_page, base_url, monkey
     assert KEPT["funnel"](load()) == "signup_completed"
 
 
-def test_a_refused_edit_is_said_and_leaves_what_is_kept(new_page, base_url, monkeypatch):
+def test_a_refused_edit_is_said_and_leaves_what_is_kept(new_page, base_url, monkeypatch, hold, shut):
     s = _open(new_page, base_url, "funnel")
     page, sel = s.page, PICK["funnel"]
 
@@ -310,8 +313,11 @@ def test_a_refused_edit_is_said_and_leaves_what_is_kept(new_page, base_url, monk
         raise reports.ReportsWriteError("The file is read-only.")
 
     monkeypatch.setattr(reports, "_save_mapping", refuse)
+    # A refusal the leaving page has already shown is not said again.
+    hold(shut)
     pick(page, sel, "workspace_created")
     _reload(page)
+    shut.open()
     page.wait_for_function("() => document.querySelector('#status.fail')")
     page.locator("#status").wait_for()  # it fades in: no text until then
     assert page.inner_text("#status") == "The file is read-only."
@@ -325,14 +331,16 @@ def test_a_refused_edit_is_said_and_leaves_what_is_kept(new_page, base_url, monk
     assert KEPT["funnel"](load()) == "invoice_paid" and s.errors == []
 
 
-def test_an_edit_does_not_go_onto_a_report_another_tab_opened(new_page, base_url):
+def test_an_edit_does_not_go_onto_a_report_another_tab_opened(new_page, base_url, hold, shut):
     s = _open(new_page, base_url, "funnel")
     page, sel = s.page, PICK["funnel"]
     page.click("#report-save")
     _wait_state(page, "Saved ")
+    hold(shut)
     pick(page, sel, "workspace_created")
     other = reports.save_current("funnel", {**MAPPING, "funnel_window_days": 14}, "Elsewhere", as_new=True)
     _reload(page)
+    shut.open()
     page.wait_for_function("() => document.querySelector('#status.fail')")
     page.locator("#status").wait_for()  # it fades in: no text until then
     assert page.inner_text("#status") == reports.MOVED_ON
@@ -342,10 +350,19 @@ def test_an_edit_does_not_go_onto_a_report_another_tab_opened(new_page, base_url
 def test_typing_a_number_is_kept_through_a_reload_and_not_saved_on_every_key(new_page, base_url, hold):
     s = _open(new_page, base_url, "funnel")
     page = s.page
-    s.saves.clear()
+    # On a slow machine the keys can be far enough apart for a save between them, so what is
+    # checked is how long after the last key a save goes, not that there is none.
+    page.evaluate("""() => { window.__waited = [];
+      let typed = 0;
+      document.addEventListener("input", () => { typed = performance.now(); }, true);
+      const send = window.fetch;
+      window.fetch = (...args) => {
+        if (String(args[0]).endsWith("/funnel/save")) window.__waited.push(Math.round(performance.now() - typed));
+        return send(...args);
+      }; }""")
     page.click("#window_days", click_count=3)
     page.keyboard.type("125", delay=60)
-    assert s.saves == []
+    assert [ms for ms in page.evaluate("window.__waited") if ms < 390] == []
     hold(0.6)
     _reload(page)
     _shows(page, "#window_days", "125")
