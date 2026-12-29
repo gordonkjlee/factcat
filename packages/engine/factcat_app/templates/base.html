@@ -155,12 +155,14 @@
     }
     @media (forced-colors: active) { button { border: 1px solid ButtonText; padding: calc(0.5rem - 1px) calc(0.9rem - 1px); } }
     /* Forced colours paint out the fill or shadow that marks the current screen and a pressed button. The ring is
-       not the control's own outline, which would replace its focus ring. A pressed link has lost its underline. */
+       not the control's own outline, which would replace its focus ring, and it steps inside that one.
+       A pressed link needs none: it has lost its underline. */
     @media (forced-colors: active) {
-      .rail-item.active, button[aria-pressed="true"]:not(.linkish) { position: relative; }
-      .rail-item.active::after, button[aria-pressed="true"]:not(.linkish)::after {
+      :is(.rail-item.active, button[aria-pressed="true"]:not(.linkish)) { position: relative; }
+      :is(.rail-item.active, button[aria-pressed="true"]:not(.linkish))::after {
         content: ""; position: absolute; inset: 0; border: 2px solid; border-radius: inherit;
       }
+      :is(.rail-item.active, button[aria-pressed="true"]:not(.linkish)):focus-visible::after { inset: 3px; }
     }
     button.secondary { background: var(--fc-snow); color: var(--fc-ink); border: 1px solid var(--fc-line); }
     code.fc-sql {

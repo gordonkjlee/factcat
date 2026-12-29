@@ -15,7 +15,7 @@ Mutations that must fail:
 - the system's colours given to every element (``html[data-theme]``) -> test_the_page_keeps_the_browsers_own_repaint
 - no outline on a type-to-filter list's highlighted row -> test_the_highlighted_row_of_a_list_shows
 - no ring on the rail's current screen, or on a pressed button -> test_the_chosen_one_shows
-- the ring drawn as the control's own outline -> test_focus_on_the_chosen_one_still_shows
+- the ring drawn as the control's own outline, or left over the focus ring -> test_focus_on_the_chosen_one_still_shows
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -291,8 +292,8 @@ def test_the_marks_beside_the_charts_show(new_page, base_url, system, theme):
     assert errors == []
 
 
-# How many pixels in from each edge of a box, at its middle, stand out from the page's background.
-_DEPTHS = r"""async (shot) => {
+# Which of the eight pixels in from each edge of a box, at its middle, stand out from the page's background.
+_SIDES = r"""async (shot) => {
   const img = new Image();
   img.src = "data:image/png;base64," + shot;
   await img.decode();
@@ -300,16 +301,21 @@ _DEPTHS = r"""async (shot) => {
   g.drawImage(img, 0, 0);
   const s = fcSeen, ground = s.system("Canvas"), w = img.width, h = img.height, mx = w >> 1, my = h >> 1;
   const seen = (x, y) => s.contrast([...g.getImageData(x, y, 1, 1).data].slice(0, 3), ground) >= 3;
-  const depth = (at) => { let n = 0; while (n < 6 && seen(...at(n))) n += 1; return n; };
-  return [depth((n) => [mx, n]), depth((n) => [w - 1 - n, my]), depth((n) => [mx, h - 1 - n]), depth((n) => [n, my])];
+  const side = (at) => [0, 1, 2, 3, 4, 5, 6, 7].map((n) => (seen(...at(n)) ? "#" : ".")).join("");
+  return [side((n) => [mx, n]), side((n) => [w - 1 - n, my]), side((n) => [mx, h - 1 - n]), side((n) => [n, my])];
 }"""
 
 
-def _depths(page, box):
-    """The mark along each side (top, right, bottom, left) of ``box``, in pixels, as painted."""
+def _sides(page, box):
+    """Each side (top, right, bottom, left) of ``box`` as painted, read inwards: ``##......`` is a 2px edge."""
     x, y = round(box["x"]), round(box["y"])
     clip = {"x": x, "y": y, "width": round(box["x"] + box["width"]) - x, "height": round(box["y"] + box["height"]) - y}
-    return page.evaluate(_DEPTHS, base64.b64encode(page.screenshot(clip=clip)).decode())
+    return page.evaluate(_SIDES, base64.b64encode(page.screenshot(clip=clip)).decode())
+
+
+def _depths(page, box):
+    """How deep the mark at each side of ``box`` is, in pixels."""
+    return [len(side) - len(side.lstrip("#")) for side in _sides(page, box)]
 
 
 def _plain_page(new_page, base_url, path, theme, system):
@@ -385,12 +391,14 @@ def test_the_chosen_one_shows(new_page, base_url, system, theme, what):
 @pytest.mark.parametrize("what", ["rail, a report", "retention, first half", "wording", "clock"])
 @pytest.mark.parametrize("system", ["light", "dark"])
 def test_focus_on_the_chosen_one_still_shows(new_page, base_url, system, what):
-    """The ring is not the control's outline, so the browser's focus ring is drawn as well."""
+    """The browser's focus ring keeps the edge; a gap; then the ring that says chosen."""
     page, errors, chosen, _other = _chosen(new_page, base_url, what, "light", system)
-    rest = chosen.evaluate("(el) => getComputedStyle(el).outlineStyle")
+    rest = _sides(page, chosen.bounding_box())
     page.keyboard.press("Tab")
     chosen.focus()
     got = chosen.evaluate("(el) => [el.matches(':focus-visible'), getComputedStyle(el).outlineStyle]")
-    assert rest == "none" and got == [True, "auto"], (rest, got)
-    assert min(_depths(page, chosen.bounding_box())) >= 2
+    assert got == [True, "auto"], got
+    focused = _sides(page, chosen.bounding_box())
+    assert all(side.startswith("##") and "#.#" not in side for side in rest), rest
+    assert all(re.match(r"#?\.{2,}##\.", side) for side in focused), focused
     assert errors == []
