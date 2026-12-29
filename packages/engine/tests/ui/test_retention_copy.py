@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from .test_report_layout import COLUMNS, Screen
+from .test_report_layout import COLUMNS, Screen, _Fake
 
 pytestmark = pytest.mark.ui
 pytest.importorskip("playwright.sync_api")
@@ -85,3 +85,64 @@ def test_the_toolbar_reads_in_plain_words(new_page, base_url):
     assert page.inner_text("#retained-mode-label") == "Comes back"
     assert [page.inner_text("#mode-on"), page.inner_text("#mode-after")] == ["In that period", "Or later"]
     assert "Started in" in page.inner_text(".results-toolbar")
+
+
+SNOWFLAKE = {"kind": "snowflake", "account": "acme-demo", "user": "ANALYST", "warehouse": "DEMO_WH",
+             "private_key_path": "rsa_key.p8", "database": "ANALYTICS", "schema": "MARTS", "table": "ANALYTICS.MARTS.EVENTS"}
+CONDITION = {"mode": "sql", "event": "", "filters": [], "sql": "period_index <= 2"}
+
+
+@pytest.fixture()
+def asked(monkeypatch) -> list[str]:
+    """Every statement that reaches the warehouse."""
+    sent: list[str] = []
+
+    class Heard(_Fake):
+        def run(self, sql, dry_run=False, **kw):
+            sent.append(sql)
+            return super().run(sql, dry_run=dry_run, **kw)
+
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: Heard(kind))
+    return sent
+
+
+@pytest.mark.parametrize("saved_report", [False, True])
+@pytest.mark.parametrize("kind", ["bigquery", "snowflake"])
+def test_a_name_the_table_also_has_is_refused_in_the_page(new_page, base_url, asked, kind, saved_report):
+    """The reason stands under the cat without backticks and, with the chart
+    closed, in the form's error line with the name set as code. The warehouse is
+    never asked. Mutations: skip the app's check, or put the reason under the cat
+    without ``unmarked`` -> red."""
+    column = {"name": "PERIOD_INDEX" if kind == "snowflake" else "period_index", "type": "NUMERIC"}
+    s = Screen(new_page, base_url, "retention", columns=COLUMNS + [column],
+               retention_return=CONDITION, **(SNOWFLAKE if kind == "snowflake" else {}))
+    page = s.page
+    if saved_report:
+        page.click("#report-save")
+        page.wait_for_function("() => document.getElementById('report-state').textContent.startsWith('Saved ')")
+        s.open()
+        assert page.inner_text("#report-state").startswith("Saved ")
+    assert page.evaluate("typeof unmarked") == "function"
+    page.click("#run")
+    under_cat = page.locator("#empty-copy")
+    under_cat.get_by_text("cannot tell which of the two you mean").wait_for()
+    text = under_cat.text_content()
+    assert text.startswith("This table has its own column called period_index, and your condition")
+    assert text.endswith("then pick the view in Setup.") and "`" not in text
+    page.click('.pane-toggle[data-pane="chart"]')
+    page.click("#run")
+    error = page.locator("#error")
+    error.locator("code").first.wait_for()
+    assert error.text_content() == text
+    assert error.locator("code.fc-sql").all_text_contents() == ["period_index"] * 2
+    assert asked == [] and s.errors == []
+
+
+@pytest.mark.parametrize("kind", ["bigquery", "snowflake"])
+@pytest.mark.parametrize("columns", [[], COLUMNS], ids=["empty", "old"])
+def test_a_list_without_the_column_leaves_the_refusal_to_the_warehouse(new_page, base_url, asked, kind, columns):
+    s = Screen(new_page, base_url, "retention", retention_return=CONDITION,
+               **{**(SNOWFLAKE if kind == "snowflake" else {}), "columns": columns})
+    s.run()
+    assert any("period_index <= 2" in sql for sql in asked)
+    assert s.errors == []

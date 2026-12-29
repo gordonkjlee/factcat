@@ -31,8 +31,10 @@ from factcat.warehouses import (
     is_missing_relation,
 )
 from factcat.warehouses.bigquery import DEFAULT_MAXIMUM_BYTES_BILLED
+from factcat.warehouses.snowflake import _ident_key as sf_ident_key
 from factcat.warehouses.snowflake import passphrase_from_env
 from factcat._emit import transpile
+from factcat.retention import derived_names_used
 from factcat.dialects import (
     as_text,
     create_or_replace_relation,
@@ -218,18 +220,24 @@ def classify_unix_epoch(values: list[Any]) -> str:
     return "seconds"
 
 
+def _setup_columns(form: dict[str, Any]) -> list[Any]:
+    """Setup's saved column list. A report page does not post it."""
+    from factcat_app.config import load as load_cfg
+
+    cols = form.get("columns")
+    if not isinstance(cols, list) or not cols:
+        cols = load_cfg().get("columns") or []
+    return cols
+
+
 def _event_time_is_unix(form: dict[str, Any]) -> bool:
     from factcat_app.catalog import type_sets
-    from factcat_app.config import load as load_cfg
 
     name = str(form.get("event_time") or "").strip()
     if not name:
         return False
-    cols = form.get("columns")
-    if not isinstance(cols, list) or not cols:
-        cols = load_cfg().get("columns") or []
     typ = ""
-    for col in cols:
+    for col in _setup_columns(form):
         if str(col.get("name") or "") == name:
             typ = str(col.get("type") or "").upper()
             break
@@ -3991,6 +3999,24 @@ RETENTION_COPY = {
     "mode_event": "Comes back",
     "mode_sql": "Counts",
 }
+# What each name `retained` may use means, where the table has a column called the same.
+_DERIVED_MEANING = {
+    "offset_days": "how many days a row is after the start",
+    "period_index": "which period a row falls in",
+    "within_period_offset": "how many days into its period a row falls",
+}
+_NAME_TAKEN_SQL = (
+    "This table has its own column called `{name}`, and your condition under "
+    f"\u201c{RETENTION_RETAINED_SQL}\u201d uses that name. Here `{{name}}` means {{meaning}}, "
+    "so Factcat cannot tell which of the two you mean. "
+)
+_NAME_TAKEN_FILTER = (
+    f"Your filter under \u201c{RETENTION_RETAINED}\u201d uses this table's own column called "
+    "`{name}`. Retention already uses that name for {meaning}, so the filter cannot use it. "
+)
+_NAME_TAKEN_FIX = (
+    "Create a view of the table where that column has another name, then pick the view {where}."
+)
 
 
 def retention_source(form: dict[str, Any]) -> dict[str, Any]:
@@ -4201,6 +4227,33 @@ def _retention_card(
     return pred
 
 
+def _refuse_taken_name(retained: str, card: dict[str, Any], sf: dict[str, Any], mode: str) -> None:
+    """Say it in words before the warehouse refuses a name that is both the
+    table's column and one of Retention's own."""
+    used = derived_names_used(retained)
+    if not used:
+        return
+    listed = sf["columns"] if mode == "table" else _setup_columns(sf)
+    columns = {str(c.get("name") or "") for c in listed if isinstance(c, dict)}
+    if form_kind(sf) == "snowflake":
+        # The list holds stored names, and there a lower-case one is another name.
+        taken = {name for name in used if sf_ident_key(name) in columns}
+    else:
+        taken = {name for name in used if name in {c.lower() for c in columns}}
+    text = _NAME_TAKEN_SQL
+    if _retention_card_mode(card) != "sql":
+        text = _NAME_TAKEN_FILTER
+        # A picked column is always the table's, but its bare name would be read as ours.
+        picked = {str(f.get("column") or "").strip().lower() for f in card.get("filters") or []}
+        taken |= picked.intersection(used)
+    for name in used:
+        if name in taken:
+            where = "under Another table" if mode == "table" else "in Setup"
+            raise ValueError(
+                (text + _NAME_TAKEN_FIX).format(name=name, meaning=_DERIVED_MEANING[name], where=where)
+            )
+
+
 def _retention_entry_column(
     form: dict[str, Any], sf: dict[str, Any], event_time: str
 ) -> str:
@@ -4267,6 +4320,7 @@ def retention_spec_from_form(form: dict[str, Any]) -> RetentionSpec:
         f"Pick what brings {retention_entity_one(form)} back.",
         sf,
     )
+    _refuse_taken_name(retained or "", ret_card, sf, src["mode"])
     rf = _report_range_form(sf, "retention_range")
     kind = _instant_kind(_event_time_kind(sf))
     grouping = retention_grouping(form)

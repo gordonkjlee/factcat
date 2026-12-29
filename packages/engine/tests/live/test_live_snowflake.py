@@ -19,9 +19,10 @@ from pathlib import Path
 
 import pytest
 
+from factcat import RetentionSpec, retention_sql
 from factcat._emit import elapsed_days, transpile
 from factcat.dialects import splice_elapsed_operands, splice_placeholders
-from factcat.warehouses import is_missing_relation
+from factcat.warehouses import AdapterError, is_missing_relation
 from factcat.warehouses.snowflake import SnowflakeAdapter, _open_connection, list_columns, table_stats
 from factcat_app.layout import job_access_from_form, write_access_from_form
 from factcat_app.query import (
@@ -710,3 +711,35 @@ def test_a_date_entry_is_midnight_utc_whatever_the_session_zone(adapter, session
         ctx.close()
     # 20 hours, 27 hours, and 23 hours (01:00 at +02:00 is 23:00 UTC).
     assert got == [0, 1, 0], sql
+
+
+OWN_NAMES = ("offset_days", "period_index", "within_period_offset")
+
+
+@pytest.mark.parametrize("on_or_after", [False, True])
+@pytest.mark.parametrize("used", ["", *OWN_NAMES])
+def test_retention_on_a_table_with_our_column_names(adapter, used, on_or_after):
+    """One account that starts on 1 Jan and returns on day 8, on made-up rows
+    whose own columns carry all three names and always say 2."""
+    own = ", ".join(f"2 AS {name}" for name in OWN_NAMES)
+    rows = " UNION ALL ".join(
+        f"SELECT 'a' AS account, '{ev}' AS ev, TIMESTAMP '2026-01-{day} 00:00:00' AS ts, {own}"
+        for ev, day in (("start", "01"), ("back", "09"))
+    )
+    spec = RetentionSpec(
+        table=f"({rows}) AS p",
+        entity="account",
+        entity_time="ts",
+        event_time="ts",
+        period_days=7,
+        n_periods=2,
+        retained="ev = 'back'" + (f" AND {used} >= 0" if used else ""),
+        on_or_after=on_or_after,
+    )
+    sql = retention_sql(spec, dialect="snowflake")
+    if used:
+        with pytest.raises(AdapterError, match="(?i)ambiguous"):
+            adapter.run(sql)
+        return
+    kept = [int(r["retained_entities"]) for r in adapter.run(sql).rows]
+    assert kept == ([1, 1, 0] if on_or_after else [0, 1, 0])

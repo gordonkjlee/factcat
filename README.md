@@ -86,6 +86,12 @@ print(retention_sql(spec, dialect="snowflake"))
 columns: `offset_days`, `period_index`, and `within_period_offset`. A five-day dunning
 window is `within_period_offset <= 5`. That is the whole idea.
 
+If your table already has a column with one of these names, everything works as long as
+`retained` does not use that name. If it does, the query is refused as ambiguous. To use
+your own column in `retained`, give it another name in `table`, for example
+`(SELECT *, period_index AS billing_period FROM payments) AS p`, and write
+`billing_period`. To use ours, `table` must not carry your column under the old name.
+
 The 35 days in the definition are two things: a bill every 30 days, and 5 days of grace to
 collect it. The grace belongs in `retained`, not in `period_days`, because it does not move
 the next bill. With `period_days=35` the periods drift away from the bills: the day-60
@@ -768,6 +774,16 @@ same pull request:
 
 ```bash
 cd packages/engine && python -m pytest -m shots tests/ui/test_readme_screenshots.py
+```
+
+The default run also leaves out the ClickHouse check, which runs Events, Funnel and
+Retention queries on a real ClickHouse (`chdb`, a Python package, so there is no server
+to start) and on DuckDB, and compares the rows. GitHub runs it weekly and on each release
+pull request. To run it yourself (tried on Linux):
+
+```bash
+pip install -r packages/engine/tests/requirements-clickhouse.txt
+cd packages/engine && python -m pytest -m clickhouse tests/test_clickhouse.py
 ```
 
 Three rules the code is held to, so a contribution knows what a review will ask:

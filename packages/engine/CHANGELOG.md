@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.18.0](https://github.com/gordonkjlee/factcat/compare/v0.17.0...v0.18.0) (2026-12-29)
+
+
+### Features
+
+* **app:** drop the 35-day preset from Retention's Period list ([#241](https://github.com/gordonkjlee/factcat/issues/241)) ([1f5c4a9](https://github.com/gordonkjlee/factcat/commit/1f5c4a9e650da5cb70031189fde2a97e28539492))
+
+
+### Bug Fixes
+
+* **app:** draw charts in the system's colours in Windows High Contrast ([#244](https://github.com/gordonkjlee/factcat/issues/244)) ([163683d](https://github.com/gordonkjlee/factcat/commit/163683d790c2f1547c7d5846df6c56a0ea6785ba))
+* **app:** keep the line colours and their marks in Windows High Contrast ([#236](https://github.com/gordonkjlee/factcat/issues/236)) ([56e6bf3](https://github.com/gordonkjlee/factcat/commit/56e6bf300a953a531f452bfe7f6350b917b4ccff))
+* **app:** start an hourly range on the hour ([#243](https://github.com/gordonkjlee/factcat/issues/243)) ([0bfdff5](https://github.com/gordonkjlee/factcat/commit/0bfdff5fda17ba22f567c1a7e2c953890f720a1a))
+* **engine:** count only real returns in retention on ClickHouse ([#234](https://github.com/gordonkjlee/factcat/issues/234)) ([d0a15b4](https://github.com/gordonkjlee/factcat/commit/d0a15b495abf044b3e71123272accf6bea17741e))
+* **engine:** make breakdowns right on ClickHouse ([#245](https://github.com/gordonkjlee/factcat/issues/245)) ([933da44](https://github.com/gordonkjlee/factcat/commit/933da4418bef5e1df54f129aea1cfba0f9c33e99))
+
+
+### Documentation
+
+* retake the README screenshots and correct the labels the text quotes ([#235](https://github.com/gordonkjlee/factcat/issues/235)) ([21f216b](https://github.com/gordonkjlee/factcat/commit/21f216b010ffb521a495a59e7912c5911703041d))
+
 ## [0.17.0](https://github.com/gordonkjlee/factcat/compare/v0.16.0...v0.17.0) (2026-12-29)
 
 
