@@ -18,7 +18,10 @@ Internal join keys are prefixed ``fc_`` so that a caller whose source table
 happens to contain a column called ``entity_id`` or ``cohort`` does not collide
 with the generated SQL. The three derived columns a predicate may reference -
 ``offset_days``, ``period_index`` and ``within_period_offset`` - are deliberately
-unprefixed, because they are the public API of the ``retained`` expression.
+unprefixed, because they are the public API of the ``retained`` expression. Each is
+added only when ``retained`` uses it, and nothing generated here reads one, so a
+source column of the same name is in the way only when ``retained`` names it. That
+query fails rather than choosing between the two.
 
 Each entity enters once, at its first qualifying entry over all history. The
 period clock is elapsed time from that entry: ``offset_days`` counts whole
@@ -28,9 +31,26 @@ into another period.
 
 from __future__ import annotations
 
+import sqlglot
+from sqlglot.errors import TokenError
+from sqlglot.tokens import TokenType
+
 from ._emit import GRID_RELATION, elapsed_days, floor_div, transpile_with_grid
-from .dialects import splice_elapsed_operands
+from .dialects import refuse_taken_names, splice_elapsed_operands
 from .spec import RetentionSpec
+
+DERIVED_NAMES = ("offset_days", "period_index", "within_period_offset")
+
+
+def derived_names_used(retained: str) -> tuple[str, ...]:
+    """The derived columns ``retained`` names, in any letter case. Text in quotes
+    is not a use. SQL that cannot be split into words counts as using all three."""
+    try:
+        tokens = sqlglot.tokenize(retained, read="duckdb")
+    except TokenError:
+        return DERIVED_NAMES
+    words = {t.text.lower() for t in tokens if t.token_type != TokenType.STRING}
+    return tuple(name for name in DERIVED_NAMES if name in words)
 
 
 def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
@@ -49,24 +69,28 @@ def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
     offset = elapsed_days("c.cohort_ts", "b.fc_event_ts", dialect)
     period_index = floor_div(offset, spec.period_days)
     within = f"{offset} - ({period_index}) * {spec.period_days}"
+    derived = dict(zip(DERIVED_NAMES, (offset, period_index, within)))
+    used = derived_names_used(spec.retained)
+    public = "".join(f",\n            {derived[name]} AS {name}" for name in used)
+    observed = refuse_taken_names("base", used, dialect)
 
     # The final select tests fc_hit, never an entity for NULL: ClickHouse fills
     # an unmatched LEFT JOIN row with 0 or empty text.
     if spec.on_or_after:
         # Unbounded by n_periods: a return after the last shown period still
         # counts in every period before it.
-        retained_periods = f"""SELECT fc_entity, MAX(period_index) AS fc_last_period, 1 AS fc_hit
+        retained_periods = f"""SELECT fc_entity, MAX(fc_period) AS fc_last_period, 1 AS fc_hit
         FROM observations
-        WHERE period_index >= 0
+        WHERE fc_period >= 0
           AND ({spec.retained})
         GROUP BY 1"""
         retained_join = "r.fc_last_period >= g.period_index"
     else:
-        retained_periods = f"""SELECT DISTINCT fc_entity, period_index, 1 AS fc_hit
+        retained_periods = f"""SELECT DISTINCT fc_entity, fc_period, 1 AS fc_hit
         FROM observations
-        WHERE period_index BETWEEN 0 AND {spec.n_periods}
+        WHERE fc_period BETWEEN 0 AND {spec.n_periods}
           AND ({spec.retained})"""
-        retained_join = "r.period_index = g.period_index"
+        retained_join = "r.fc_period = g.period_index"
 
     # Caller SQL (`cohort_bucket`, `cohort_where`) reads the name `cohort_ts`. It
     # is given above the MIN because ClickHouse reads an alias in WHERE as well.
@@ -109,10 +133,8 @@ def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
         SELECT
             b.*,
             c.fc_cohort,
-            {offset}       AS offset_days,
-            {period_index} AS period_index,
-            {within}       AS within_period_offset
-        FROM base b
+            {period_index} AS fc_period{public}
+        FROM {observed} b
         JOIN cohorts c ON b.fc_entity = c.fc_entity
     ),
     retained_periods AS (

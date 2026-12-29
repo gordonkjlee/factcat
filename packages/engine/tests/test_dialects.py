@@ -27,6 +27,7 @@ from factcat import (
 )
 from factcat._emit import GRID_RELATION, transpile_with_grid
 from factcat.events import shared_top_labels_sql
+from factcat.retention import DERIVED_NAMES
 from factcat.dialects import (
     as_instant,
     instant_revision,
@@ -503,6 +504,37 @@ def test_retention_elapsed_clock_uses_a_unit_every_dialect_accepts(dialect):
     for spec in (RETENTION, RETENTION_ENTRY):
         sql = retention_sql(spec, dialect=dialect).upper()
         assert "MICROSECOND" not in sql and "NANOSECOND" not in sql
+
+
+@pytest.mark.parametrize("on_or_after", [False, True])
+@pytest.mark.parametrize("dialect", SUPPORTED)
+def test_a_public_name_is_added_only_when_retained_uses_it(dialect, on_or_after, sqlglot_warnings):
+    """The step beside the caller's columns holds a derived name only if
+    ``retained`` asks for it, or a source column of that name is there twice.
+    Mutation: always add all three -> red."""
+    for used in ((), *((n,) for n in DERIVED_NAMES), DERIVED_NAMES):
+        retained = " AND ".join(["status = 'collected'", *(f"{n} >= 0" for n in used)])
+        spec = dataclasses.replace(RETENTION, retained=retained, on_or_after=on_or_after)
+        sql = " ".join(retention_sql(spec, dialect=dialect).split())
+        observed = sql.split("observations AS (", 1)[1].split("retained_periods AS (", 1)[0]
+        for name in DERIVED_NAMES:
+            assert bool(re.search(rf"\b{name}\b", observed, re.I)) == (name in used)
+        # Nothing of ours reads the public name from that step.
+        returns = sql.split("retained_periods AS (", 1)[1].split("grid AS (", 1)[0]
+        assert returns.count("period_index") == ("period_index" in used)
+        # Only these two read one of the two columns instead of refusing.
+        assert ("fc_names" in observed) == (bool(used) and dialect in ("duckdb", "clickhouse"))
+    assert sqlglot_warnings.messages == []
+
+
+def test_clickhouse_throws_on_a_name_the_table_already_has():
+    """ClickHouse picks one of the two columns and says nothing, so the query
+    tests each name it uses for a type no table can store."""
+    sql = "".join(retention_sql(RETENTION, dialect="clickhouse").split())
+    assert (
+        "FROMbaseASfc_relCROSSJOIN(SELECTtoIntervalQuarter(1)ASwithin_period_offset)"
+        "ASfc_namesWHEREthrowIf(toTypeName(within_period_offset)<>'IntervalQuarter',"
+    ) in sql
 
 
 def test_snowflake_elapsed_days_read_each_operand_through_an_epoch():

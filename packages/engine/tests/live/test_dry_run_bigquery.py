@@ -547,6 +547,37 @@ def test_retention_dry_run(kind, entry, time_of, live, sqlglot_warnings):
     _dry(live, retention_sql(spec, dialect=live.adapter.dialect), sqlglot_warnings)
 
 
+OWN_NAMES = ("offset_days", "period_index", "within_period_offset")
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("on_or_after", [False, True])
+@pytest.mark.parametrize("used", ["", *OWN_NAMES])
+def test_retention_on_a_table_with_our_column_names_dry_run(
+    kind, used, on_or_after, live, sqlglot_warnings
+):
+    """A made-up relation that has all three names: it compiles while
+    ``retained`` names none of them, and is refused as ambiguous for each."""
+    _ready(kind, live)
+    own = ", ".join(f"2 AS {name}" for name in OWN_NAMES)
+    spec = RetentionSpec(
+        table=f"(SELECT 'a' AS account, TIMESTAMP '2026-01-01 00:00:00' AS ts, {own}) AS p",
+        entity="account",
+        entity_time="ts",
+        event_time="ts",
+        period_days=7,
+        n_periods=2,
+        retained=f"{used} >= 0" if used else "account = 'a'",
+        on_or_after=on_or_after,
+    )
+    sql = retention_sql(spec, dialect=live.adapter.dialect)
+    if not used:
+        _dry(live, sql, sqlglot_warnings)
+        return
+    with pytest.raises(AdapterError, match="(?i)ambiguous"):
+        live.adapter.run(sql, dry_run=True)
+
+
 def _funnel_form(live: Any, **extra: Any) -> dict[str, Any]:
     base = {
         "funnel_steps": [{"event": PROBE_EVENT}, {"event": PROBE_EVENT}],
