@@ -13,16 +13,22 @@ Mutations that must fail:
 - a chevron left dark, Run without an edge, cohort cells repainted -> test_the_marks_beside_the_charts_show
 - Retention's legend keys in the app's slate, or not its lines' colours -> test_retentions_keys_match_their_lines_and_show
 - the system's colours given to every element (``html[data-theme]``) -> test_the_page_keeps_the_browsers_own_repaint
+- no outline on a type-to-filter list's highlighted row -> test_the_highlighted_row_of_a_list_shows
+- no ring on the rail's current screen, or on a pressed button -> test_the_chosen_one_shows
+- the ring drawn as the control's own outline, or left over the focus ring -> test_focus_on_the_chosen_one_still_shows
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
 
+from .combo import field
 from .test_report_layout import Screen, fake_warehouse  # noqa: F401 - the fixture is autouse
 from .test_volume_pane import MAPPING, _open, _run_answer
 
@@ -283,4 +289,116 @@ def test_the_marks_beside_the_charts_show(new_page, base_url, system, theme):
     assert got["others"] == "none"
     bar = [int(v) for v in got["bar"][got["bar"].index("(") + 1:got["bar"].index(")")].split(",")[:3]]
     assert "3px 0px 0px 0px inset" in got["bar"] and bar == page.evaluate("() => fcSeen.system('CanvasText')"), got["bar"]
+    assert errors == []
+
+
+# Which of the eight pixels in from each edge of a box, at its middle, stand out from the page's background.
+_SIDES = r"""async (shot) => {
+  const img = new Image();
+  img.src = "data:image/png;base64," + shot;
+  await img.decode();
+  const c = Object.assign(document.createElement("canvas"), {width: img.width, height: img.height}), g = c.getContext("2d");
+  g.drawImage(img, 0, 0);
+  const s = fcSeen, ground = s.system("Canvas"), w = img.width, h = img.height, mx = w >> 1, my = h >> 1;
+  const seen = (x, y) => s.contrast([...g.getImageData(x, y, 1, 1).data].slice(0, 3), ground) >= 3;
+  const side = (at) => [0, 1, 2, 3, 4, 5, 6, 7].map((n) => (seen(...at(n)) ? "#" : ".")).join("");
+  return [side((n) => [mx, n]), side((n) => [w - 1 - n, my]), side((n) => [mx, h - 1 - n]), side((n) => [n, my])];
+}"""
+
+
+def _sides(page, box):
+    """Each side (top, right, bottom, left) of ``box`` as painted, read inwards: ``##......`` is a 2px edge."""
+    x, y = round(box["x"]), round(box["y"])
+    clip = {"x": x, "y": y, "width": round(box["x"] + box["width"]) - x, "height": round(box["y"] + box["height"]) - y}
+    return page.evaluate(_SIDES, base64.b64encode(page.screenshot(clip=clip)).decode())
+
+
+def _depths(page, box):
+    """How deep the mark at each side of ``box`` is, in pixels."""
+    return [len(side) - len(side.lstrip("#")) for side in _sides(page, box)]
+
+
+def _plain_page(new_page, base_url, path, theme, system):
+    Path(os.environ["FACTCAT_PREFS"]).write_text(json.dumps({"theme": theme, "vocab": "plain"}), encoding="utf-8")
+    page = new_page(viewport={"width": 1440, "height": 1400}, forced_colors="active", color_scheme=system)
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(base_url + path)
+    page.wait_for_load_state("networkidle")
+    page.evaluate(_TOOLS)
+    return page, errors
+
+
+LISTS = {
+    "events": ".event-card .event-card-name",
+    "funnel": ".step:first-child .step-event",
+    "retention": "#card-start .card-pick",
+    "preferences": "#reporting_timezone",
+}
+
+
+@pytest.mark.parametrize("screen", LISTS)
+@pytest.mark.parametrize("system,theme", PALETTES)
+def test_the_highlighted_row_of_a_list_shows(new_page, base_url, system, theme, screen):
+    if screen == "preferences":
+        page, errors = _plain_page(new_page, base_url, "/preferences", theme, system)
+    else:
+        page, errors = _show(new_page, base_url, screen, theme, forced_colors="active", color_scheme=system)
+    field(page, LISTS[screen]).click()
+    for key in ("Home", "ArrowDown", "ArrowUp"):  # as it opens, then each way a key moves it
+        page.keyboard.press(key)
+        rows = page.locator(f"{LISTS[screen]} + .fc-combo.open [role=option]")
+        marked = [i for i in range(rows.count()) if "active" in (rows.nth(i).get_attribute("class") or "").split()]
+        assert len(marked) == 1 and rows.count() > 1
+        other = marked[0] - 1 if marked[0] else marked[0] + 1
+        assert min(_depths(page, rows.nth(marked[0]).bounding_box())) >= 2, (key, marked)
+        assert min(_depths(page, rows.nth(other).bounding_box())) == 0, (key, other)
+    assert errors == []
+
+
+CHOSEN = {
+    "rail, a report": ("/events", '.rail-item[href="/events"]', '.rail-item[href="/funnel"]'),
+    "rail, settings": ("/preferences", '.rail-item[href="/preferences"]', '.rail-item[href="/setup"]'),
+    "retention, first half": ("/retention", "#mode-on", "#mode-after"),
+    "retention, second half": ("/retention", "#mode-after", "#mode-on"),
+    "wording": ("/preferences", '[data-vocab="plain"].vocab-card', '[data-vocab="sql"].vocab-card'),
+    "clock": ("/preferences", '.hour-clock-btn[data-clock="24"]', '.hour-clock-btn[data-clock="12"]'),
+}
+
+
+def _chosen(new_page, base_url, what, theme, system):
+    path, chosen, other = CHOSEN[what]
+    page, errors = _plain_page(new_page, base_url, path, theme, system)
+    if what == "retention, second half":
+        page.click(chosen)
+        page.mouse.move(700, 5)
+        page.evaluate("() => document.activeElement.blur()")
+    page.locator(chosen).scroll_into_view_if_needed()
+    return page, errors, page.locator(chosen), page.locator(other)
+
+
+@pytest.mark.parametrize("what", CHOSEN)
+@pytest.mark.parametrize("system,theme", PALETTES)
+def test_the_chosen_one_shows(new_page, base_url, system, theme, what):
+    page, errors, chosen, other = _chosen(new_page, base_url, what, theme, system)
+    on, off = (_depths(page, el.bounding_box()) for el in (chosen, other))
+    # At least two pixels more on every side; the second half's own divider may add one to the other.
+    assert min(on) >= 2 and min(on) >= min(off) + 2, (on, off)
+    assert max(off) <= 1, off
+    assert errors == []
+
+
+@pytest.mark.parametrize("what", ["rail, a report", "retention, first half", "wording", "clock"])
+@pytest.mark.parametrize("system", ["light", "dark"])
+def test_focus_on_the_chosen_one_still_shows(new_page, base_url, system, what):
+    """The browser's focus ring keeps the edge; a gap; then the ring that says chosen."""
+    page, errors, chosen, _other = _chosen(new_page, base_url, what, "light", system)
+    rest = _sides(page, chosen.bounding_box())
+    page.keyboard.press("Tab")
+    chosen.focus()
+    got = chosen.evaluate("(el) => [el.matches(':focus-visible'), getComputedStyle(el).outlineStyle]")
+    assert got == [True, "auto"], got
+    focused = _sides(page, chosen.bounding_box())
+    assert all(side.startswith("##") and "#.#" not in side for side in rest), rest
+    assert all(re.match(r"#{0,2}\.{2,}##\.", side) for side in focused), focused
     assert errors == []
