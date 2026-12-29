@@ -1683,3 +1683,36 @@ def test_a_save_that_lands_after_another_report_was_saved_is_not_lost(client):
     _page_save(client, "funnel", first, "gone-to", 1, name="After", **{reports.PAGE_BEFORE_KEY: "going"})
     late = _page_save(client, "funnel", second, "going", 1, shown=mine)["report"]
     assert late["id"] == mine and reports.same_form("funnel", _stored(mine)["form"], second)
+
+
+@pytest.mark.parametrize("saved", [True, False], ids=["saved-before", "first-save"])
+@pytest.mark.parametrize("reloaded", [False, True], ids=["same-page", "reloaded"])
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_save_that_lands_after_save_then_start_new_is_older(client, kind, reloaded, saved):
+    """The newer form is in no other place by then.
+
+    Mutation: ``_replace`` saves without the page -> red.
+    Mutation: a replaced page's Save does not know the report made for it -> red."""
+    first, second = SAMPLE[kind]
+    page, shown = f"going-{kind}-{reloaded}-{saved}", ""
+    if saved:
+        shown = _page_save(client, kind, first, page, 1)["report"]["id"]
+    pages = {reports.PAGE_KEY: f"next-{page}", reports.PAGE_BEFORE_KEY: page} if reloaded else {reports.PAGE_KEY: page}
+    assert client.post("/api/reports/new", json={
+        "kind": kind, "form": second, "name": "Mine", "save_first": True, reports.SHOWN_KEY: shown, **pages}).json()["ok"]
+    blank = {key: load()[key] for key in (*REPORT_KEYS[kind], OPEN_REPORT_KEYS[kind])}
+    _page_save(client, kind, first, page, 2, shown=shown)
+    (mine,) = reports.listing()["rows"]
+    assert reports.same_form(kind, _stored(mine["id"])["form"], second)
+    assert {key: load()[key] for key in blank} == blank
+
+
+def test_a_second_save_that_lands_after_new_is_about_the_report_the_first_made(client):
+    """The page had not heard of it yet. Mutation: it looks for the report it named alone -> red."""
+    first, second = SAMPLE["funnel"]
+    _page_save(client, "funnel", first, "twice-new", 1)
+    assert client.post("/api/reports/new", json={
+        "kind": "funnel", "force": True, reports.SHOWN_KEY: "", reports.PAGE_KEY: "twice-new"}).json()["ok"]
+    _page_save(client, "funnel", second, "twice-new", 2)
+    (mine,) = reports.listing()["rows"]
+    assert reports.same_form("funnel", _stored(mine["id"])["form"], second)

@@ -202,6 +202,8 @@ def _hold_first_save(monkeypatch, shut):
 
     async def late(request, action):
         if request.url.path == "/api/reports/save":
+            # Read before the wait: a page that is gone by then takes an unread body with it.
+            await request.json()
             arrived.append(1)
             if len(arrived) == 1:
                 await shut()
@@ -239,7 +241,7 @@ def test_an_earlier_save_landing_last_does_not_undo_a_later_one(new_page, base_u
     _wait_state(page, "Unsaved changes")
     page.click("#report-save")
     _until(page, lambda: _saved(screen) == {"Mine": LATER}, "the second Save was never written")
-    assert len(answered) == 1
+    _until(page, lambda: len(answered) == 1, "the second Save was never answered")
     shut.open()
     _until(page, lambda: len(answered) == 2, "the first Save never landed")
     assert _saved(screen) == {"Mine": LATER} and KEPT[screen](load()) == LATER and s.errors == []
@@ -307,3 +309,51 @@ def test_a_cancelled_new_during_save_and_a_reload_keep_the_next_edit(new_page, b
     _kept(page, "funnel", EDIT)
     assert page.input_value("#report-name") == "Mine"
     assert _saved("funnel") == {"Mine": FIRST} and s.errors == []
+
+
+@pytest.mark.parametrize("reloaded", [False, True], ids=["same-page", "reloaded"])
+@pytest.mark.parametrize("screen", SCREENS)
+def test_save_then_start_new_is_newer_than_a_save_on_its_way(new_page, base_url, monkeypatch, shut, screen, reloaded):
+    s = _open(new_page, base_url, screen)
+    page = s.page
+    _save_as_mine(page)
+    _wait_state(page, "Saved ")
+    arrived, answered = _hold_first_save(monkeypatch, shut)
+    pick(page, PICK[screen], EDIT)
+    _wait_state(page, "Unsaved changes")
+    page.click("#report-save")
+    _until(page, lambda: arrived, "Save never arrived")
+    if reloaded:
+        _reload(page)
+        _ready(page)
+    pick(page, PICK[screen], LATER)
+    _kept(page, screen, LATER)
+    with page.expect_navigation():
+        _pick_action(page, "new")
+        page.get_by_role("button", name="Save, then start new").click()
+    assert _saved(screen) == {"Mine": LATER} and not answered
+    shut.open()
+    _until(page, lambda: answered, "the first Save never landed")
+    assert _saved(screen) == {"Mine": LATER} and not load()[config.OPEN_REPORT_KEYS[screen]]
+    _wait_state(page, "Not saved")
+    assert s.errors == []
+
+
+@pytest.mark.parametrize("screen", SCREENS)
+def test_an_edit_and_a_reload_at_once_after_a_first_save_say_nothing_untrue(new_page, base_url, hold, shut, screen):  # noqa: F811
+    """The page was drawn before the Save landed. Mutation: ``putBack`` posts no ``page_before`` -> red."""
+    s = _open(new_page, base_url, screen)
+    page, arrived = s.page, hold("/api/reports/save")
+    _save_as_mine(page)
+    _until(page, lambda: arrived, "Save never arrived")
+    _reload(page)
+    _ready(page)
+    shut.open()
+    _until(page, lambda: _saved(screen) == {"Mine": FIRST}, "Save was never written")
+    _no_timers(page)
+    pick(page, PICK[screen], EDIT)
+    _reload(page)
+    _shows(page, PICK[screen], EDIT)
+    _ready(page)
+    assert "fail" not in (page.get_attribute("#status", "class") or "")
+    _still_here(s, screen, EDIT)

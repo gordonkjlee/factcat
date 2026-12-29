@@ -1596,7 +1596,7 @@ async def api_reports_open(request: Request) -> JSONResponse:
 @app.post("/api/reports/new")
 async def api_reports_new(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
-        made = reports_mod.new_report(body.get("kind"), **_report_replace(body))
+        made = reports_mod.new_report(body.get("kind"), **_report_replace(body), page=body)
         if "ask" not in made:
             reports_mod.finish_page(body)
         return made

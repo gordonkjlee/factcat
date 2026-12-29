@@ -341,7 +341,7 @@ function fcReportStrip(opts) {
     let data = null;
     try {
       data = await post(opts.saveUrl, {
-        ...left.form, shown_report: left.report, page_id: left.page, page_left: true,
+        ...left.form, shown_report: left.report, page_id: left.page, page_before: pageBefore, page_left: true,
       });
     } catch (err) {
       /* no answer, or this page is being reloaded too: the next reload sends it again */

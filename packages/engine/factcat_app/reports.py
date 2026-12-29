@@ -779,8 +779,8 @@ def save_current(
         source = _open_report(reports, kind, cfg)
         replaced = _latest.get(page_id) == _REPLACED
         if replaced and page.get(SHOWN_KEY) is not None:
-            # What is open came after this page: its Save is about the report it named.
-            source = _of_kind(reports, kind, str(page[SHOWN_KEY]))
+            # What is open came after this page: its Save is about the report it named or had made.
+            source = _of_kind(reports, kind, str(page[SHOWN_KEY]) or _saves.get(page_id, ("", 0))[0])
         report = None if as_new else source
         if report is not None:
             saved, place = _saves.get(page_id, ("", 0))
@@ -809,7 +809,8 @@ def save_current(
         if not as_new:
             _remember(_saves, page_id, (report["id"], _place(page)))
             for one in _pages_before(page):
-                _remember(_saves, one, (report["id"], _DONE))
+                if _latest.get(one) != _REPLACED:
+                    _remember(_saves, one, (report["id"], _DONE))
         if replaced:
             return report
         opened = {OPEN_REPORT_KEYS[kind]: report["id"]}
@@ -933,11 +934,13 @@ def _replace(
     name: Any,
     force: bool,
     save_first: bool,
+    page: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     cfg = load()
     question = _question(kind, cfg, _read(), form)
     if question and save_first:
-        save_current(kind, form, name)
+        # The last Save of this page: one of its own still on the way is older.
+        save_current(kind, form, name, page={**(page or {}), PAGE_LEFT_KEY: True})
     elif question and not force:
         return {"ask": _ask(question, target)}
     source = DEFAULTS if target is None else target["form"]
@@ -971,11 +974,12 @@ def new_report(
     name: Any = "",
     force: bool = False,
     save_first: bool = False,
+    page: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A blank form on that screen, with the same question first."""
     kind = _kind(kind)
     with _lock:
-        return _replace(kind, None, form, name, force, save_first)
+        return _replace(kind, None, form, name, force, save_first, page)
 
 
 def revert(kind: str) -> dict[str, Any]:
