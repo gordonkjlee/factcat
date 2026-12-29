@@ -671,6 +671,97 @@ def test_retention_sql_from_form_compiles(kind, variant, sqlglot_warnings):
     )
 
 
+MEANS = {
+    "offset_days": "how many days a row is after the start",
+    "period_index": "which period a row falls in",
+    "within_period_offset": "how many days into its period a row falls",
+}
+FIX = "Create a view of the table where that column has another name, then pick the view "
+
+
+def _named_column_form(kind: str, source: str, column: str, **extra) -> dict:
+    """Retention on a table whose saved list holds ``column``."""
+    columns = [{"name": "amount", "type": "NUMERIC"}, {"name": column, "type": "NUMERIC"}]
+    if source == "table":
+        extra = {**_other_table(kind, columns=columns), **extra}
+    return _form(kind, project="p", location="EU", **{
+        "columns": columns if source == "setup" else [],
+        "retention_start": {"mode": "any"},
+        "retention_n_periods": 8,
+        **extra,
+    })
+
+
+def _stored(kind: str, name: str) -> str:
+    """How that warehouse lists a column its bare ``name`` resolves to."""
+    return name.upper() if kind == "snowflake" else name
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize(("source", "where"), [("setup", "in Setup."), ("table", "under Another table.")])
+@pytest.mark.parametrize("name", list(MEANS))
+def test_a_retention_name_the_table_also_has_is_refused_in_words(kind, source, where, name):
+    """Mutation: skip the app's check -> red."""
+    column = _stored(kind, name)
+    for sql in (f"{name} <= 5", f"amount > 0 AND {name.upper()} <= 5"):
+        with pytest.raises(ValueError) as err:
+            retention_sql_from_form(_named_column_form(
+                kind, source, column, retention_return={"mode": "sql", "sql": sql}))
+        assert str(err.value) == (
+            f"This table has its own column called `{name}`, and your condition under "
+            f"\u201cCounts in a period when\u201d uses that name. Here `{name}` means {MEANS[name]}, "
+            f"so Factcat cannot tell which of the two you mean. {FIX}{where}"
+        )
+    chip = {"column": column, "type": "NUMERIC", "op": "gt", "value": "1"}
+    with pytest.raises(ValueError) as err:
+        retention_sql_from_form(_named_column_form(
+            kind, source, column, retention_return={"mode": "any", "filters": [chip]}))
+    assert str(err.value) == (
+        f"Your filter under \u201cComes back when\u201d uses this table's own column called `{name}`. "
+        f"Retention already uses that name for {MEANS[name]}, so the filter cannot use it. {FIX}{where}"
+    )
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("source", ["setup", "table"])
+def test_a_retention_name_is_free_unless_both_sides_use_it(kind, source):
+    column = _stored(kind, "period_index")
+    chip = {"column": column, "type": "NUMERIC", "op": "gt", "value": "1"}
+    for extra in (
+        {"retention_return": {"mode": "any"}},
+        {"retention_return": {"mode": "sql", "sql": "amount > 0 AND within_period_offset <= 5"}},
+        {"retention_return": {"mode": "sql", "sql": "status = 'period_index'"}},
+        # The start step is read before Retention's own columns exist.
+        {"retention_return": {"mode": "any"}, "retention_start": {"mode": "any", "filters": [chip]}},
+    ):
+        assert "fc_period" in retention_sql_from_form(_named_column_form(kind, source, column, **extra))
+    # No saved list: the warehouse is the one to refuse.
+    form = _named_column_form(kind, source, column,
+                              retention_return={"mode": "sql", "sql": "period_index <= 5"})
+    form["columns"] = []
+    if source == "table":
+        form["retention_source"]["columns"] = []
+    assert "period_index <= 5" in retention_sql_from_form(form)
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_a_retention_name_is_compared_as_the_warehouse_compares_it(kind):
+    """BigQuery ignores letter case. A Snowflake column stored as ``period_index``
+    is not what a bare ``period_index`` reads there, so a condition means ours.
+    A filter picked on it would read ours too, so that is refused."""
+    condition = {"retention_return": {"mode": "sql", "sql": "period_index <= 5"}}
+    chip = {"column": "period_index", "type": "NUMERIC", "op": "gt", "value": "1"}
+    picked = {"retention_return": {"mode": "any", "filters": [chip]}}
+    if kind == "snowflake":
+        assert retention_sql_from_form(_named_column_form(kind, "setup", "period_index", **condition))
+    else:
+        for column in ("period_index", "Period_Index"):
+            with pytest.raises(ValueError, match="cannot tell which"):
+                retention_sql_from_form(_named_column_form(kind, "setup", column, **condition))
+    with pytest.raises(ValueError, match="the filter cannot use it"):
+        retention_sql_from_form(_named_column_form(kind, "setup", "period_index", **picked))
+
+
 @pytest.mark.parametrize("kind", list(ADAPTERS))
 def test_retention_estimate_gated_on_dry_run_capability(kind, monkeypatch):
     """Retention's estimate follows the capability, as Events' and Funnel's do."""

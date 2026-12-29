@@ -47,6 +47,9 @@ window functions. These constructs do not survive cleanly:
 10. **ISO week of year.** DuckDB has no ``ISOWEEK`` specifier; its ISO week is
    ``EXTRACT(WEEK)``, which sqlglot passes to BigQuery as the Sunday-based
    ``WEEK``, and ``weekofyear`` becomes a BigQuery function that does not exist.
+11. **A name two columns share.** Most engines refuse a reference to it. DuckDB
+   and ClickHouse read one of the two without an error, so there the refusal is
+   part of the query. sqlglot does not model how an engine resolves a name.
 
 Everything else is one emitter.
 """
@@ -267,6 +270,32 @@ def period_grid(n_periods: int, dialect: str) -> str:
 
     # Redshift and anything unrecognised. Correct everywhere, ugly above ~200.
     return _union_all_grid(n)
+
+
+def refuse_taken_names(relation: str, names: tuple[str, ...], dialect: str) -> str:
+    """``relation`` as a FROM item that makes the query fail if it already has a
+    column called one of ``names``, in DuckDB dialect for the transpiler.
+    Unchanged where the engine refuses such a name by itself."""
+    if not names or dialect not in ("duckdb", "clickhouse"):
+        return relation
+    if dialect == "duckdb":
+        # The bare name is ambiguous, which DuckDB refuses, only if both sides have it.
+        value = "1"
+        checks = [f"{name} IS NOT NULL" for name in names]
+    else:
+        # ClickHouse reads the left side's column. A table cannot store an
+        # Interval, so any other type means the name is the relation's own.
+        value = "toIntervalQuarter(1)"
+        checks = [
+            f"throwIf(toTypeName({name}) <> 'IntervalQuarter', "
+            f"'{name} is ambiguous: the table has its own column with that name') = 0"
+            for name in names
+        ]
+    ours = ", ".join(f"{value} AS {name}" for name in names)
+    return (
+        f"(SELECT fc_rel.* FROM {relation} AS fc_rel "
+        f"CROSS JOIN (SELECT {ours}) AS fc_names WHERE {' AND '.join(checks)})"
+    )
 
 
 UNIX_KINDS = frozenset({"unix_s", "unix_ms", "unix_us"})

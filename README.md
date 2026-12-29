@@ -86,6 +86,12 @@ print(retention_sql(spec, dialect="snowflake"))
 columns: `offset_days`, `period_index`, and `within_period_offset`. A five-day dunning
 window is `within_period_offset <= 5`. That is the whole idea.
 
+If your table already has a column with one of these names, everything works as long as
+`retained` does not use that name. If it does, the query is refused as ambiguous. To use
+your own column in `retained`, give it another name in `table`, for example
+`(SELECT *, period_index AS billing_period FROM payments) AS p`, and write
+`billing_period`. To use ours, `table` must not carry your column under the old name.
+
 The 35 days in the definition are two things: a bill every 30 days, and 5 days of grace to
 collect it. The grace belongs in `retained`, not in `period_days`, because it does not move
 the next bill. With `period_days=35` the periods drift away from the bills: the day-60
