@@ -13,8 +13,6 @@ Mutations that must fail:
   waiting for the menu not dropped -> test_no_estimate_starts_beside_a_run_that_waits_for_the_compare_menu
 - a large form is not sent again without keepalive (the retry out of ``keep``)
   -> test_run_keeps_a_form_too_large_to_send_with_keepalive
-- Run's save does not wait for a Save on its way (``saving`` out of ``run``)
-  -> test_run_after_a_save_still_on_its_way_says_nothing_untrue
 - a refused Run does not put the estimate back -> test_a_run_refused_for_its_form_still_updates_the_estimate
 """
 
@@ -185,10 +183,9 @@ def test_run_after_a_save_still_on_its_way_says_nothing_untrue(new_page, base_ur
     _no_timers(page)
     pick(page, PICK["funnel"], EDIT)
     assert _answer(page, lambda: page.click("#run"))["ok"]
-    page.wait_for_timeout(300)
-    assert [x for x in s.saves if KEPT["funnel"](x) == EDIT] == []
-    shut.open()
     _until(page, lambda: KEPT["funnel"](load()) == EDIT, "Run did not keep its form")
+    shut.open()
+    _until(page, lambda: reports.listing()["rows"], "Save was never written")
     _wait_state(page, "Unsaved changes")
     assert reports.MOVED_ON not in page.text_content("#status") and s.errors == []
 

@@ -193,6 +193,27 @@ function fcTakeLeft(kind) {
   return null;
 }
 
+// A page that goes while its Save is unanswered leaves its id, and no more, to the next one:
+// that page's saves then count as newer, and are about the report the Save makes.
+const FC_SAVING = "fcSavingPage:";
+function fcFollowMe(kind, page) {
+  try {
+    sessionStorage.setItem(FC_SAVING + kind, page);
+  } catch (err) {
+    /* storage off */
+  }
+}
+function fcTakeFollowed(kind) {
+  let page = "";
+  try {
+    page = sessionStorage.getItem(FC_SAVING + kind) || "";
+    sessionStorage.removeItem(FC_SAVING + kind);
+  } catch (err) {
+    /* storage off */
+  }
+  return page;
+}
+
 // The strip above a report: name, state, Save and the menu. `opts.form()` is
 // the page's current form and `opts.title()` the name an unnamed report takes.
 // With `opts.saveUrl` the strip keeps the page's working copy itself: each
@@ -221,7 +242,7 @@ function fcReportStrip(opts) {
   const newPageId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
   let page = newPageId();
   // The page before this one, when a save of its may still be on the way.
-  let pageBefore = "";
+  let pageBefore = fcTakeFollowed(kind);
   const now = () => performance.timeOrigin + performance.now();
   // When a save was last answered.
   let keptAt = 0;
@@ -229,6 +250,8 @@ function fcReportStrip(opts) {
   let outdated = false;
   // Saves not answered yet: until then the file may come to hold either form.
   let sending = 0;
+  // Those of them the Save button sent.
+  let saving = 0;
   // Numbers this page's saves, so one that lands late is not taken for the newest.
   let order = 0;
   // The number of the save `kept` came from: an answer to an older one says nothing.
@@ -270,15 +293,17 @@ function fcReportStrip(opts) {
     sizeName();
   }
   function body(extra) {
-    return { kind: kind, form: keepable(), ...(extra || {}) };
+    return { kind: kind, form: keepable(), ...about(), ...(extra || {}) };
+  }
+  // Which report this tab shows: the server answers about that one, whatever another tab opened.
+  function about() {
+    return { shown_report: report.id || "", page_id: page, page_before: pageBefore };
   }
   // The working copy belongs to the report this tab shows; the server refuses
   // it once another tab has put a different one there.
   async function keep(form, init) {
     ++sending;
-    const sent = {
-      ...form, shown_report: report.id || "", page_id: page, page_order: ++order, page_before: pageBefore,
-    };
+    const sent = { ...form, ...about(), page_order: ++order };
     try {
       return await post(opts.saveUrl, sent, init).catch((err) => {
         // A browser refuses to send a large body with keepalive.
@@ -352,7 +377,7 @@ function fcReportStrip(opts) {
       } else if (!data.ok && mine === gen) fcReportFail(data);
       refusal = data.ok ? "" : data.error || "";
     } else {
-      data = await post("/api/reports/state", { kind: kind, form: whole });
+      data = await post("/api/reports/state", { kind: kind, form: whole, ...about() });
     }
     if (mine === gen && data.ok) paint(data.report);
   }
@@ -375,6 +400,7 @@ function fcReportStrip(opts) {
   }
   // Closing or reloading before the next check: only a keepalive post outlives the page.
   function flush() {
+    if (saving || (pageBefore && !report.id)) fcFollowMe(kind, saving ? page : pageBefore);
     if (outdated) return;
     const form = unkept();
     if (!form) return keptAt && fcHandOver({ kind: kind, at: keptAt });
@@ -402,32 +428,40 @@ function fcReportStrip(opts) {
   // Run asks for the answer only. The form it runs is kept as any edit is, in its turn: a
   // request that wrote the form itself could land after a newer edit and undo it.
   function run(url, form) {
-    // After a Save still on its way: until it is answered this page cannot name its report.
-    saving.catch(() => {}).then(() => { if (unkept()) check(); });
+    if (unkept()) check();
     return fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...form, page_id: page }),
     });
   }
-  let saving = Promise.resolve();
-  function save(asNew) {
-    saving = saveNow(asNew);
-    return saving;
-  }
-  async function saveNow(asNew) {
-    ++gen;
-    const sent = body({ name: nameEl.value, as_new: !!asNew });
-    const data = await post("/api/reports/save", sent);
+  async function save(asNew) {
+    const mine = ++gen;
+    const sent = body({ name: nameEl.value, as_new: !!asNew, page_order: ++order });
+    const text = JSON.stringify(sent.form);
+    let data;
+    ++sending;
+    ++saving;
+    try {
+      data = await post("/api/reports/save", sent);
+    } finally {
+      --sending;
+      --saving;
+    }
     if (!data.ok) return fcReportFail(data);
-    kept = JSON.stringify(sent.form);
-    keptAt = now();
-    fcDropLeft();
+    // It carries the form as it was at the click: an edit kept since is newer.
+    if (sent.page_order > keptOrder) {
+      keptOrder = sent.page_order;
+      kept = text;
+      keptAt = now();
+      fcDropLeft();
+    }
     nameEl.value = data.report.name;
     paint(data.report);
     showToast("Saved", "saved");
     // Two reports now share a name; the field is ready for another.
     if (asNew) nameEl.select();
+    if (mine !== gen || JSON.stringify(keepable()) !== text) check();
   }
   async function rename() {
     if (!report.id || nameEl.value.trim() === report.name) return;

@@ -104,7 +104,14 @@ _deleted: dict[str, tuple[int, dict[str, Any], Any]] = {}
 # is older than what the file holds; a page its reload has written for is done.
 _latest: dict[str, float] = {}
 _LATEST_PAGES = 256
-_DONE = float("inf")
+_DONE = 1e18
+# A page whose form was replaced on purpose. Its Save, landing later, opens nothing.
+_REPLACED = float("inf")
+# What a page showed when its own Save made a report, and that report: until the answer
+# reaches it, the page still names the first.
+_made: dict[str, tuple[str, str]] = {}
+# The latest Save written over a report for each page: an earlier one landing after it is older.
+_saves: dict[str, float] = {}
 
 
 def reports_path() -> Path:
@@ -192,9 +199,23 @@ def _need(reports: list[dict[str, Any]], report_id: Any) -> dict[str, Any]:
     return report
 
 
-def _open_report(reports: list[dict[str, Any]], kind: str, cfg: dict[str, Any]) -> dict[str, Any] | None:
-    report = _find(reports, cfg.get(OPEN_REPORT_KEYS[kind]))
+def _of_kind(reports: list[dict[str, Any]], kind: str, report_id: Any) -> dict[str, Any] | None:
+    report = _find(reports, report_id)
     return report if report is not None and report["kind"] == kind else None
+
+
+def _open_report(reports: list[dict[str, Any]], kind: str, cfg: dict[str, Any]) -> dict[str, Any] | None:
+    return _of_kind(reports, kind, cfg.get(OPEN_REPORT_KEYS[kind]))
+
+
+def _shown_by(page: dict[str, Any], open_id: str) -> str:
+    """The report a page is about: the one it names, or the open one if the page's own
+    Save just made that. A caller that names none means the open one."""
+    if page.get(SHOWN_KEY) is None:
+        return open_id
+    shown = str(page[SHOWN_KEY])
+    made = [_made.get(str(page.get(key) or "")) for key in (PAGE_KEY, PAGE_BEFORE_KEY)]
+    return open_id if (shown, open_id) in made else shown
 
 
 def _name(report: dict[str, Any]) -> str:
@@ -570,18 +591,28 @@ def state(
     cfg: dict[str, Any] | None = None,
     form: dict[str, Any] | None = None,
     user: dict[str, Any] | None = None,
+    page: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """What the strip says: not saved, saved, or changed since. ``form`` is
-    the form in front of the user where the page has not written it yet."""
+    the form in front of the user where the page has not written it yet. ``page``
+    names the report that tab shows: the answer is about that one, never about
+    one another tab opened."""
     kind = _kind(kind)
     cfg = load() if cfg is None else cfg
     user = prefs_mod.load() if user is None else user
     try:
-        report = _open_report(_read(), kind, cfg)
+        reports = _read()
     except ReportsUnreadable as exc:
         out = _describe(kind, None, False, user)
         out.update(error=str(exc), reason=exc.cause)
         return out
+    report = _open_report(reports, kind, cfg)
+    open_id = report["id"] if report else ""
+    shown = _shown_by(page or {}, open_id)
+    if shown != open_id:
+        report = _of_kind(reports, kind, shown)
+        if shown and report is None:
+            raise ReportsError(MOVED_ON)
     working = cfg if form is None else form
     changed = report is not None and not same_form(kind, working, report["form"])
     return _describe(kind, report, changed, user)
@@ -592,19 +623,35 @@ def state(
 RIDE_ALONG = {"events": ("chart_series_colors",)}
 
 
-def _saved_from(page: str, place: float) -> None:
+def _remember(pages: dict[str, Any], page: str, value: Any) -> None:
     if not page:
         return
-    _latest.pop(page, None)
-    _latest[page] = place
-    if len(_latest) > _LATEST_PAGES:
-        del _latest[next(iter(_latest))]
+    pages.pop(page, None)
+    pages[page] = value
+    if len(pages) > _LATEST_PAGES:
+        del pages[next(iter(pages))]
+
+
+def _saved_from(page: str, place: float) -> None:
+    _remember(_latest, page, max(place, _latest.get(page, 0)))
+
+
+def _place(page: dict[str, Any]) -> float:
+    order = page.get(PAGE_ORDER_KEY)
+    return _DONE if page.get(PAGE_LEFT_KEY) is True else order if isinstance(order, int) else 0
+
+
+def _behind(page: dict[str, Any]) -> bool:
+    """A newer save of that page, or one of the page that replaced it, is already written."""
+    latest = _latest.get(str(page.get(PAGE_KEY) or ""), 0)
+    return latest > _place(page) or latest >= _DONE
 
 
 def finish_page(page: Any) -> None:
     """That page's form was replaced on purpose: a save of its still on the way is ignored."""
     with _lock:
-        _saved_from(str(page or ""), _DONE)
+        _saved_from(str(page or ""), _REPLACED)
+        _made.pop(str(page or ""), None)
 
 
 def keep_working_copy(kind: str, form: dict[str, Any]) -> dict[str, Any]:
@@ -613,22 +660,15 @@ def keep_working_copy(kind: str, form: dict[str, Any]) -> dict[str, Any]:
     says the same as the working copy; its saved time stays. Answers with
     what the strip now says."""
     kind = _kind(kind)
-    page = str(form.get(PAGE_KEY) or "")
-    left = form.get(PAGE_LEFT_KEY) is True
-    order = form.get(PAGE_ORDER_KEY)
-    place = _DONE if left else order if isinstance(order, int) else 0
     with _lock:
-        latest = _latest.get(page, 0)
-        if latest > place or latest == _DONE:
+        if _behind(form):
             return state(kind)
-        shown = form.get(SHOWN_KEY)
-        if shown is not None and str(shown) != state(kind)["id"]:
-            # Its own Save, still running at the reload, may have opened the report this form is in.
-            if left and same_form(kind, load(), form):
-                return state(kind)
-            raise ReportsError(MOVED_ON)
+        if form.get(SHOWN_KEY) is not None:
+            open_id = state(kind)["id"]
+            if _shown_by(form, open_id) != open_id:
+                raise ReportsError(MOVED_ON)
         _save_mapping({key: form[key] for key in REPORT_KEYS[kind] if form.get(key) is not None})
-        _saved_from(page, place)
+        _saved_from(str(form.get(PAGE_KEY) or ""), _place(form))
         _saved_from(str(form.get(PAGE_BEFORE_KEY) or ""), _DONE)
         _ride_along(kind)
         return state(kind)
@@ -707,17 +747,26 @@ def _calendar(user: dict[str, Any]) -> dict[str, Any]:
 
 
 def save_current(
-    kind: str, form: dict[str, Any] | None = None, name: Any = "", as_new: bool = False
+    kind: str,
+    form: dict[str, Any] | None = None,
+    name: Any = "",
+    as_new: bool = False,
+    page: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Save the form in front of the user: a new report the first time (or
-    when asked for one), over the open report after that."""
+    when asked for one), over the open report after that. The working copy takes
+    the form too, unless the page has saved a newer one there since."""
     kind = _kind(kind)
+    page = page or {}
+    page_id = str(page.get(PAGE_KEY) or "")
     with _lock:
         cfg = load()
         reports = _read()
         before = copy.deepcopy(reports)
         clean = form_of(kind, cfg if form is None else form)
         report = None if as_new else _open_report(reports, kind, cfg)
+        if report is not None and _saves.get(page_id, 0) > _place(page):
+            return report
         now = _stamp()
         if report is None:
             named = clean_name(name) or default_name(kind, clean)
@@ -739,7 +788,17 @@ def save_current(
             report["saved_at"] = now
         # The report first: a write that fails leaves the working copy alone.
         _write(reports)
-        _save_mapping({**clean, OPEN_REPORT_KEYS[kind]: report["id"]}, undo=before)
+        if not as_new:
+            _remember(_saves, page_id, _place(page))
+            _remember(_saves, str(page.get(PAGE_BEFORE_KEY) or ""), _DONE)
+        if _latest.get(page_id) == _REPLACED:
+            return report
+        opened = {OPEN_REPORT_KEYS[kind]: report["id"]}
+        _save_mapping(opened if _behind(page) else {**clean, **opened}, undo=before)
+        _saved_from(page_id, _place(page))
+        _saved_from(str(page.get(PAGE_BEFORE_KEY) or ""), _DONE)
+        if page.get(SHOWN_KEY) is not None:
+            _remember(_made, page_id, (str(page[SHOWN_KEY]), report["id"]))
         return report
 
 

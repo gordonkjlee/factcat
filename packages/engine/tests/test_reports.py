@@ -1560,3 +1560,74 @@ def test_remembered_colours_follow_the_working_copy_into_the_open_report(client)
               reports.SHOWN_KEY: saved["id"]}
     assert client.post("/api/events/save", json=edited).json()["report"]["state"] == "changed"
     assert _stored(saved["id"])["form"]["chart_series_colors"] == colours
+
+
+def _page_save(client, kind, form, page, order, shown="", **more):
+    return client.post("/api/reports/save", json={
+        "kind": kind, "form": form, "name": "Mine", reports.SHOWN_KEY: shown, reports.PAGE_KEY: page,
+        reports.PAGE_ORDER_KEY: order, **more}).json()
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_two_saves_that_land_in_the_wrong_order_leave_the_later_one(client, kind):
+    """Mutation: an earlier Save still writes the report (``_saves`` not asked) -> red."""
+    first, second = SAMPLE[kind]
+    page = f"twice-{kind}"
+    made = _page_save(client, kind, second, page, 2)["report"]["id"]
+    assert _page_save(client, kind, first, page, 1)["report"]["id"] == made
+    assert [r["id"] for r in reports.listing()["rows"]] == [made]
+    assert reports.same_form(kind, _stored(made)["form"], second)
+    assert reports.same_form(kind, load(), second)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_first_save_that_lands_after_new_report_opens_nothing(client, kind):
+    """Its form was replaced on purpose. Mutation: ``_REPLACED`` not asked in ``save_current`` -> red."""
+    form, page = SAMPLE[kind][0], f"left-{kind}"
+    assert client.post("/api/reports/new", json={
+        "kind": kind, "force": True, reports.SHOWN_KEY: "", reports.PAGE_KEY: page}).json()["ok"]
+    blank = {key: load()[key] for key in (*REPORT_KEYS[kind], OPEN_REPORT_KEYS[kind])}
+    made = _page_save(client, kind, form, page, 1)["report"]
+    assert made["name"] == "Mine" and {key: load()[key] for key in blank} == blank
+    assert reports.same_form(kind, _stored(made["id"])["form"], form)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_page_is_told_about_the_report_it_shows(client, kind):
+    """Mutation: the open report's state is answered whatever the page shows -> red."""
+    form = SAMPLE[kind][0]
+    mine = _save(client, kind, form, name="Mine")
+    _save(client, kind, SAMPLE[kind][1], name="Elsewhere", as_new=True)
+
+    def told(shown):
+        return client.post("/api/reports/state", json={"kind": kind, "form": form, reports.SHOWN_KEY: shown}).json()
+
+    assert (told(mine["id"])["report"]["name"], told(mine["id"])["report"]["state"]) == ("Mine", "saved")
+    assert told("")["report"]["state"] == "unsaved"
+    # Deleted elsewhere: refused, so the page keeps what it shows and its next edit is refused aloud.
+    reports.delete(mine["id"])
+    assert told(mine["id"]) == {"ok": False, "error": reports.MOVED_ON}
+
+
+def test_delete_and_undo_name_the_report_the_page_had(client):
+    """Mutation: the answer to Delete or Undo is about the id the page posted -> red."""
+    form = SAMPLE["funnel"][0]
+    mine = _save(client, "funnel", form, name="Mine")
+    page = {"kind": "funnel", "form": form, "id": mine["id"], reports.PAGE_KEY: "p"}
+    gone = client.post("/api/reports/delete", json={**page, reports.SHOWN_KEY: mine["id"]}).json()
+    assert gone["ok"] and gone["report"]["state"] == "unsaved"
+    back = client.post("/api/reports/undo", json={**page, reports.SHOWN_KEY: ""}).json()
+    assert back["ok"] and (back["report"]["id"], back["report"]["state"]) == (mine["id"], "saved")
+
+
+def test_a_page_opened_by_new_is_not_about_the_report_saved_before_it(client):
+    """Mutation: ``finish_page`` leaves ``_made`` -> red."""
+    form = SAMPLE["funnel"][0]
+    made = _page_save(client, "funnel", form, "before-new", 1)["report"]["id"]
+    assert client.post("/api/reports/new", json={
+        "kind": "funnel", "force": True, reports.SHOWN_KEY: made, reports.PAGE_KEY: "before-new"}).json()["ok"]
+    reports.open_report(made, force=True)
+    # The blank page still names the one it replaced; another tab has opened the report since.
+    res = client.post("/api/funnel/save", json={
+        **form, reports.SHOWN_KEY: "", reports.PAGE_KEY: "blank", reports.PAGE_BEFORE_KEY: "before-new"})
+    assert res.json() == {"ok": False, "error": reports.MOVED_ON}

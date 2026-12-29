@@ -1502,7 +1502,7 @@ def _report_replace(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _report_state(kind: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
-    return {"report": reports_mod.state(kind, form=_report_form(body or {}))}
+    return {"report": reports_mod.state(kind, form=_report_form(body or {}), page=body)}
 
 
 def _screen_save(kind: str, body: dict[str, Any], layout_keys: tuple[str, ...]) -> dict[str, Any]:
@@ -1538,9 +1538,9 @@ async def api_reports_state(request: Request) -> JSONResponse:
 async def api_reports_save(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         saved = reports_mod.save_current(
-            body.get("kind"), _report_form(body), body.get("name"), _bool(body, "as_new")
+            body.get("kind"), _report_form(body), body.get("name"), _bool(body, "as_new"), page=body
         )
-        return _report_state(saved["kind"])
+        return _report_state(saved["kind"], {**body, reports_mod.SHOWN_KEY: saved["id"]})
 
     return await _reports_call(request, action)
 
@@ -1567,7 +1567,8 @@ async def api_reports_duplicate(request: Request) -> JSONResponse:
 async def api_reports_delete(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         gone = reports_mod.delete(body.get("id"))
-        return {"id": gone["id"], "name": gone.get("name") or "", **_report_state(gone["kind"], body)}
+        page = {**body, reports_mod.SHOWN_KEY: ""} if reports_mod.SHOWN_KEY in body else body
+        return {"id": gone["id"], "name": gone.get("name") or "", **_report_state(gone["kind"], page)}
 
     return await _reports_call(request, action)
 
@@ -1576,7 +1577,9 @@ async def api_reports_delete(request: Request) -> JSONResponse:
 async def api_reports_undo(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         back = reports_mod.undo_delete(body.get("id"))
-        return {"id": back["id"], "name": back.get("name") or "", **_report_state(back["kind"], body)}
+        open_again = load().get(reports_mod.OPEN_REPORT_KEYS[back["kind"]]) == back["id"]
+        page = {**body, reports_mod.SHOWN_KEY: back["id"]} if open_again else body
+        return {"id": back["id"], "name": back.get("name") or "", **_report_state(back["kind"], page)}
 
     return await _reports_call(request, action)
 
