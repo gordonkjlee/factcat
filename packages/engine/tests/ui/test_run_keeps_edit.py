@@ -16,9 +16,6 @@ Mutations that must fail:
 
 from __future__ import annotations
 
-import asyncio
-import threading
-
 import pytest
 from starlette.requests import Request
 
@@ -57,42 +54,22 @@ def at_query(monkeypatch):
     return found
 
 
-class Door:
-    """Holds every request whose path ends with ``path``, before the app acts on it, until opened."""
-
-    def __init__(self, path: str) -> None:
-        self.path, self.waiting = path, 0
-        self._opened = threading.Event()
-        self.open = self._opened.set
-
-    async def wait(self) -> None:
-        self.waiting += 1
-        while not self._opened.is_set():
-            await asyncio.sleep(0.02)
-
-
 @pytest.fixture()
-def shut(monkeypatch):
-    """Named after ``new_page`` in a test, so it opens before the page waits for its requests."""
-    doors: list[Door] = []
-    real = Request.json
+def hold(monkeypatch, shut):
+    """``hold(path)``: requests whose path ends so wait for ``shut``, before the app acts on them.
+    Answers with the ones that have arrived."""
+    real, held = Request.json, {}
 
-    async def held(self):
+    async def json(self):
         body = await real(self)
-        for door in doors:
-            if self.url.path.endswith(door.path):
-                await door.wait()
+        for path, arrived in held.items():
+            if self.url.path.endswith(path):
+                arrived.append(1)
+                await shut()
         return body
 
-    monkeypatch.setattr(Request, "json", held)
-
-    def make(path):
-        doors.append(Door(path))
-        return doors[-1]
-
-    yield make
-    for door in doors:
-        door.open()
+    monkeypatch.setattr(Request, "json", json)
+    return lambda path: held.setdefault(path, [])
 
 
 def _until(page, done, what):
@@ -118,21 +95,21 @@ def _no_timers(page):
 
 @pytest.mark.parametrize("reloaded", [False, True], ids=["same-page", "reloaded"])
 @pytest.mark.parametrize("screen", SCREENS)
-def test_a_late_run_does_not_undo_an_edit(new_page, base_url, shut, at_query, screen, reloaded):
+def test_a_late_run_does_not_undo_an_edit(new_page, base_url, hold, shut, at_query, screen, reloaded):
     s = _open(new_page, base_url, screen, pane_volume_open=False)  # that pane has a query of its own
-    page, sel, run = s.page, PICK[screen], shut("/run")
+    page, sel, run = s.page, PICK[screen], hold("/run")
     page.click("#run")
-    _until(page, lambda: run.waiting, "the run never arrived")
+    _until(page, lambda: run, "the run never arrived")
     if reloaded:
         _reload(page)
         _ready(page)
     pick(page, sel, EDIT)
     _until(page, lambda: KEPT[screen](load()) == EDIT, "the edit was never kept")
     if reloaded:
-        run.open()
+        shut.open()
         _until(page, lambda: at_query, "the run never reached the warehouse")
     else:
-        assert _answer(page, run.open)["ok"]
+        assert _answer(page, shut.open)["ok"]
     # Read as the query starts: on Events the page's save after an answer can put the edit back.
     assert KEPT[screen](at_query[0]) == EDIT and KEPT[screen](load()) == EDIT
     _reload(page)
@@ -140,13 +117,13 @@ def test_a_late_run_does_not_undo_an_edit(new_page, base_url, shut, at_query, sc
     assert s.errors == []
 
 
-def test_a_late_events_run_does_not_put_setup_back(new_page, base_url, shut):
+def test_a_late_events_run_does_not_put_setup_back(new_page, base_url, hold, shut):
     s = _open(new_page, base_url, "events")
-    run = shut("/run")
+    run = hold("/run")
     s.page.click("#run")
-    _until(s.page, lambda: run.waiting, "the run never arrived")
+    _until(s.page, lambda: run, "the run never arrived")
     save({"table": "proj-a.analytics.events_v2"})
-    assert _answer(s.page, run.open)["ok"]
+    assert _answer(s.page, shut.open)["ok"]
     assert load()["table"] == "proj-a.analytics.events_v2"
 
 
@@ -167,16 +144,17 @@ def test_run_keeps_its_form_without_waiting_for_a_timer(new_page, base_url, scre
 
 
 @pytest.mark.parametrize("screen", SCREENS)
-def test_a_run_answers_while_its_save_is_still_on_the_way(new_page, base_url, shut, screen):
+def test_a_run_answers_while_its_save_is_still_on_the_way(new_page, base_url, hold, shut, screen):
     s = _open(new_page, base_url, screen)
-    page, sel, kept = s.page, PICK[screen], shut(f"/{screen}/save")
+    page, sel = s.page, PICK[screen]
+    hold(f"/{screen}/save")
     pick(page, sel, EDIT)
     data = _answer(page, lambda: page.click("#run"))
     assert data["ok"] and EDIT in data["sql"]
     assert KEPT[screen](load()) == FIRST
     # Left now, the form goes to the page that replaces it.
     _reload(page)
-    kept.open()
+    shut.open()
     _shows(page, sel, EDIT)
     _ready(page)
     assert KEPT[screen](load()) == EDIT and s.errors == []
