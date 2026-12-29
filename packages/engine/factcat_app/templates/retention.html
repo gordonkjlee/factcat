@@ -1643,11 +1643,7 @@ form.addEventListener("submit", async (e) => {
   startRunButtonDots();
   if (!lastData) setChartEmpty("running");
   try {
-    const res = await fetch("/api/retention/run", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(body),
-    });
+    const res = await reportStrip.run("/api/retention/run", body);
     const data = await res.json();
     if (data.sql) showSql(data.sql);
     if (!data.ok) {

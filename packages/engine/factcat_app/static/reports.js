@@ -197,6 +197,7 @@ function fcTakeLeft(kind) {
 // the page's current form and `opts.title()` the name an unnamed report takes.
 // With `opts.saveUrl` the strip keeps the page's working copy itself: each
 // changed form is posted there, so what it judges is what leaving would keep.
+// Such a page sends Run through the strip's `run(url, form)`.
 // `opts.keepable()`, when given, is the form to keep, judge and save: a half-typed field at its last whole value.
 function fcReportStrip(opts) {
   const strip = document.getElementById("report-strip");
@@ -275,10 +276,15 @@ function fcReportStrip(opts) {
   // it once another tab has put a different one there.
   async function keep(form, init) {
     ++sending;
+    const sent = {
+      ...form, shown_report: report.id || "", page_id: page, page_order: ++order, page_before: pageBefore,
+    };
     try {
-      return await post(opts.saveUrl, {
-        ...form, shown_report: report.id || "", page_id: page, page_order: ++order, page_before: pageBefore,
-      }, init);
+      return await post(opts.saveUrl, sent, init).catch((err) => {
+        // A browser refuses to send a large body with keepalive.
+        if (!(err instanceof TypeError) || !init || !init.keepalive) throw err;
+        return post(opts.saveUrl, sent);
+      });
     } finally {
       --sending;
     }
@@ -393,7 +399,23 @@ function fcReportStrip(opts) {
       location.assign(link.href);
     }
   }
-  async function save(asNew) {
+  // Run asks for the answer only. The form it runs is kept as any edit is, in its turn: a
+  // request that wrote the form itself could land after a newer edit and undo it.
+  function run(url, form) {
+    // After a Save still on its way: until it is answered this page cannot name its report.
+    saving.catch(() => {}).then(() => { if (unkept()) check(); });
+    return fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...form, page_id: page }),
+    });
+  }
+  let saving = Promise.resolve();
+  function save(asNew) {
+    saving = saveNow(asNew);
+    return saving;
+  }
+  async function saveNow(asNew) {
     ++gen;
     const sent = body({ name: nameEl.value, as_new: !!asNew });
     const data = await post("/api/reports/save", sent);
@@ -490,5 +512,5 @@ function fcReportStrip(opts) {
   sizeName();
   const left = fcTakeLeft(kind);
   if (left) putBack(left);
-  return { check, loaded, state: () => report };
+  return { check, loaded, run, state: () => report };
 }
