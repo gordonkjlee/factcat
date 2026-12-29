@@ -2893,6 +2893,7 @@ const PARTIAL_NOUN = { day: "day", week: "week", month: "month", hour: "hour" };
 // A fraction, or the words that stand where a percentage would mislead.
 function changeOf(row) {
   if (row.incomplete) return ("partial " + (PARTIAL_NOUN[resultGrain()] || "")).trim();
+  if ((compareRun?.clock_changed || []).includes(row.bucketRaw)) return "clocks changed";
   const before = Number(row.before);
   if (row.before == null || row.before === "" || !Number.isFinite(before) || before === 0) return "no base";
   if (row.value == null || row.value === "") return "";
@@ -2905,8 +2906,7 @@ function changeText(row) {
   const pct = Math.round(change * 100);
   return (pct > 0 ? "+" : pct < 0 ? "-" : "") + applySeps(String(Math.abs(pct))) + " %";
 }
-// Raw exports keep the column numeric: the incomplete flag and the earlier
-// value already say why a change is missing.
+// Raw exports keep the column numeric; the words stay on the page.
 function rawChange(row) {
   const change = changeOf(row);
   return typeof change === "number" ? change : null;

@@ -42,6 +42,8 @@ def test_compare_is_described_on_both(readme: str):
     assert "a year earlier" in flat
     assert "(now − before) ÷ before, measured against the size of the earlier value" in flat
     assert '"no base" when the earlier value is 0 or missing' in flat
+    assert "An hour is compared with the same hour on the clock" in flat
+    assert '"clocks changed"' in flat
 
 
 def test_saved_reports_are_described_on_both(readme: str):

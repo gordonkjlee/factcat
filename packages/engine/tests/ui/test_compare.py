@@ -27,6 +27,8 @@ Mutations that must fail:
 - sort a missing change as a number, or hide a series without its fainter
   twin: ``test_the_compared_columns_sort_and_a_missing_change_sorts_last`` and
   ``test_a_click_on_a_legend_item_hides_the_series_and_its_fainter_twin``;
+- drop the ``clock_changed`` line from ``changeOf``:
+  ``test_an_hour_the_clocks_changed_says_so_instead_of_a_percentage``;
 - leave a refused choice enabled (``paintCompareOptions``):
   ``test_a_choice_the_server_refuses_is_disabled_with_its_sentence``.
 """
@@ -209,6 +211,34 @@ def test_a_change_from_a_negative_base_keeps_its_direction(new_page, base_url):
         f"+50{NBSP}%", f"{MINUS}100{NBSP}%", f"+150{NBSP}%", f"{MINUS}50{NBSP}%"]
     assert [r["fc_change"] for r in json.loads(_exports(ev.page)["json"])] == [0.5, -1, 1.5, -0.5]
     assert _tooltip(ev.page, 0, 0)["lines"] == [f"-50 · before -100 · +50{NBSP}%"]
+
+
+@pytest.mark.parametrize("before", [24, None], ids=["repeated", "missing"])
+def test_an_hour_the_clocks_changed_says_so_instead_of_a_percentage(new_page, base_url, before):
+    """One hour of the run is listed: every group's row there says so, wherever
+    the change is shown, and raw exports leave it empty."""
+    hours = [f"2026-10-26 {h:02d}:00:00" for h in (1, 2, 3)]
+    rows = [
+        {"bucket": b, "plan": plan, "value": 13, "incomplete": False,
+         "fc_prev": before if b == hours[1] else 10,
+         "fc_prev_bucket": None if b == hours[1] and before is None else b.replace("-26", "-25")}
+        for b in hours for plan in ("pro", "team")
+    ]
+    said = SENTENCE + " The clocks went back on 25 Oct, so 02:00 that day covers two hours."
+    ev = _open(new_page, base_url, {**COMPARED, "grain": "hour", "range_unit": "hour", "range_n": 24},
+               run=_answer(rows, compare=_compare(sentence=said, clock_changed=[hours[1]])))
+    ev.run_query()
+    assert ev.errors == []
+    assert [r[-1] for r in _table(ev.page)[1:]] == [
+        f"+30{NBSP}%", f"+30{NBSP}%", "clocks changed", "clocks changed", f"+30{NBSP}%", f"+30{NBSP}%"]
+    shown = "13 · before 24 · clocks changed" if before else "13 · clocks changed"
+    assert _tooltip(ev.page, 0, 1)["lines"] == [f"pro: {shown}"]
+    assert said in ev.page.evaluate("() => exportFootnotes()")
+    out = _exports(ev.page)
+    for text, sep in ((out["csv"], ","), (out["tsv"], "\t")):
+        assert [line.split(sep)[-2] for line in text.splitlines()[1:]] == ["0.3", "0.3", "", "", "0.3", "0.3"]
+    assert [r["fc_change"] for r in json.loads(out["json"])] == [0.3, 0.3, None, None, 0.3, 0.3]
+    assert out["md"].count("| clocks changed |") == 2
 
 
 def test_a_line_with_no_earlier_values_gets_no_fainter_mark_and_says_so(new_page, base_url):
