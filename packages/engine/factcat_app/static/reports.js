@@ -197,6 +197,7 @@ function fcTakeLeft(kind) {
 // the page's current form and `opts.title()` the name an unnamed report takes.
 // With `opts.saveUrl` the strip keeps the page's working copy itself: each
 // changed form is posted there, so what it judges is what leaving would keep.
+// Such a page sends Run through the strip's `run(url, form)`.
 // `opts.keepable()`, when given, is the form to keep, judge and save: a half-typed field at its last whole value.
 function fcReportStrip(opts) {
   const strip = document.getElementById("report-strip");
@@ -393,6 +394,16 @@ function fcReportStrip(opts) {
       location.assign(link.href);
     }
   }
+  // Run asks for the answer only. The form it runs is kept as any edit is, in its turn: a
+  // request that wrote the form itself could land after a newer edit and undo it.
+  function run(url, form) {
+    if (unkept()) check();
+    return fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...form, page_id: page }),
+    });
+  }
   async function save(asNew) {
     ++gen;
     const sent = body({ name: nameEl.value, as_new: !!asNew });
@@ -490,5 +501,5 @@ function fcReportStrip(opts) {
   sizeName();
   const left = fcTakeLeft(kind);
   if (left) putBack(left);
-  return { check, loaded, state: () => report };
+  return { check, loaded, run, state: () => report };
 }

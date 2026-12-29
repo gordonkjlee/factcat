@@ -30,7 +30,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from factcat.warehouses import QueryResult
-from factcat_app import config, managed, prefs
+from factcat_app import config, managed, prefs, reports
 from factcat_app.config import config_path, load, save
 from factcat_app.main import app, logger
 from tests.test_app import _RECENT, _ManagedWarehouse, _managed_body
@@ -174,6 +174,25 @@ def test_a_drop_whose_record_cannot_be_written_deletes_nothing(monkeypatch):
     assert res.status_code == 400 and "Nothing was changed" in res.json()["error"]
     assert wh.calls == []
     assert set(load()["managed_tables"]["columns"]) == {"plan", "tier"}
+
+
+@pytest.mark.parametrize("route", [r for r in sorted(WRITERS) if r.endswith("run")])
+def test_a_run_from_a_page_still_answers(client, monkeypatch, route):
+    """The page's own save says the file cannot be written; the run has nothing to write."""
+    prefs.save({})
+    _refuse(monkeypatch)
+    res = client.post(route, json={**WRITERS[route], reports.PAGE_KEY: "a-page"})
+    assert res.status_code == 200 and res.json()["ok"], res.text
+
+
+def test_a_run_from_a_page_builds_no_index_it_could_not_record(monkeypatch):
+    """Mutation: drop the write ahead of the managed steps in /api/run -> red."""
+    wh = _ManagedWarehouse()
+    monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: wh)
+    _refuse(monkeypatch)
+    res = TestClient(app).post("/api/run", json={**_managed_body(), reports.PAGE_KEY: "a-page"})
+    assert res.status_code == 400 and "Nothing was changed" in res.json()["error"]
+    assert wh.calls == []
 
 
 class _RefusedAfter(_ManagedWarehouse):

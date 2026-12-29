@@ -822,6 +822,12 @@ def _form_only(form: Any) -> Any:
     return {key: value for key, value in form.items() if key != "managed_tables"}
 
 
+def _page_keeps(form: dict[str, Any]) -> bool:
+    """A page that names itself saves its own form, each save in its turn. A run can
+    reach us after a newer edit was saved, so it must not write that page's form."""
+    return bool(form.get(reports_mod.PAGE_KEY))
+
+
 def _with_managed(form: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
     """Events requests carry the chart, not the bookkeeping: the config file
     owns the registry mirror, the sweep clock and the Setup knobs. Merge
@@ -1058,7 +1064,11 @@ async def api_run(request: Request) -> JSONResponse:
         asked_at = _now_in_zone(form)
         conn = connection_from_form(form)
         cfg = load()
-        save(_form_only(form))
+        if not _page_keeps(form):
+            save(_form_only(form))
+        elif managed_mod.index_table(form) is not None:
+            # An index is recorded in this file: one that cannot be written is said before a build.
+            save({})
         # The config file owns the registry mirror, the sweep clock and the
         # Setup knobs; the request carries the chart, not the bookkeeping.
         form = _with_managed(form, cfg)
@@ -1348,7 +1358,8 @@ async def api_funnel_run(request: Request) -> JSONResponse:
         asked_at = _now_in_zone(form)
         days = funnel_range_days(form, asked_at)
         provisional = funnel_provisional(form, asked_at)
-        save({key: form[key] for key in FUNNEL_KEYS if key in form})
+        if not _page_keeps(form):
+            save({key: form[key] for key in FUNNEL_KEYS if key in form})
         warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
         result = await run_in_threadpool(warehouse.run, sql)
     except BytesCapError as exc:
@@ -1427,7 +1438,8 @@ async def api_retention_run(request: Request) -> JSONResponse:
         # One reading before the job, so the caption names the days it asked about.
         asked_at = _now_in_zone(form)
         days = retention_range_days(form, asked_at)
-        save({key: form[key] for key in RETENTION_KEYS if key in form})
+        if not _page_keeps(form):
+            save({key: form[key] for key in RETENTION_KEYS if key in form})
         warehouse = await run_in_threadpool(connect, form_kind(form), **conn)
         result = await run_in_threadpool(warehouse.run, sql)
     except BytesCapError as exc:
