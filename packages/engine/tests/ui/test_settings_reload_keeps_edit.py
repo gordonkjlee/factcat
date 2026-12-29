@@ -258,7 +258,7 @@ def test_a_note_about_a_save_an_earlier_server_answered_is_dropped(new_page, bas
     assert s.shown() == s.new and s.page.evaluate("sessionStorage.length") == 0
 
 
-def _deliver_late(s, ms):
+def _deliver_late(s, ms, meanwhile=lambda: None):
     """The next page is drawn at once and reaches the browser ``ms`` later."""
     drawn = []
 
@@ -266,6 +266,7 @@ def _deliver_late(s, ms):
         if drawn:
             return route.fallback()
         drawn.append(route.fetch())
+        meanwhile()
         s.page.wait_for_timeout(ms)
         route.fulfill(response=drawn[0])
 
@@ -273,16 +274,16 @@ def _deliver_late(s, ms):
 
 
 @pytest.mark.parametrize("screen", SCREENS)
-def test_a_second_reload_that_overlaps_the_answer_keeps_the_change(new_page, base_url, hold, screen):
+def test_a_second_reload_that_overlaps_the_answer_keeps_the_change(new_page, base_url, hold, shut, screen):
     """The waiting page is answered while its replacement is on its way, so the browser drops its
     own reload. No ``evaluate`` before the second reload: it counts as a person's click and hides this."""
     s = Settings(new_page, base_url, screen)
-    hold(1.5)
+    hold(shut)
     s.edit()
     s.reload()
     s.page.wait_for_load_state("load")
     s.page.wait_for_timeout(300)
-    _deliver_late(s, 1800)
+    _deliver_late(s, 1800, shut.open)
     s.reload()
     s.shows(s.new)
     s.usable()
@@ -323,7 +324,7 @@ def test_a_page_still_arriving_cannot_be_used_either(new_page, base_url, hold, s
 
     s.page.route(s.url, unfinished)
     scripts = []
-    s.page.route("**/slow.js", scripts.append)
+    s.page.route("**/slow.js", lambda route: scripts.append(route))
     s.reload()
     s.page.wait_for_function("""() => { const app = document.querySelector(".app");
       return document.readyState === "loading" && app && app.inert; }""")
