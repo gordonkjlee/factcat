@@ -151,7 +151,7 @@ value (entity, instant, value, event name). No clustering key is set: one
 would switch on Automatic Clustering, a standing serverless credit charge
 you did not ask for; micro-partitions prune on the time bounds as they do
 for your events table, and you can add a key yourself if the table grows
-large. The expensive Value-at modes read it plus the live rows after its
+large. The expensive **Value as of** choices read it plus the live rows after its
 bookmark, bounded on the bare timestamp column; results are exact
 regardless of how stale the index is.
 
