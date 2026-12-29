@@ -41,6 +41,19 @@
       --fc-ochre-wash: #2E2618;
       color-scheme: dark;
     }
+    /* What the browser does not repaint in the system's colours reads them here. Never on :root: a system colour
+       written by the page is kept as written, so a button would lose its text. Ochre is data and stays, in the
+       one tone that shows on black and on white. */
+    @media (forced-colors: active) {
+      canvas, .fc-combo-chev, table.hm td, .curve-legend i {
+        --fc-ink: CanvasText; --fc-ink-soft: CanvasText; --fc-slate: CanvasText; --fc-ochre-deep: CanvasText;
+        --fc-snow: Canvas;
+        --fc-line: color-mix(in srgb, CanvasText 45%, Canvas);
+        --fc-paper: color-mix(in srgb, CanvasText 20%, Canvas);
+        --fc-ochre-wash: color-mix(in srgb, CanvasText 20%, Canvas);
+        --fc-ochre: #C4841D;
+      }
+    }
     html, body { height: 100%; margin: 0; }
     body {
       background: var(--fc-paper);
@@ -140,6 +153,7 @@
       border: 0;
       border-radius: 0.25rem;
     }
+    @media (forced-colors: active) { button { border: 1px solid ButtonText; padding: calc(0.5rem - 1px) calc(0.9rem - 1px); } }
     button.secondary { background: var(--fc-snow); color: var(--fc-ink); border: 1px solid var(--fc-line); }
     code.fc-sql {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;

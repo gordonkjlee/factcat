@@ -90,6 +90,13 @@
       background: repeating-linear-gradient(135deg, var(--fc-ochre-wash), var(--fc-ochre-wash) 4px, var(--fc-snow) 4px, var(--fc-snow) 8px);
       color: var(--fc-ink-soft); outline: 1px dashed var(--fc-ochre); outline-offset: -1px;
     }
+    /* The shade is the data, so forced colours leave the cells alone; a lighter ochre keeps the text readable on all of them. */
+    @media (forced-colors: active) {
+      table.hm { --hm-shade: var(--fc-ochre); }
+      table.hm td { forced-color-adjust: none; --fc-ochre: color-mix(in srgb, var(--hm-shade) 70%, var(--fc-snow)); }
+      table.hm td.deep { color: var(--fc-ink); }
+      table.hm td.prog { outline-color: var(--fc-ink); }
+    }
     #hm-tip {
       position: absolute; z-index: 3; pointer-events: none;
       background: var(--fc-ink); color: var(--fc-paper); font-size: 0.7rem; line-height: 1.45;
@@ -1208,9 +1215,7 @@ let lastRun = null;
 let lastData = null;
 // The cohort whose own line is on the chart, picked by a click on its row.
 let pickedCohort = "";
-function cssToken(name, fallback) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
-}
+{% include "components/chart-colours/chart-colours.js" %}
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July",
   "August", "September", "October", "November", "December"];
 function dayLabel(iso, withYear) {
@@ -1365,11 +1370,7 @@ function drawCurve(data) {
   const n = (data.average || []).length;
   const labels = [];
   for (let i = 0; i < n; i += 1) labels.push(i === 0 ? "Period 0" : String(i));
-  const ink = cssToken("--fc-ink", "#1C1917");
-  const line = cssToken("--fc-line", "#E6DCCF");
-  const snow = cssToken("--fc-snow", "#FFFCF7");
-  const ochre = cssToken("--fc-ochre", "#C4841D");
-  const slate = cssToken("--fc-slate", "#5C6B73");
+  const {ink, line, snow, ochre, slate} = chartFurniture();
   chart = new Chart(document.getElementById("chart").getContext("2d"), {
     type: "line",
     data: {
@@ -1411,6 +1412,7 @@ function drawCurve(data) {
   });
   setExportEnabled("copy-chart", "chart-export", true);
 }
+onChartColours(() => { if (chart) drawCurve(lastData); });
 // A click on a cohort's row plots its line on the chart above; a second click takes it off.
 function pickCohort(cohort) {
   const data = lastData;

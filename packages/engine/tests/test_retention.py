@@ -10,10 +10,10 @@ from datetime import datetime
 
 import duckdb
 import pytest
-import sqlglot
-from sqlglot import exp
 
 from factcat import RetentionSpec, retention_sql
+
+from ._clickhouse import fill_unmatched
 
 # entity_id, event_name, occurred_at. Seven-day periods, entry at a signup.
 EVENTS = [
@@ -295,27 +295,12 @@ def test_an_entity_put_in_one_cohort_twice_counts_once(on_or_after, january):
     ]
 
 
-def _unmatched_rows_filled(sql: str) -> str:
-    """``sql`` as ClickHouse reads it by default: in the final select, a column
-    of an unmatched LEFT JOIN row is 0 or empty text, not NULL."""
-    tree = sqlglot.parse_one(sql, dialect="duckdb")
-    filled = 0
-    for projection in tree.expressions:
-        for column in list(projection.find_all(exp.Column)):
-            if column.table == "r":
-                default = "''" if column.name == "fc_entity" else "0"
-                column.replace(sqlglot.parse_one(f"COALESCE({column.sql()}, {default})"))
-                filled += 1
-    assert filled, "the final select reads nothing from the joined side"
-    return tree.sql(dialect="duckdb")
-
-
 @pytest.mark.parametrize("on_or_after", [False, True])
 def test_an_unmatched_row_filled_with_defaults_is_not_a_return(con, on_or_after):
     """Counting ``r.fc_entity`` reads one retained entity too many here with
     DISTINCT, and the whole cohort without it."""
     spec = _spec(entry_where=SIGNUP, cohort_where=MARCH, on_or_after=on_or_after)
-    rows = con.execute(_unmatched_rows_filled(retention_sql(spec))).fetchall()
+    rows = con.execute(fill_unmatched(retention_sql(spec))).fetchall()
     # P returns in periods 1 and 3, Q in 0, R in 1.
     expected = [3, 2, 1, 1] if on_or_after else [1, 2, 0, 1]
     assert [(size, n) for _, _, size, n, *_ in rows] == [(3, n) for n in expected]
