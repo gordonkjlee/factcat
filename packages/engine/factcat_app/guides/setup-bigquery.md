@@ -138,7 +138,7 @@ full recompute of two columns' history.
 With a write project and dataset set, Factcat keeps `fc_column_index`
 there: for a few breakdown columns, every row where the column had a
 value (entity, instant, value, event name), day-partitioned on the
-instant and clustered by column and entity. The expensive Value-at modes
+instant and clustered by column and entity. The expensive **Value as of** choices
 read it plus the live rows after its bookmark, bounded on the bare
 timestamp column so partitions prune; results are exact regardless of how
 stale the index is.
@@ -159,7 +159,7 @@ chart asks for is never dropped. **Late
 events** is how late a row can land after its event time; a refresh
 re-reads that much before each event name's bookmark. Dense columns (the
 value on more than about a quarter of recent rows) are not indexed —
-**Value at: each event** already has them. Columns that are not text are left alone too (the
+**Value as of: each event** already has them. Columns that are not text are left alone too (the
 index stores text); write `CAST(x AS STRING)` as the breakdown expression to
 index one. Off stops Factcat using the indexes: charts read the full
 history and scan more. It also stops every build, refresh, rebuild and
