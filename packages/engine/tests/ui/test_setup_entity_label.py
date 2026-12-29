@@ -9,6 +9,8 @@ Mutations that must fail:
 - keep the old plural when Other is picked -> test_other_does_not_keep_the_last_plural
 - drop syncUnnamedRow from the entity change, or syncPickedColumns from resetFollowing
   -> test_the_first_row_names_the_id_column
+- sync on every change in resetFollowing, not only when the columns go
+  -> test_an_epoch_unit_is_sampled_once_per_pick
 - show the timezone for an unknown type -> test_the_timezone_is_asked_only_for_a_column_with_none
 - let an unknown type reach seedEventTimeStored, or blank the epoch unit
   -> test_a_stored_time_setting_survives_missing_types
@@ -183,6 +185,7 @@ def test_the_first_row_names_the_id_column(new_page, base_url, kind):
     s = Setup(new_page, base_url, kind)
     pick(s.page, "#entity", "seat_id")
     assert s.shown_name() == "(seat_id, the column's name)"
+    s.columns = "hold"  # Before the new table's columns arrive.
     pick(s.page, "#table_name", "orders")
     assert s.shown_name() == "(the column's name)"
     assert s.errors == []
@@ -236,9 +239,20 @@ def test_the_timezone_is_asked_only_for_a_column_with_none(new_page, base_url, k
     assert not s.asks_timezone()
     pick(s.page, "#event_time", "local_at")
     assert s.asks_timezone()
+    s.columns = "hold"
     pick(s.page, "#table_name", "orders")
     assert not s.asks_timezone(), "the question stayed after its column was cleared"
     assert s.errors == []
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_an_epoch_unit_is_sampled_once_per_pick(new_page, base_url, kind):
+    s = Setup(new_page, base_url, kind)
+    asked = []
+    s.page.on("request", lambda r: asked.append(r.url) if r.url.endswith("/api/infer_epoch") else None)
+    pick(s.page, "#event_time", "unix_at")
+    s.wait_saves(1)
+    assert len(asked) == 1
 
 
 @pytest.mark.parametrize("columns", ("hold", "fail"))

@@ -784,7 +784,7 @@ function resetFollowing(changedId) {
     }
   }
   tableEl.value = combinedTable();
-  syncPickedColumns();
+  if ("_columns" in dropped) syncPickedColumns();
   if (Object.keys(dropped).length) persistCatalogLists(dropped);
   syncCatalogEnabled();
 }
@@ -1782,7 +1782,7 @@ async function inferUnixEpoch() {
     if (gen !== epochGen) return;
   }
 }
-// Every path that fills or empties the column lists ends here.
+// After any path that fills or empties the column lists.
 function syncPickedColumns() {
   syncUnnamedRow();
   syncEventTimeKind();
