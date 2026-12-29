@@ -9,6 +9,7 @@ Mutations that must fail:
   -> test_a_pane_collapses_reopens_and_keeps_its_state_across_a_reload
 - drop the ``moved`` guard's save in query-panel.js's drag end -> test_the_query_panel_collapses_and_resizes
 - plot nothing on a cohort click (``pickedValues`` returns []) -> test_a_cohort_row_click_plots_its_line
+- let forced colours repaint the legend's keys -> test_forced_colours_keep_the_legends_keys
 - show Remove at the two-step minimum (``items.length <= 2`` -> ``< 2``) -> test_funnel_steps_add_move_and_remove
 - readRange writing every key for every mode -> test_a_saved_range_reopens_unchanged
 """
@@ -320,6 +321,24 @@ def test_a_cohort_row_click_plots_its_line(new_page, base_url):
     assert "on" not in (row.get_attribute("class") or "")
     assert page.evaluate("chart.data.datasets[1].data.length") == 0
     assert page.locator("#legend-row").is_hidden()
+    assert not s.errors
+
+
+@pytest.mark.parametrize("system", ["light", "dark"])
+def test_forced_colours_keep_the_legends_keys(new_page, base_url, system):
+    """Windows High Contrast, as Chromium emulates it: the bar beside a name is all that says which line it is."""
+    s = Screen(new_page, base_url, "retention")
+    page = s.page
+    page.emulate_media(forced_colors="active", color_scheme=system)
+    s.run()
+    page.locator("#heatmap tbody tr:not(.avg)").nth(1).click()
+    keys = page.eval_on_selector_all(".curve-legend i", "(els) => els.map((el) => getComputedStyle(el).backgroundColor)")
+    lines = page.evaluate("""() => chart.data.datasets.map((d) => {
+      const el = document.createElement("i");
+      el.style.color = d.borderColor;
+      return el.style.color;
+    })""")
+    assert keys == lines and len(set(keys)) == 2, (keys, lines)
     assert not s.errors
 
 
