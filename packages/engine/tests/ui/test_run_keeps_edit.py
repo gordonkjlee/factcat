@@ -9,8 +9,8 @@ Mutations that must fail:
   -> test_run_keeps_its_form_without_waiting_for_a_timer
 - Run judges a form nobody edited (``unkept`` out of the strip's ``run``)
   -> test_a_run_in_a_tab_left_behind_answers_and_writes_nothing
-- the estimate not cancelled before the Compare menu is waited for, or one waiting for the menu
-  not dropped -> test_no_estimate_starts_beside_a_run_that_waits_for_the_compare_menu
+- the estimate not cancelled before the Compare menu is waited for, or again after it, or one
+  waiting for the menu not dropped -> test_no_estimate_starts_beside_a_run_that_waits_for_the_compare_menu
 - a refused Run does not put the estimate back -> test_a_run_refused_for_its_form_still_updates_the_estimate
 """
 
@@ -230,17 +230,20 @@ def test_a_run_answers_when_the_file_cannot_be_written(new_page, base_url, monke
 # --- the estimate beside Run, on Events -------------------------------------------
 
 
-@pytest.mark.parametrize("priced_first", [False, True], ids=["before-its-wait-ends", "waiting-for-the-menu"])
-def test_no_estimate_starts_beside_a_run_that_waits_for_the_compare_menu(new_page, base_url, priced_first):
-    s = _open(new_page, base_url, "events")
+@pytest.mark.parametrize("when", ["before-its-wait-ends", "waiting-for-the-menu", "menu-changes-the-form"])
+def test_no_estimate_starts_beside_a_run_that_waits_for_the_compare_menu(new_page, base_url, when):
+    s = _open(new_page, base_url, "events", compare="offset", compare_n=52, compare_unit="week")
     page, menu, sent, runs = s.page, [], [], []
     page.on("request", lambda r: sent.append(r.url.rsplit("/", 1)[1])
             if r.url.endswith(("/estimate", "/run")) else None)
     page.route("**/api/compare_options", lambda r: menu.append(r))
     page.route("**/api/run", lambda r: runs.append(r))
-    page.select_option("#range_choice", "last:90:day")
+    if when == "menu-changes-the-form":
+        page.select_option("#grain", "month")  # a year earlier is now 12 months, not 52 weeks
+    else:
+        page.select_option("#range_choice", "last:90:day")
     _until(page, lambda: menu, "the menu was not asked")
-    if priced_first:
+    if when == "waiting-for-the-menu":
         page.wait_for_timeout(700)
     page.click("#run")
     page.wait_for_timeout(700)
