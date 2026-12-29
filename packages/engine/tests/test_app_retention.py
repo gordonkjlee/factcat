@@ -440,6 +440,16 @@ def test_values_a_chip_on_the_start_card_narrows_entry_not_returns(events_con):
     assert got == {-1: 1, 0: 0.0, 1: 0.0, 2: 0.0, 3: 100.0}
 
 
+@pytest.mark.parametrize("name", ["offset_days", "period_index", "within_period_offset"])
+def test_values_a_table_with_a_column_named_like_ours_reads_the_same(events_con, name):
+    """The counts are the first values test's. Reading the table's column would
+    put every return in period 2."""
+    events_con.execute(f"ALTER TABLE main.events ADD COLUMN {name} INTEGER DEFAULT 2")
+    columns = [{"name": name, "type": "INTEGER"}]
+    got = _duck(events_con, _signup_session(columns=columns))
+    assert got == {-1: 2, 0: 50.0, 1: 50.0, 2: 0.0, 3: 50.0}
+
+
 def test_values_another_table_is_the_dunning_report(con, monkeypatch):
     """The 35-day dunning definition through the screen's another-table form.
     Ground truth is test_retention_subscription_dunning's, computed by hand."""
