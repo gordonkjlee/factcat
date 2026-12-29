@@ -1180,7 +1180,11 @@ def _hour_span(form: dict[str, Any], now: datetime) -> tuple[datetime, datetime]
     def local(x: datetime | date) -> datetime:
         if isinstance(x, datetime):
             return x.astimezone(now.tzinfo)
-        return datetime.combine(x, datetime.min.time(), tzinfo=now.tzinfo)
+        day = datetime.combine(x, datetime.min.time())
+        # Some zones change at midnight: that day starts at 01:00.
+        if not _clock_shows(day, now.tzinfo):
+            day += timedelta(hours=1)
+        return day.replace(tzinfo=now.tzinfo)
 
     start, end = _window_instants(form, now)
     return local(start), now if end is None else local(end)
@@ -1466,25 +1470,24 @@ def _clock_move(form: dict[str, Any], now: datetime) -> timedelta:
     return _window_instants(form, now)[0] - _window_instants(earlier_form(form), now)[0]
 
 
-def _changed_hours(span: tuple[datetime, datetime]) -> list[datetime]:
-    """The clock hours a clock change skipped or repeated on the span's days."""
-    zone = span[0].tzinfo
-    day, last = (x.replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0) for x in span)
+def _changed_hours(first: datetime, last: datetime, zone: Any) -> list[datetime]:
+    """The clock hours from ``first`` to ``last`` that a clock change skipped or repeated."""
+    week = first.replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0)
+    last = last.replace(tzinfo=None)
     out = []
-    while day <= last:
-        after = day + timedelta(days=1)
-        if day.replace(tzinfo=zone).utcoffset() != after.replace(tzinfo=zone).utcoffset():
-            hours = (day + timedelta(hours=h) for h in range(24))
-            out += [hour for hour in hours if _clock_shows(hour, zone) != 1]
-        day = after
+    while week <= last:
+        after = week + timedelta(days=7)
+        if week.replace(tzinfo=zone).utcoffset() != after.replace(tzinfo=zone).utcoffset():
+            hours = (week + timedelta(hours=h) for h in range(7 * 24))
+            out += [h for h in hours if h <= last and _clock_shows(h, zone) != 1]
+        week = after
     return out
 
 
 def _times_in(hour: datetime, span: tuple[datetime, datetime]) -> int:
     """How many times the span reaches this clock hour."""
-    # Compared in UTC: two times in one zone compare by the clock alone.
-    start, stop = (x.astimezone(timezone.utc) for x in span)
-    zone = span[0].tzinfo
+    start, stop = span
+    zone = start.tzinfo
     passes = (
         hour.replace(tzinfo=zone, fold=f).astimezone(timezone.utc)
         for f in range(_clock_shows(hour, zone))
@@ -1510,7 +1513,10 @@ def _clock_notes(form: dict[str, Any], now: datetime) -> tuple[list[str], set[da
     own, old = _hour_span(form, now), _hour_span(earlier_form(form), now)
     notes: dict[datetime, str] = {}
     marked: set[datetime] = set()
-    for hour in sorted({*_changed_hours(own), *(h + move for h in _changed_hours(old))}):
+    # Only hours the chart has reached: a change still to come has done nothing.
+    seen = _changed_hours(own[0], min(own[1], now), now.tzinfo)
+    under = _changed_hours(old[0], min(old[1], now - move), now.tzinfo)
+    for hour in sorted({*seen, *(h + move for h in under)}):
         base = hour - move
         here, there = _times_in(hour, own), _times_in(base, old)
         if here == there:

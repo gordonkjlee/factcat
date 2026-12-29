@@ -2904,8 +2904,7 @@ function changeText(row) {
   const pct = Math.round(change * 100);
   return (pct > 0 ? "+" : pct < 0 ? "-" : "") + applySeps(String(Math.abs(pct))) + " %";
 }
-// Raw exports keep the column numeric: the incomplete flag and the earlier
-// value already say why a change is missing.
+// Raw exports keep the column numeric; the words stay on the page.
 function rawChange(row) {
   const change = changeOf(row);
   return typeof change === "number" ? change : null;

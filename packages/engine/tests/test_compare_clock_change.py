@@ -147,6 +147,48 @@ def test_the_days_around_say_nothing(chart, today):
     assert "clocks" not in meta["sentence"]
 
 
+def _custom(first: str, last: str, **extra) -> dict:
+    return {**FORM, "kind": "bigquery", "range_mode": "custom", "custom_kind": "absolute",
+            "start_date": first, "end_date": last, **extra}
+
+
+@pytest.mark.parametrize(("local", "told"), [
+    ("2026-03-27T10:40", False), ("2026-03-29T01:30", False), ("2026-03-29T03:10", True),
+])
+def test_a_change_still_to_come_is_not_told(local, told):
+    """Mutation: walk to the range's end instead of now."""
+    for form in (_custom("2026-03-23", "2026-03-29"), {**FORM, "range_mode": "this", "range_unit": "week"},
+                 {**FORM, "range_unit": "day", "range_n": 7}):
+        assert ("The clocks went forward on 29 Mar" in compare_sentence(form, _at(local))) is told
+
+
+def test_a_day_whose_midnight_was_skipped_starts_at_one():
+    """São Paulo, 4 November 2018: the clock went from 23:59 to 01:00.
+    Mutation: start the day at 00:00 whatever the clock did."""
+    zone = "America/Sao_Paulo"
+    now = _at("2018-12-01T10:40", zone)
+    after = "The clocks went forward on 4 Nov, so there was no 00:00 that day"
+    form = _custom("2018-11-04", "2018-11-04", reporting_timezone=zone)
+    rows, meta = pair_compare(fill_periods([{"bucket": "2018-11-04 01:00:00", "value": 1}], form, now=now),
+                              [{"bucket": "2018-11-03 01:00:00", "value": 5}], form, now=now)
+    assert len(rows) == 23
+    assert (rows[0]["bucket"], rows[0]["fc_prev"], rows[0]["fc_prev_bucket"]) == (
+        "2018-11-04 01:00:00", 5, "2018-11-03 01:00:00")
+    assert meta["sentence"].endswith(f"{after}, and 00:00 on 3 Nov is left out.")
+    form = _custom("2018-11-05", "2018-11-05", reporting_timezone=zone)
+    rows, meta = pair_compare(fill_periods([{"bucket": "2018-11-05 01:00:00", "value": 1}], form, now=now),
+                              [{"bucket": "2018-11-04 01:00:00", "value": 5}], form, now=now)
+    assert [r["fc_prev_bucket"] for r in rows[:2]] == [None, "2018-11-04 01:00:00"]
+    assert (rows[1]["fc_prev"], meta["clock_changed"]) == (5, ["2018-11-05 00:00:00"])
+    assert meta["sentence"].endswith(f"{after} to compare with.")
+
+
+@pytest.mark.parametrize("day", ["0001-01-05", "9999-12-30"])
+def test_the_ends_of_the_calendar_still_have_a_sentence(day):
+    said = compare_sentence(_custom(day, day), _at("2026-12-01T10:40"))
+    assert said.startswith("Compared with ") and "clocks" not in said
+
+
 def _paired(now: datetime, **extra):
     """The pairing alone, on made-up rows of 1."""
     form = {**FORM, "kind": "bigquery", **extra}
