@@ -70,8 +70,8 @@ def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
 
     # `cohort_ts` is exposed under that exact name because `spec.cohort_bucket`
     # and `spec.cohort_where` are caller-supplied SQL that reference it.
-    # DISTINCT because a `cohort_bucket` returning several rows can name the same
-    # cohort twice, and the final counts are plain.
+    # `cohorts` is DISTINCT because a `cohort_bucket` returning several rows can
+    # name the same cohort twice, and the final counts are plain.
     sql = f"""
     WITH src AS (
         SELECT * FROM {spec.table} {where}
