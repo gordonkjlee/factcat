@@ -480,7 +480,7 @@ which rows are an entity's entry (an event with filters, every row, or a SQL con
 each entity enters once, at its first entry ever, and the date range picks cohorts by
 that entry. **Comes back when it** is an event with filters, any event, or (headed
 **Counts in a period when**) a SQL condition that may use `offset_days`, `period_index` and `within_period_offset`. A period
-is any whole number of days (1, 7, 14, 30, 35 or Custom), measured in 24-hour spans
+is any whole number of days (1, 7, 14, 30 or Custom), measured in 24-hour spans
 from each entity's own entry; **One row per** only labels the rows. **In that period**
 counts a return in its own period, **Or later** in every period up to it. The heatmap hatches
 cells still in progress and leaves periods nobody has reached blank; the Average row
