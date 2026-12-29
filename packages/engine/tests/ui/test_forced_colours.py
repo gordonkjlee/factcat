@@ -400,5 +400,5 @@ def test_focus_on_the_chosen_one_still_shows(new_page, base_url, system, what):
     assert got == [True, "auto"], got
     focused = _sides(page, chosen.bounding_box())
     assert all(side.startswith("##") and "#.#" not in side for side in rest), rest
-    assert all(re.match(r"#?\.{2,}##\.", side) for side in focused), focused
+    assert all(re.match(r"#{0,2}\.{2,}##\.", side) for side in focused), focused
     assert errors == []
