@@ -640,22 +640,24 @@ def test_a_group_column_called_fc_roll_sits_beside_the_active_flag(zoned_tables,
 def test_a_range_in_hours_keeps_the_same_rows_in_every_session_zone(
     zoned_tables, kind, session_zone
 ):
-    """"Last 2 hours" without the hour in progress: its bounds are now minus
-    two hours and the start of this hour, compared with the column as stored.
-    Rows written relative to the start of this UTC hour (Berlin's hours start
-    with UTC's): 30 minutes before it is kept; 3 hours before it, and one
-    minute into it, are not."""
+    """"Last 2 hours" without the hour in progress: its bounds are the
+    start of the hour two hours back and the start of this hour, compared with
+    the column as stored. Rows written relative to the start of this UTC hour
+    (Berlin's hours start with UTC's): 30 minutes before it, and the first
+    second of the range, are kept; one second before the range, and one minute
+    into this hour, are not."""
     cur, names = zoned_tables
     typ, mapping = ZONED_KINDS[kind]
     top = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
-    rows = [("kept", top - timedelta(minutes=30)), ("early", top - timedelta(hours=3)),
+    rows = [("kept", top - timedelta(minutes=30)), ("first", top - timedelta(hours=2)),
+            ("early", top - timedelta(hours=2, seconds=1)),
             ("current", top + timedelta(minutes=1))]
     name = f"{names[kind]}_HOURS"
     cur.execute("ALTER SESSION SET TIMEZONE = 'UTC'")
     cur.execute(f"CREATE TEMPORARY TABLE {name} (u STRING, ev STRING, ts {typ})")
     try:
         values = ", ".join(
-            f"('{u}', 'a', {_zoned_literal(kind, at.strftime('%Y-%m-%d %H:%M'), '+05:30')})"
+            f"('{u}', 'a', {_zoned_literal(kind, at.strftime('%Y-%m-%d %H:%M:%S'), '+05:30')})"
             for u, at in rows
         )
         cur.execute(f"INSERT INTO {name} SELECT column1, column2, column3::{typ} FROM VALUES {values}")
@@ -669,8 +671,10 @@ def test_a_range_in_hours_keeps_the_same_rows_in_every_session_zone(
         got = {r["BUCKET"]: int(r["VALUE"]) for r in cur.fetchall()}
     finally:
         cur.execute(f"DROP TABLE IF EXISTS {name}")
-    assert sum(got.values()) == 1, sql
-    assert list(got) == [_berlin_hour(top - timedelta(minutes=30))], sql
+    assert got == {
+        _berlin_hour(top - timedelta(hours=2)): 1,
+        _berlin_hour(top - timedelta(minutes=30)): 1,
+    }, sql
 
 
 def _berlin_hour(at: datetime) -> datetime:

@@ -751,8 +751,42 @@ def test_hours_ago_reporting_is_civil_on_bigquery():
         "factcat_current_hour_start('Europe/Berlin', 'utc')",
         "bigquery",
     )
-    assert "TIMESTAMP(" in bound
-    assert "CURRENT_DATETIME('Europe/Berlin')" in bound
+    assert bound == "TIMESTAMP_TRUNC(CURRENT_TIMESTAMP(), HOUR, 'Europe/Berlin')"
+
+
+_BQ_START = ("TIMESTAMP_TRUNC(TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR), "
+             "HOUR, 'Asia/Kolkata')")
+_SF_START = ("DATE_TRUNC('HOUR', CONVERT_TIMEZONE('Asia/Kolkata', "
+             "DATEADD('hour', -24, CURRENT_TIMESTAMP())))")
+
+
+@pytest.mark.parametrize(
+    ("kind", "bigquery", "snowflake"),
+    [
+        ("instant", _BQ_START, _SF_START),
+        ("unix_ms", _BQ_START, _SF_START),
+        ("utc", _BQ_START, f"CAST(CONVERT_TIMEZONE('UTC', {_SF_START}) AS TIMESTAMP_NTZ)"),
+        ("reporting", f"DATETIME({_BQ_START}, 'Asia/Kolkata')", f"CAST({_SF_START} AS TIMESTAMP_NTZ)"),
+        ("America/New_York", f"DATETIME({_BQ_START}, 'America/New_York')",
+         f"CAST(CONVERT_TIMEZONE('America/New_York', {_SF_START}) AS TIMESTAMP_NTZ)"),
+    ],
+)
+def test_an_hour_start_is_cut_in_the_reporting_zone_for_every_column_kind(kind, bigquery, snowflake):
+    """The reporting zone is half an hour off UTC and New York, so an hour cut in
+    the column's own zone would start at half past.
+
+    Mutations that must fail: cut before going back; cut in the column's zone."""
+    call = f"factcat_current_hour_start('Asia/Kolkata', '{kind}', 24)"
+    assert splice_placeholders(call, "bigquery") == bigquery
+    assert splice_placeholders(call, "snowflake") == snowflake
+
+
+@pytest.mark.parametrize("call", ["factcat_current_hour_start('UTC')",
+                                  "factcat_current_hour_start('UTC', 'utc', x)",
+                                  "factcat_current_hour_start('UTC', 'utc', -1)"])
+def test_a_malformed_hour_start_is_refused(call):
+    with pytest.raises(ValueError, match="current_hour_start"):
+        splice_placeholders(call, "bigquery")
 
 
 def test_bigquery_exact_median_uses_percentile_cont():

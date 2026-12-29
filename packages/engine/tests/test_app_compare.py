@@ -153,15 +153,22 @@ def test_an_earlier_window_is_always_closed(form, _previous_days, _year_days):
 
 
 def test_hour_windows_move_by_elapsed_hours():
+    """The earlier window starts on the hour and stops as far into its last hour
+    as the chart does; without the hour in progress both ends are on the hour.
+
+    Mutation: end the earlier window at the chart's own start -> red."""
     form = {"grain": "hour", "range_mode": "last", "range_unit": "hour", "range_n": 24}
-    assert _window_instants(earlier_form(_previous(form)), NOW) == (
-        NOW - timedelta(hours=48),
-        NOW - timedelta(hours=24),
-    )
-    assert _window_instants(earlier_form(_year(form)), NOW) == (
-        NOW - timedelta(hours=24 + 8736),
-        NOW - timedelta(hours=8736),
-    )
+    now = NOW.replace(minute=40)
+    top = NOW.replace(minute=0)
+    for compared, back in ((_previous(form), 24), (_year(form), 8736)):
+        assert _window_instants(earlier_form(compared), now) == (
+            top - timedelta(hours=24 + back),
+            now - timedelta(hours=back),
+        )
+        assert _window_instants(earlier_form({**compared, "include_current": False}), now) == (
+            top - timedelta(hours=24 + back),
+            top - timedelta(hours=back),
+        )
 
 
 def test_today_is_the_reporting_zones_day():

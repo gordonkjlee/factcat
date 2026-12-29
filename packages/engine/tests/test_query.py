@@ -2086,11 +2086,11 @@ def test_hour_bucket_is_not_cast_as_date():
     assert "LIMIT" in wrap
 
 
-def test_hour_last_24_hours_is_rolling():
+def test_hour_last_24_hours_starts_on_the_hour():
     spec = spec_from_form(
         _form(grain="hour", range_mode="last", range_n=24, range_unit="hour")
     )
-    assert "factcat_hours_ago(24, 'UTC', 'utc')" in spec.where
+    assert spec.where == "occurred_at >= factcat_current_hour_start('UTC', 'utc', 24)"
 
 
 def test_hour_exclude_current_uses_reporting_zone():
@@ -2104,8 +2104,8 @@ def test_hour_exclude_current_uses_reporting_zone():
             reporting_timezone="Europe/Berlin",
         )
     )
-    assert "factcat_hours_ago(24, 'Europe/Berlin', 'utc')" in spec.where
-    assert "factcat_current_hour_start('Europe/Berlin', 'utc')" in spec.where
+    assert "factcat_current_hour_start('Europe/Berlin', 'utc', 24)" in spec.where
+    assert "factcat_current_hour_start('Europe/Berlin', 'utc', 0)" in spec.where
     assert "factcat_hour_trunc(CURRENT_TIMESTAMP()" not in spec.where
 
 
