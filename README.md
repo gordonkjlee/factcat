@@ -234,7 +234,7 @@ partition entities instead.
 
 Uniques, Distinct, and Median default to **approx** (`exact=False`).
 **Break down by** picks the top-N series the same way (labels only; measures
-on those series stay exact). The app **Exact** toggle (`exact=True`) turns
+on those series stay exact). The app's **Exact unique counts** box (`exact=True`) turns
 every sketch off.
 
 | Job | BigQuery | Snowflake |
@@ -415,7 +415,7 @@ behind it is [`packages/engine/CHANGELOG.md`](packages/engine/CHANGELOG.md).
 
 ## Run the app
 
-<img src="brand/screenshots/funnel.png" width="49%" alt="Factcat's Funnel screen: workspace created, then trial started, then first invoice paid within 14 days, as bars with the share kept at each step"> <img src="brand/screenshots/retention.png" width="49%" alt="Factcat's Retention screen: weekly cohorts of new workspaces and the share still viewing reports in each later week, as a curve and a cohort grid">
+<img src="brand/screenshots/funnel.png" width="49%" alt="Factcat's Funnel screen: workspace created, then trial started, then first invoice paid within 14 days, as bars with the share kept at each step"> <img src="brand/screenshots/retention.png" width="49%" alt="Factcat's Retention screen: monthly cohorts of new workspaces and the share still viewing reports in each 30-day period, as a curve and a cohort grid">
 
 The screenshots are the app itself on a made-up dataset in which the thing being
 counted is a workspace, not a user.
@@ -459,7 +459,7 @@ Open http://127.0.0.1:8000. First run opens **Setup** (`/setup`): pick **BigQuer
 command and **Install** (into this environment; it does not install on
 its own). Then that warehouse's connection and catalog, then entity id and
 timestamp. Fields persist as you pick them (no Save button). Event names
-load on Events **Refresh list**. Optional: allow Factcat to create and
+load on Events with **Refresh event names**. Optional: allow Factcat to create and
 maintain tables in your warehouse for better performance (BigQuery:
 project and dataset; Snowflake: database and schema). Setup is a separate
 control at the bottom of the left rail, not an analysis. **Events** stays
@@ -480,7 +480,7 @@ which rows are an entity's entry (an event with filters, every row, or a SQL con
 each entity enters once, at its first entry ever, and the date range picks cohorts by
 that entry. **Comes back when it** is an event with filters, any event, or (headed
 **Counts in a period when**) a SQL condition that may use `offset_days`, `period_index` and `within_period_offset`. A period
-is any whole number of days (1, 7, 14, 30, 35 or Custom), measured in 24-hour spans
+is any whole number of days (1, 7, 14, 30 or Custom), measured in 24-hour spans
 from each entity's own entry; **One row per** only labels the rows. **In that period**
 counts a return in its own period, **Or later** in every period up to it. The heatmap hatches
 cells still in progress and leaves periods nobody has reached blank; the Average row
@@ -518,8 +518,8 @@ refreshed daily where the warehouse keeps it as a materialized view.
 
 With a destination set, Factcat also keeps **`fc_column_index`**: for a
 few breakdown columns, every row where that column had a value — entity,
-instant, value, event name. The expensive Value-at modes (fill from
-earlier values, range start / end, first / latest ever) read that small
+instant, value, event name. The expensive choices (**If missing**: fill from
+history, and **Value as of**: range start / end, first / latest ever) read that small
 table plus the live rows newer than its bookmark instead of the events
 table's full history, so results are exact and later runs cost about
 what a plain chart costs (measured on a month-partitioned hub: 10 GB →
@@ -533,7 +533,7 @@ then running", and afterwards one line under the chip says what later runs
 cost. Once the index exists the chip prices the cheap query; where the warehouse
 can price a job before running it **and** the column has already been
 measured, the chip covers a pending build too. Dense columns (the value is on most rows)
-are left alone; **Value at: each event** already reads them for free. Columns that are not text are left alone too (the
+are left alone; **Value as of: each event** already reads them for free. Columns that are not text are left alone too (the
 index stores text); write `CAST(x AS STRING)` as the breakdown expression to
 index one.
 Builds are automatic on every warehouse; **Mode** is the consent. A
@@ -587,16 +587,16 @@ digits, …). The mapped timestamp may be filtered on a series (intersects the
 chart date range). **Combine** nests another event
 into that series (OR); **Split** undoes it. Ungrouped series overlay as
 separate lines. The config column is two sections — **Event series** and
-**Break down** — with the **Exact** toggle between them (it spans both:
+**Break down** — with the **Exact unique counts** box between them (it spans both:
 approximate uniques and approximate top-N labels); **Refresh list** sits
 in the Break down header because the columns list serves every slot.
 **Break down by** is chart-wide unless **Break down each
-series** is on, in which case each series has its own split. Each breakdown
-carries a **Value at** control (each event · range start · range end ·
+series separately** is on, in which case each series has its own split. Each breakdown
+carries a **Value as of** control (each event · range start · range end ·
 first ever · latest ever) and an **If missing** choice (leave `(null)`,
 or fill from the entity's history — for each event that is the last known
 earlier value; at range boundaries an entity with none takes its first
-recorded value). **Fill from** narrows which events may supply the value —
+recorded value). **Take value from** narrows which events may supply the value —
 `(any event)`, `(charted events)`, `(this series' events)` in per-series
 mode, one event name, or a SQL predicate; the mode entries carry
 parentheses so they never read as an event literally so named, and the
@@ -612,7 +612,8 @@ sit above the chart with **Run** (warehouse cost is explicit). Grain is
 day / week / month / hour / day of week / hour of day; sugar fills
 `EventsSpec.bucket`, not a period enum. Date range is then in that grain
 (Last 30 days, Last 8 weeks, Last 6 months). Hour reuses the day list plus
-Last 24 hours. Day of week and hour of day use the range as a calendar
+Last 24 hours, which is 24 whole hours, plus the current one when it is included.
+Day of week and hour of day use the range as a calendar
 filter — last N days, weeks, months, or quarters, not locked to the chart
 grain (default last 8 weeks / last 14 days). Include the current period
 follows the *window* (this month, this quarter, today) on those last-N
@@ -673,8 +674,9 @@ previous step is set, then loaded so the first click has options. An encrypted
 key's passphrase is
 `SNOWFLAKE_PRIVATE_KEY_PASSPHRASE` in the environment, not in `.factcat.json`.
 
-There is no `user_id` default. **Entity name** on Setup is a display label
-(default User; Other is free text). It does not pick the id column.
+There is no `user_id` default. **What to call them** on Setup is a display
+label (default User; Other is free text). It does not pick the id column. Left blank, the
+screens use the id column's name instead, such as `account_id`.
 **Volume** is row count, **Unique Users** (or Unique Customers, …) is distinct
 of the mapped id, **Average per User** is Volume / that unique count. Entity
 singular and plural are set on Setup. Day/week/month buckets are dates, not

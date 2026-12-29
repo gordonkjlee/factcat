@@ -3095,18 +3095,7 @@ function seriesDisplay(cell) {
   if (label == null || !seriesShown.has(label)) return labelText(cell);
   return seriesShown.get(label) + String(cell).slice(label.length);
 }
-function cssToken(name, fallback) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
-}
-function chartFurniture() {
-  return {
-    ink: cssToken("--fc-ink", "#1C1917"),
-    paper: cssToken("--fc-paper", "#F4EFE6"),
-    snow: cssToken("--fc-snow", "#FFFCF7"),
-    line: cssToken("--fc-line", "#E6DCCF"),
-    ochre: cssToken("--fc-ochre", "#C4841D"),
-  };
-}
+{% include "components/chart-colours/chart-colours.js" %}
 const SERIES_COLORS = [
   "#C4841D",
   "#0072B2",
@@ -3896,6 +3885,7 @@ function drawChart() {
 }
 {% include "components/report-pane/pop-close.js" %}
 document.getElementById("chart_type").addEventListener("change", drawChart);
+onChartColours(() => { if (chart) drawChart(); else drawVolume(); });
 function syncScaleDesc() {
   setDesc(document.getElementById("desc-scale"), "desc_scale_" + (document.getElementById("chart_y_scale").value || "linear"));
 }

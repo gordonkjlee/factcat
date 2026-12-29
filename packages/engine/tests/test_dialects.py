@@ -38,6 +38,8 @@ from factcat.dialects import (
     timestamp_at_date,
 )
 
+from ._clickhouse import aliases_read_in_where, unprefixed_beside_caller_sql
+
 RETENTION = RetentionSpec(
     table="payments",
     entity="subscription_id",
@@ -740,19 +742,60 @@ def test_splice_uppercase_hour_trunc_on_snowflake():
     assert "DATE_TRUNC" in sql.upper()
 
 
-def test_hours_ago_reporting_is_civil_on_bigquery():
-    sql = splice_placeholders(
-        "factcat_hours_ago(24, 'Europe/Berlin', 'reporting')",
-        "bigquery",
-    )
-    assert "CURRENT_DATETIME('Europe/Berlin')" in sql
-    assert "DATETIME_SUB" in sql
+@pytest.mark.parametrize(("kind", "wall"), [("reporting", "Europe/Berlin"),
+                                            ("America/New_York", "America/New_York")])
+def test_hours_ago_come_off_the_instant_for_a_wall_clock_column(kind, wall):
+    """Mutation that must fail: subtract from the wall clock, which is an hour
+    out for a day after a clock change."""
+    call = f"factcat_hours_ago(24, 'Europe/Berlin', '{kind}')"
+    assert splice_placeholders(call, "bigquery") == (
+        f"DATETIME(TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR), '{wall}')")
+    assert splice_placeholders(call, "snowflake") == (
+        f"CAST(CONVERT_TIMEZONE('{wall}', DATEADD('hour', -24, CURRENT_TIMESTAMP())) "
+        "AS TIMESTAMP_NTZ)")
+
+
+def test_an_hour_start_defaults_to_the_current_hour():
     bound = splice_placeholders(
         "factcat_current_hour_start('Europe/Berlin', 'utc')",
         "bigquery",
     )
-    assert "TIMESTAMP(" in bound
-    assert "CURRENT_DATETIME('Europe/Berlin')" in bound
+    assert bound == "TIMESTAMP_TRUNC(CURRENT_TIMESTAMP(), HOUR, 'Europe/Berlin')"
+
+
+_BQ_START = ("TIMESTAMP_TRUNC(TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR), "
+             "HOUR, 'Asia/Kolkata')")
+_SF_START = ("DATE_TRUNC('HOUR', CONVERT_TIMEZONE('Asia/Kolkata', "
+             "DATEADD('hour', -24, CURRENT_TIMESTAMP())))")
+
+
+@pytest.mark.parametrize(
+    ("kind", "bigquery", "snowflake"),
+    [
+        ("instant", _BQ_START, _SF_START),
+        ("unix_ms", _BQ_START, _SF_START),
+        ("utc", _BQ_START, f"CAST(CONVERT_TIMEZONE('UTC', {_SF_START}) AS TIMESTAMP_NTZ)"),
+        ("reporting", f"DATETIME({_BQ_START}, 'Asia/Kolkata')", f"CAST({_SF_START} AS TIMESTAMP_NTZ)"),
+        ("America/New_York", f"DATETIME({_BQ_START}, 'America/New_York')",
+         f"CAST(CONVERT_TIMEZONE('America/New_York', {_SF_START}) AS TIMESTAMP_NTZ)"),
+    ],
+)
+def test_an_hour_start_is_cut_in_the_reporting_zone_for_every_column_kind(kind, bigquery, snowflake):
+    """The reporting zone is half an hour off UTC and New York, so an hour cut in
+    the column's own zone would start at half past.
+
+    Mutations that must fail: cut before going back; cut in the column's zone."""
+    call = f"factcat_current_hour_start('Asia/Kolkata', '{kind}', 24)"
+    assert splice_placeholders(call, "bigquery") == bigquery
+    assert splice_placeholders(call, "snowflake") == snowflake
+
+
+@pytest.mark.parametrize("call", ["factcat_current_hour_start('UTC')",
+                                  "factcat_current_hour_start('UTC', 'utc', x)",
+                                  "factcat_current_hour_start('UTC', 'utc', -1)"])
+def test_a_malformed_hour_start_is_refused(call):
+    with pytest.raises(ValueError, match="current_hour_start"):
+        splice_placeholders(call, "bigquery")
 
 
 def test_bigquery_exact_median_uses_percentile_cont():
@@ -1187,6 +1230,49 @@ def test_databricks_approx_breakdown_nests_explode_outside_aggregate():
 def test_clickhouse_approx_breakdown_uses_topk():
     sql = events_sql(EVENTS_BREAKDOWN_APPROX, dialect="clickhouse")
     assert "topk(" in sql.lower().replace(" ", "")
+
+
+def _clickhouse_queries() -> list[str]:
+    # ``cohort_ts`` is a caller's own column here.
+    retention = dataclasses.replace(RETENTION_ENTRY, entry_where="cohort_ts IS NOT NULL")
+    queries = [retention_sql(retention, "clickhouse"), funnel_sql(FUNNEL, "clickhouse")]
+    specs = [
+        v
+        for k, v in globals().items()
+        # ClickHouse refuses a named zone, so EVENTS_TZ has no SQL to check.
+        if k.startswith("EVENTS") and isinstance(v, EventsSpec) and k != "EVENTS_TZ"
+    ]
+    queries += [events_sql(spec, "clickhouse") for spec in specs]
+    approx = EVENTS_BREAKDOWN_APPROX
+    return [*queries, shared_top_labels_sql([approx, approx], "clickhouse")]
+
+
+def test_clickhouse_never_names_an_aggregate_like_a_column_its_where_reads():
+    """ClickHouse reads the alias inside WHERE too and refuses the query
+    (aggregate in WHERE)."""
+    assert [c for sql in _clickhouse_queries() for c in aliases_read_in_where(sql)] == []
+
+
+def test_no_alias_can_replace_a_callers_column_in_a_where():
+    """ClickHouse reads our alias there in place of a caller's column of the
+    same name, and the answer is silently wrong."""
+    assert [a for sql in _clickhouse_queries() for a in unprefixed_beside_caller_sql(sql)] == []
+
+
+@pytest.mark.parametrize("dialect", SUPPORTED)
+def test_a_breakdown_never_rests_on_an_unmatched_null(dialect):
+    """ClickHouse fills an unmatched LEFT JOIN row with 0 or empty text, so
+    every value read from the joined side is read behind ``fc_hit = 1``."""
+    spec = dataclasses.replace(EVENTS_BREAKDOWN_ASOF_BACKFILL, top_n=2)
+    for include_other in (True, False):
+        sql = events_sql(dataclasses.replace(spec, include_other=include_other), dialect)
+        sql = " ".join(sql.split())
+        assert "t.fc_hit = 1" in sql
+        assert not re.search(r"fc_hit IS|NOT t\.fc_hit", sql)
+        for relation in ("attr_0", "attr_0_fb"):
+            guarded = f"CASE WHEN {relation}.fc_hit = 1 THEN {relation}.fc_bd_0 END"
+            assert guarded in sql
+            assert f"{relation}.fc_bd_0" not in sql.replace(guarded, "")
 
 
 def test_pair_breakdown_stays_exact_limit():

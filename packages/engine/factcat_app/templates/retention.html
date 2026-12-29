@@ -66,7 +66,7 @@
     #curve[hidden] { display: none !important; }
     #curve { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
     .curve-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; font-size: 0.72rem; color: var(--fc-ink-soft); margin: 0 0 0.3rem; }
-    .curve-legend i { display: inline-block; width: 1rem; height: 2px; vertical-align: middle; margin-right: 0.3rem; }
+    .curve-legend i { display: inline-block; width: 1rem; height: 2px; vertical-align: middle; margin-right: 0.3rem; forced-color-adjust: none; }
     .curve-legend [hidden] { display: none !important; }
     .retention-caption { font-size: 0.75rem; color: var(--fc-slate); margin: 0.35rem 0 0; line-height: 1.45; }
     .retention-caption[hidden] { display: none !important; }
@@ -89,6 +89,13 @@
     table.hm td.prog {
       background: repeating-linear-gradient(135deg, var(--fc-ochre-wash), var(--fc-ochre-wash) 4px, var(--fc-snow) 4px, var(--fc-snow) 8px);
       color: var(--fc-ink-soft); outline: 1px dashed var(--fc-ochre); outline-offset: -1px;
+    }
+    /* The shade is the data, so forced colours leave the cells alone; a lighter ochre keeps the text readable on all of them. */
+    @media (forced-colors: active) {
+      table.hm { --hm-shade: var(--fc-ochre); }
+      table.hm td { forced-color-adjust: none; --fc-ochre: color-mix(in srgb, var(--hm-shade) 70%, var(--fc-snow)); }
+      table.hm td.deep { color: var(--fc-ink); }
+      table.hm td.prog { outline-color: var(--fc-ink); }
     }
     #hm-tip {
       position: absolute; z-index: 3; pointer-events: none;
@@ -230,7 +237,6 @@
             <option value="7">7 days</option>
             <option value="14">14 days</option>
             <option value="30">30 days</option>
-            <option value="35">35 days</option>
             <option value="custom">Custom…</option>
           </select>
           <span id="period-custom" class="toolbar-cluster" hidden>
@@ -347,7 +353,7 @@ const TABLE_PART_IDS = new Set(TABLE_PARTS.map((step) => step.id));
 const COLUMNS_STEP = {{ table_steps.columns|tojson }};
 const RETENTION_SCOPE = {{ retention_scope|tojson }};
 const RETENTION_COPY = {{ retention_copy|tojson }};
-const PERIOD_PRESETS = [1, 7, 14, 30, 35];
+const PERIOD_PRESETS = [1, 7, 14, 30];
 const AUTO_GROUPING = {1: "day", 7: "week", 30: "month"};
 const saved = Object.assign(savedRangeKeys({{ (config.retention_range or {})|tojson }}), {
   source: {{ (config.retention_source or {})|tojson }},
@@ -1088,7 +1094,7 @@ function formChanged() {
 form.addEventListener("change", (e) => {
   if (e.target && e.target.id === "override_cap") return;
   if (e.target === periodChoiceEl) {
-    if (periodChoiceEl.value === "custom" && !periodDaysEl.value) periodDaysEl.value = "35";
+    if (periodChoiceEl.value === "custom" && !periodDaysEl.value) periodDaysEl.value = "30";
     syncPeriodChrome();
   }
   if (e.target === bucketEl) bucketChoice = bucketEl.value;
@@ -1208,9 +1214,7 @@ let lastRun = null;
 let lastData = null;
 // The cohort whose own line is on the chart, picked by a click on its row.
 let pickedCohort = "";
-function cssToken(name, fallback) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
-}
+{% include "components/chart-colours/chart-colours.js" %}
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July",
   "August", "September", "October", "November", "December"];
 function dayLabel(iso, withYear) {
@@ -1365,11 +1369,7 @@ function drawCurve(data) {
   const n = (data.average || []).length;
   const labels = [];
   for (let i = 0; i < n; i += 1) labels.push(i === 0 ? "Period 0" : String(i));
-  const ink = cssToken("--fc-ink", "#1C1917");
-  const line = cssToken("--fc-line", "#E6DCCF");
-  const snow = cssToken("--fc-snow", "#FFFCF7");
-  const ochre = cssToken("--fc-ochre", "#C4841D");
-  const slate = cssToken("--fc-slate", "#5C6B73");
+  const {ink, line, snow, ochre, slate} = chartFurniture();
   chart = new Chart(document.getElementById("chart").getContext("2d"), {
     type: "line",
     data: {
@@ -1411,6 +1411,7 @@ function drawCurve(data) {
   });
   setExportEnabled("copy-chart", "chart-export", true);
 }
+onChartColours(() => { if (chart) drawCurve(lastData); });
 // A click on a cohort's row plots its line on the chart above; a second click takes it off.
 function pickCohort(cohort) {
   const data = lastData;

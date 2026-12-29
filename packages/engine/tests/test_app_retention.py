@@ -102,7 +102,7 @@ def test_each_preset_is_its_number_of_days(days):
     assert retention_spec_from_form(_form(retention_period_days=days)).period_days == days
 
 
-@pytest.mark.parametrize("days", [2, 10, 28, 90, 365, "45"])
+@pytest.mark.parametrize("days", [2, 10, 28, 35, 90, 365, "45"])
 def test_a_custom_period_is_any_whole_number_of_days(days):
     """Mutation: snap the period to the nearest preset (a period enum) -> red."""
     assert retention_spec_from_form(_form(retention_period_days=days)).period_days == int(days)
@@ -769,8 +769,11 @@ def test_retention_page_renders_after_funnel_in_the_rail(tmp_path):
     for copy in ("Starts when", "Comes back when it", "Started in", "Show periods",
                  "Or later", "One row per", "Another table…", ">Accounts</th>"):
         assert copy in html, copy
-    for days in ("1 day", "7 days", "14 days", "30 days", "35 days", "Custom…"):
-        assert f">{days}</option>" in html
+    offered = re.search(r'<select id="period_choice">(.*?)</select>', html, re.S).group(1)
+    assert re.findall(r'<option value="(\w+)">([^<]+)</option>', offered) == [
+        ("1", "1 day"), ("7", "7 days"), ("14", "14 days"), ("30", "30 days"), ("custom", "Custom…")]
+    listed = json.loads(re.search(r"const PERIOD_PRESETS = (\[.*?\]);", html).group(1))
+    assert tuple(listed) == RETENTION_PERIOD_PRESETS == (1, 7, 14, 30)
     assert "/api/retention/run" in html and "/api/retention/estimate" in html
     assert "/api/retention/save" in html
     assert "setChartEmpty" in html and "/static/waiting.jpg" in html
