@@ -40,9 +40,10 @@ _NDV_RE = re.compile(
     re.IGNORECASE,
 )
 
-# fc_hit marks a top-labels match in the fold LEFT JOIN. Testing a value
-# column instead (t.fc_bd_0 IS NOT NULL) misreads a matched tuple whose
-# first axis is NULL as a miss and folds its other axes into (other).
+# fc_hit marks a match in every LEFT JOIN here, and is tested as = 1: ClickHouse
+# fills an unmatched row with 0 or empty text, so IS NOT NULL is always true.
+# Testing a value column instead (t.fc_bd_0 IS NOT NULL) misreads a matched
+# tuple whose first axis is NULL as a miss and folds its other axes into (other).
 _TOP_PLACEHOLDER = "SELECT *, 1 AS fc_hit FROM fc_top_placeholder"
 
 
@@ -258,11 +259,11 @@ def _attr_cte(
         where = "\n              AND ".join(conds)
         return f"""
     {name} AS (
-        SELECT fc_entity, expr_val AS {col}
+        SELECT fc_entity, fc_expr_val AS {col}, 1 AS fc_hit
         FROM (
             SELECT
                 {spec.entity} AS fc_entity,
-                {bd.expr} AS expr_val,
+                {bd.expr} AS fc_expr_val,
                 ROW_NUMBER() OVER (
                     PARTITION BY {spec.entity}
                     ORDER BY {spec.event_time} {direction}, ({bd.expr}) DESC
@@ -289,7 +290,7 @@ def _attr_cte(
     if bounded and bd.before:
         vals_conds.append(f"fc_t < ({bd.before})")
     branches = [
-        f"""SELECT fc_entity, fc_t, fc_value AS expr_val
+        f"""SELECT fc_entity, fc_t, fc_value AS fc_expr_val
             FROM {bd.values_table}
             WHERE {" AND ".join(vals_conds)}"""
     ]
@@ -300,21 +301,21 @@ def _attr_cte(
             f"""SELECT
                 {spec.entity} AS fc_entity,
                 {spec.event_time} AS fc_t,
-                {bd.expr} AS expr_val
+                {bd.expr} AS fc_expr_val
             FROM {spec.table}
             WHERE {where}"""
         )
     source = "\n            UNION ALL\n            ".join(branches)
     return f"""
     {name} AS (
-        SELECT fc_entity, expr_val AS {col}
+        SELECT fc_entity, fc_expr_val AS {col}, 1 AS fc_hit
         FROM (
             SELECT
                 fc_entity,
-                expr_val,
+                fc_expr_val,
                 ROW_NUMBER() OVER (
                     PARTITION BY fc_entity
-                    ORDER BY fc_t {direction}, expr_val DESC
+                    ORDER BY fc_t {direction}, fc_expr_val DESC
                 ) AS fc_rn
             FROM (
             {source}
@@ -519,14 +520,15 @@ def _sliced_ctes(spec: EventsSpec) -> str:
             )
     joins = " ".join(join_parts)
 
+    def _recorded(relation: str, i: int) -> str:
+        return f"CASE WHEN {relation}.fc_hit = 1 THEN {relation}.fc_bd_{i} END"
+
     entry_by_index: dict[int, str] = {}
     for i, bd in attr_items:
+        value = _recorded(f"attr_{i}", i)
         if bd.backfill:
-            entry_by_index[i] = (
-                f"COALESCE(attr_{i}.fc_bd_{i}, attr_{i}_fb.fc_bd_{i}) AS fc_bd_{i}"
-            )
-        else:
-            entry_by_index[i] = f"attr_{i}.fc_bd_{i}"
+            value = f"COALESCE({value}, {_recorded(f'attr_{i}_fb', i)})"
+        entry_by_index[i] = f"{value} AS fc_bd_{i}"
     if carried_items:
         # The metric rows come back out of the union stream; rows-mode
         # expressions were evaluated in the needle branch. Invariant: on
@@ -614,7 +616,7 @@ def _breakdown_sql(
         fold_selects.append(
             f"""CASE
                 WHEN sliced.fc_bd_{i} IS NULL THEN CAST(sliced.fc_bd_{i} AS TEXT)
-                WHEN t.fc_hit IS NOT NULL
+                WHEN t.fc_hit = 1
                     THEN CAST(sliced.fc_bd_{i} AS TEXT)
                 ELSE '{OTHER_LABEL}'
             END AS fc_fold_{i}"""
@@ -634,7 +636,7 @@ def _breakdown_sql(
             SELECT sliced.*, {", ".join(f"sliced.{c} AS {f}" for c, f in zip(bd_cols, fold_cols))}
             FROM sliced
             LEFT JOIN top_labels t ON {join_on}
-            WHERE t.fc_hit IS NOT NULL
+            WHERE t.fc_hit = 1
                OR ({null_keep})
         )
         """
