@@ -204,3 +204,25 @@ def new_page(browser, request):
     make.close_all = close_all
     yield make
     close_all()
+
+
+class Shut:
+    """``hold(shut)``: every save waits until ``shut.open()``, however long the test takes to get there."""
+
+    def __init__(self) -> None:
+        self._opened = threading.Event()
+        self.open = self._opened.set
+
+    async def __call__(self) -> None:
+        while not self._opened.is_set():
+            await asyncio.sleep(0.02)
+
+
+@pytest.fixture()
+def shut(monkeypatch):
+    """Named after ``new_page`` in a test, so it opens before the page waits for its saves."""
+    # A held settings save has not arrived yet, and the app gives up on those.
+    monkeypatch.setattr("factcat_app.saves.ARRIVE_S", 25.0)
+    gate = Shut()
+    yield gate
+    gate.open()
