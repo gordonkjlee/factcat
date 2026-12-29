@@ -2,7 +2,7 @@
 
 One statement carries the chart's window and the earlier one; the server
 splits the rows, finishes each window on its own grid and pairs them by
-position. Expected dates and values are worked by hand from a fixed clock
+position, or at Hour grain by the clock. Expected dates and values are worked by hand from a fixed clock
 (Wednesday 2026-11-18, 10:30 in the reporting zone) or from fixed custom
 ranges with ``now`` passed in.
 
@@ -11,7 +11,8 @@ Mutations that must fail:
 - rank a pick over both windows (``now_specs + old_specs``, or the card's
   earlier spec beside its own): ``test_the_pick_reads_the_chart_window_only``;
 - pair by a date offset instead of the grid position:
-  ``test_months_pair_by_position_not_by_days`` and the clock-change case;
+  ``test_months_pair_by_position_not_by_days``;
+- pair hours by position: ``test_hours_pair_across_a_clock_change``;
 - leave the earlier window open-ended (drop ``_closed_bounds``' end):
   ``test_earlier_window_at_a_fixed_clock`` and
   ``test_earlier_rows_stop_where_the_chart_window_starts``;
@@ -23,7 +24,7 @@ Mutations that must fail:
   ``test_callers_columns_called_like_the_active_flag_stay_groups``;
 - reduce the earlier window's Active days on the chart's form instead of
   its own: ``test_active_weeks_of_a_month_stop_at_each_months_last_day``;
-- drop the ``i < len(old_grid)`` guard:
+- pair the periods past the earlier grid with its last one:
   ``test_a_longer_month_has_nothing_under_its_last_days``.
 """
 
@@ -523,7 +524,7 @@ def test_hours_pair_and_only_the_current_hour_is_partial():
 
 def test_hours_pair_across_a_clock_change():
     """London, 29 March 2026: 01:00 does not happen, so the day has 23 hours
-    and its third hour sits over the third hour of the day before."""
+    and the day before's 01:00 is not compared with anything."""
     london = ZoneInfo("Europe/London")
     form = _previous(_custom("2026-03-29", "2026-03-29", grain="hour",
                              reporting_timezone="Europe/London"))
@@ -533,15 +534,15 @@ def test_hours_pair_across_a_clock_change():
     rows, _meta = _paired(
         form,
         [{"bucket": "2026-03-29 02:00:00", "value": 3}],
-        [{"bucket": "2026-03-28 01:00:00", "value": 8}, {"bucket": "2026-03-28 23:00:00", "value": 99}],
+        [{"bucket": "2026-03-28 01:00:00", "value": 99}, {"bucket": "2026-03-28 02:00:00", "value": 8},
+         {"bucket": "2026-03-28 23:00:00", "value": 7}],
         now,
     )
     cells = _cells(rows)
     assert len(cells) == 23
     assert cells[0] == ("2026-03-29 00:00:00", 0, 0, "2026-03-28 00:00:00")
-    assert cells[1] == ("2026-03-29 02:00:00", 3, 8, "2026-03-28 01:00:00")
-    assert cells[-1] == ("2026-03-29 23:00:00", 0, 0, "2026-03-28 22:00:00")
-    # The earlier day's last hour is past the current axis: not returned.
+    assert cells[1] == ("2026-03-29 02:00:00", 3, 8, "2026-03-28 02:00:00")
+    assert cells[-1] == ("2026-03-29 23:00:00", 0, 7, "2026-03-28 23:00:00")
     assert 99 not in [row["fc_prev"] for row in rows]
 
 

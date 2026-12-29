@@ -569,8 +569,9 @@ def _window_bounds(
     Each is ``("period", (unit, shift))`` - the start of today's ``unit``
     shifted ``shift`` units - ``("day", date)``, ``("hours_ago", n)`` or
     ``("hour_start", n)``, the start of the hour ``n`` hours back; the end is
-    ``None`` when the window runs to now. The SQL recipes and the calendar
-    dates both evaluate these.
+    ``None`` when the window runs to now. An earlier window's hours are
+    ``(n, back)``, as ``_elapsed_hours`` reads them. The SQL recipes and the
+    calendar dates both evaluate these.
 
     A form from ``earlier_form`` answers with the window it is compared to.
     """
@@ -769,9 +770,35 @@ def _compare_bounds(
 def _hours_earlier(
     start: tuple[str, Any], end: tuple[str, Any], hours: int
 ) -> tuple[tuple[str, Any], tuple[str, Any]]:
-    """Both ends back by the same elapsed hours. Outside a clock change, each
-    hour then pairs with the same hour of the day."""
-    return (start[0], start[1] + hours), (end[0], end[1] + hours)
+    """Both ends back by ``hours`` on the reporting zone's clock, so each hour
+    pairs with the same clock hour even when a clock change lies between them."""
+    return (start[0], (start[1], hours)), (end[0], (end[1], hours))
+
+
+def _clock_shows(hour: datetime, zone: Any) -> int:
+    """How often the clock shows this hour: 0 or 2 where the clocks change."""
+    first, second = (hour.replace(tzinfo=zone, fold=f).utcoffset() for f in (0, 1))
+    return 1 if first == second else 2 if first > second else 0
+
+
+def _elapsed_hours(payload: int | tuple[int, int], now: datetime) -> int:
+    """An hour bound's payload as elapsed hours before ``now``.
+
+    ``(n, back)`` is ``n`` elapsed hours, then ``back`` hours by the clock.
+    """
+    if isinstance(payload, int):
+        return payload
+    n, back = payload
+    zone, utc = now.tzinfo, now.astimezone(timezone.utc)
+    try:
+        at = (utc - timedelta(hours=n)).astimezone(zone)
+        then = at.replace(tzinfo=None) - timedelta(hours=back)
+        # The same pass of an hour that both days repeat.
+        fold = at.fold if _clock_shows(then, zone) else 0
+        gone = utc - then.replace(tzinfo=zone, fold=fold).astimezone(timezone.utc)
+    except OverflowError:
+        raise ValueError(COMPARE_RANGE_REASON) from None
+    return round(gone / timedelta(hours=1))
 
 
 def _bound_recipe(bound: tuple[str, Any], form: dict[str, Any]) -> tuple[str, Any]:
@@ -781,7 +808,9 @@ def _bound_recipe(bound: tuple[str, Any], form: dict[str, Any]) -> tuple[str, An
         return ("date", _ps("current_date", unit, form, shift))
     if kind == "day":
         return ("date", "DATE " + _sql_string(payload.isoformat()))
-    return bound
+    if isinstance(payload, tuple):
+        payload = _elapsed_hours(payload, _now_in_zone(form))
+    return kind, payload
 
 
 def _window_recipes(
@@ -851,7 +880,7 @@ def _window_instants(
         if kind == "day":
             return payload
         # Through UTC, so an hour across a clock change is an elapsed hour.
-        back = now.astimezone(timezone.utc) - timedelta(hours=payload)
+        back = now.astimezone(timezone.utc) - timedelta(hours=_elapsed_hours(payload, now))
         back = back.astimezone(now.tzinfo)
         if kind == "hours_ago":
             return back
@@ -1153,6 +1182,22 @@ def _by_series(
     return pick
 
 
+def _hour_span(form: dict[str, Any], now: datetime) -> tuple[datetime, datetime]:
+    """The window's start and end-exclusive on the reporting zone's clock."""
+
+    def local(x: datetime | date) -> datetime:
+        if isinstance(x, datetime):
+            return x.astimezone(now.tzinfo)
+        day = datetime.combine(x, datetime.min.time())
+        # Some zones change at midnight: that day starts at 01:00.
+        if not _clock_shows(day, now.tzinfo):
+            day += timedelta(hours=1)
+        return day.replace(tzinfo=now.tzinfo)
+
+    start, end = _window_instants(form, now)
+    return local(start), now if end is None else local(end)
+
+
 def _period_grid(
     form: dict[str, Any], grain: str, now: datetime
 ) -> list[date | datetime | str]:
@@ -1165,14 +1210,8 @@ def _period_grid(
     start, end = _window_instants(form, now)
     zone = now.tzinfo
     if grain == "hour":
-
-        def local(x: datetime | date) -> datetime:
-            if isinstance(x, datetime):
-                return x.astimezone(zone)
-            return datetime.combine(x, datetime.min.time(), tzinfo=zone)
-
-        stop = now if end is None else local(end)
-        cur = local(start).replace(minute=0, second=0, microsecond=0)
+        cur, stop = _hour_span(form, now)
+        cur = cur.replace(minute=0, second=0, microsecond=0)
         keys: list[date | datetime | str] = []
         seen: set[datetime] = set()
         # Stepped in UTC: a local clock change repeats or skips a wall hour.
@@ -1383,8 +1422,11 @@ def compare_sentence(form: dict[str, Any], now: datetime | None = None) -> str |
     if now is None:
         now = _now_in_zone(form)
     span = _span_text(*_compare_span(form, now), now.date())
+    clock = _clock_notes(form, now)[0] if _grain(form) == "hour" else []
     if mode == "offset":
-        return f"Compared with {span}, {_plural(*_compare_offset(form))} earlier."
+        return " ".join(
+            [f"Compared with {span}, {_plural(*_compare_offset(form))} earlier.", *clock]
+        )
     start, end = _closed_bounds(form)
     counted = _window_counted_in(form)
     if start[0] == "period":
@@ -1396,7 +1438,7 @@ def compare_sentence(form: dict[str, Any], now: datetime | None = None) -> str |
     else:
         counted, size = "day", (end[1] - start[1]).days
     length = counted if size == 1 else _plural(size, counted)
-    return f"Compared with {span}, the {length} before."
+    return " ".join([f"Compared with {span}, the {length} before.", *clock])
 
 
 # The menu's choices by option value; the page's first paint uses the same names.
@@ -1428,6 +1470,86 @@ def compare_options(form: dict[str, Any], now: datetime | None = None) -> list[d
     return out
 
 
+def _clock_move(form: dict[str, Any], now: datetime) -> timedelta:
+    """How far back on the clock an hour's compared hour is."""
+    kind, payload = _compare_bounds(form)[0]
+    if kind == "hour_start":
+        return timedelta(hours=payload[1])
+    return _window_instants(form, now)[0] - _window_instants(earlier_form(form), now)[0]
+
+
+def _changed_hours(first: datetime, last: datetime, zone: Any) -> list[datetime]:
+    """The clock hours from ``first`` to ``last`` that a clock change skipped or repeated."""
+    week = first.replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0)
+    last = last.replace(tzinfo=None)
+    out = []
+    while week <= last:
+        after = week + timedelta(days=7)
+        if week.replace(tzinfo=zone).utcoffset() != after.replace(tzinfo=zone).utcoffset():
+            hours = (week + timedelta(hours=h) for h in range(7 * 24))
+            out += [h for h in hours if h <= last and _clock_shows(h, zone) != 1]
+        week = after
+    return out
+
+
+def _times_in(hour: datetime, span: tuple[datetime, datetime]) -> int:
+    """How many times the span reaches this clock hour."""
+    start, stop = span
+    zone = start.tzinfo
+    passes = (
+        hour.replace(tzinfo=zone, fold=f).astimezone(timezone.utc)
+        for f in range(_clock_shows(hour, zone))
+    )
+    return sum(start <= at < stop for at in passes)
+
+
+def _clock_notes(form: dict[str, Any], now: datetime) -> tuple[list[str], set[datetime]]:
+    """What a clock change did to an hourly comparison: a sentence for each
+    change, and the chart's hours with no like-for-like pair because of it."""
+    from .prefs import format_hour, load
+
+    prefs = load()
+
+    def clock(t: datetime) -> str:
+        text = format_hour(t.hour, data=prefs)
+        return text + ":00" if text.isdigit() else text
+
+    def day(t: datetime) -> str:
+        return _caption_day(t.date(), now.date())
+
+    move = _clock_move(form, now)
+    own, old = _hour_span(form, now), _hour_span(earlier_form(form), now)
+    notes: dict[datetime, str] = {}
+    marked: set[datetime] = set()
+    # Only hours the chart has reached: a change still to come has done nothing.
+    seen = _changed_hours(own[0], min(own[1], now), now.tzinfo)
+    under = _changed_hours(old[0], min(old[1], now - move), now.tzinfo)
+    for hour in sorted({*seen, *(h + move for h in under)}):
+        base = hour - move
+        here, there = _times_in(hour, own), _times_in(base, old)
+        if here == there:
+            continue
+        if here and there:
+            twice = hour if here > there else base
+            told = f"The clocks went back on {day(twice)}, so {clock(twice)} that day covers two hours."
+            notes.setdefault(twice, told)
+        elif there and not _clock_shows(hour, now.tzinfo):
+            notes.setdefault(hour, (
+                f"The clocks went forward on {day(hour)}, so there was no {clock(hour)} that day, "
+                f"and {clock(base)} on {day(base)} is left out."
+            ))
+        elif here and not _clock_shows(base, now.tzinfo):
+            notes.setdefault(base, (
+                f"The clocks went forward on {day(base)}, so there was no {clock(base)} "
+                "that day to compare with."
+            ))
+        else:
+            continue
+        if here:
+            marked.add(hour)
+    return list(notes.values()), marked
+
+
 def pair_compare(
     rows: list[dict[str, Any]],
     earlier_rows: list[dict[str, Any]],
@@ -1438,12 +1560,12 @@ def pair_compare(
     """The chart's rows with ``fc_prev`` and ``fc_prev_bucket``, and the ``compare`` object.
 
     ``rows`` are the finished current rows; ``earlier_rows`` come straight
-    from the query. A period is paired with the one at its own position in
-    the earlier window's grid, never by date arithmetic, so a month sits
-    over a month whatever their lengths and a clock change cannot move a
-    pair. A cyclic grain pairs slot with slot. Earlier periods past the
-    current axis are dropped; a current period past the earlier grid has
-    nothing under it.
+    from the query. An hour is paired with the same clock hour in the earlier
+    window, which a clock change can skip. Every other period is paired with
+    the one at its own position in the earlier window's grid, so a month sits
+    over a month whatever their lengths. A cyclic grain pairs slot with slot.
+    Earlier periods past the current axis are dropped; a current period past
+    the earlier grid has nothing under it.
     """
     old = earlier_form(form)
     first, last = _compare_span(form, now)
@@ -1463,18 +1585,28 @@ def pair_compare(
     grain = _grain(form)
     before = fill_periods(collapse_active_rows(earlier_rows, old, now=now), old, now=now)
     old_grid = _period_grid(old, grain, now)
-    position = {key: i for i, key in enumerate(_period_grid(form, grain, now))}
+    grid = _period_grid(form, grain, now)
+    if grain == "hour":
+        move, known = _clock_move(form, now), set(old_grid)
+        under = {key: key - move for key in grid if key - move in known}
+        changed = _clock_notes(form, now)[1]
+        # The rows' own spelling of the hour, which the page matches on.
+        meta["clock_changed"] = list(dict.fromkeys(
+            row.get("bucket") for row in rows if _period_key(row.get("bucket"), grain) in changed
+        ))
+    else:
+        under = dict(zip(grid, old_grid))
     values = {
         (_line_of(row), _period_key(row.get("bucket"), grain)): row.get("value")
         for row in before
     }
     out: list[dict[str, Any]] = []
     for row in rows:
-        i = position.get(_period_key(row.get("bucket"), grain))
+        pair = under.get(_period_key(row.get("bucket"), grain))
         item = {**row, COMPARE_PREV: None, COMPARE_PREV_BUCKET: None}
-        if i is not None and i < len(old_grid):
-            item[COMPARE_PREV] = values.get((_line_of(row), old_grid[i]))
-            item[COMPARE_PREV_BUCKET] = _bucket_text(old_grid[i])
+        if pair is not None:
+            item[COMPARE_PREV] = values.get((_line_of(row), pair))
+            item[COMPARE_PREV_BUCKET] = _bucket_text(pair)
         out.append(item)
     return out, meta
 

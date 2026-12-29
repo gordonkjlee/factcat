@@ -364,7 +364,7 @@ def test_events_page_offers_the_active_options(monkeypatch, tmp_path):
     monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
     (tmp_path / "cfg.json").write_text(
         '{"project":"p","location":"EU","table":"a.events","dataset":"a",'
-        '"table_name":"events","entity":"id","event_time":"t"}',
+        '"table_name":"events","entity":"id","entity_label":"User","event_time":"t"}',
         encoding="utf-8",
     )
     html = TestClient(app).get("/events").text
@@ -386,7 +386,7 @@ def test_sql_wording_keeps_the_names_spelled_out(monkeypatch, tmp_path):
     monkeypatch.setenv("FACTCAT_CONFIG", str(tmp_path / "cfg.json"))
     (tmp_path / "cfg.json").write_text(
         '{"project":"p","location":"EU","table":"a.events","dataset":"a",'
-        '"table_name":"events","entity":"id","event_time":"t"}',
+        '"table_name":"events","entity":"id","entity_label":"User","event_time":"t"}',
         encoding="utf-8",
     )
     save_prefs({"vocab": "sql"})
