@@ -237,6 +237,8 @@ function fcCombobox(select, words) {
     else openList();
   });
   input.addEventListener("keydown", (e) => {
+    // The key belongs to the input method; Safari sends the one that ends a composition after it, as code 229.
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!open) {

@@ -776,6 +776,16 @@ same pull request:
 cd packages/engine && python -m pytest -m shots tests/ui/test_readme_screenshots.py
 ```
 
+The default run also leaves out the ClickHouse check, which runs Events, Funnel and
+Retention queries on a real ClickHouse (`chdb`, a Python package, so there is no server
+to start) and on DuckDB, and compares the rows. GitHub runs it weekly and on each release
+pull request. To run it yourself (tried on Linux):
+
+```bash
+pip install -r packages/engine/tests/requirements-clickhouse.txt
+cd packages/engine && python -m pytest -m clickhouse tests/test_clickhouse.py
+```
+
 Three rules the code is held to, so a contribution knows what a review will ask:
 
 - **One emitter per construct.** Portability comes from sqlglot. Per-dialect SQL text
