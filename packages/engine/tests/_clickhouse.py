@@ -7,8 +7,9 @@ from sqlglot import exp
 
 
 def fill_unmatched(sql: str) -> str:
-    """DuckDB ``sql`` as ClickHouse reads it by default: wherever a query reads
-    a column of an unmatched LEFT JOIN row, it is 0 or empty text, not NULL."""
+    """DuckDB ``sql`` as ClickHouse reads it by default: in a select list or a
+    WHERE, a column of an unmatched LEFT JOIN row is 0 or empty text, not NULL.
+    Breakdown values must be text."""
     tree = sqlglot.parse_one(sql, dialect="duckdb")
     filled = 0
     for select in list(tree.find_all(exp.Select)):
@@ -46,3 +47,17 @@ def aliases_read_in_where(sql: str) -> list[str]:
             if isinstance(p, exp.Alias) and p.find(exp.AggFunc) and p.alias in read
         ]
     return clashes
+
+
+def unprefixed_beside_caller_sql(sql: str) -> list[str]:
+    """Aliases without ``fc_`` in a SELECT whose WHERE reads a caller's column."""
+    names = []
+    for select in sqlglot.parse_one(sql, dialect="clickhouse").find_all(exp.Select):
+        where = select.args.get("where")
+        read = where.find_all(exp.Column) if where is not None else ()
+        # step_index is Funnel's own column, filtered in its last step.
+        ours = ("fc_", "step_index")
+        if any(not c.table and not c.name.startswith(ours) for c in read):
+            aliases = [p.alias for p in select.expressions if isinstance(p, exp.Alias)]
+            names += [a for a in aliases if not a.startswith("fc_")]
+    return names

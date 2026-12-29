@@ -259,11 +259,11 @@ def _attr_cte(
         where = "\n              AND ".join(conds)
         return f"""
     {name} AS (
-        SELECT fc_entity, expr_val AS {col}, 1 AS fc_hit
+        SELECT fc_entity, fc_expr_val AS {col}, 1 AS fc_hit
         FROM (
             SELECT
                 {spec.entity} AS fc_entity,
-                {bd.expr} AS expr_val,
+                {bd.expr} AS fc_expr_val,
                 ROW_NUMBER() OVER (
                     PARTITION BY {spec.entity}
                     ORDER BY {spec.event_time} {direction}, ({bd.expr}) DESC
@@ -290,7 +290,7 @@ def _attr_cte(
     if bounded and bd.before:
         vals_conds.append(f"fc_t < ({bd.before})")
     branches = [
-        f"""SELECT fc_entity, fc_t, fc_value AS expr_val
+        f"""SELECT fc_entity, fc_t, fc_value AS fc_expr_val
             FROM {bd.values_table}
             WHERE {" AND ".join(vals_conds)}"""
     ]
@@ -301,21 +301,21 @@ def _attr_cte(
             f"""SELECT
                 {spec.entity} AS fc_entity,
                 {spec.event_time} AS fc_t,
-                {bd.expr} AS expr_val
+                {bd.expr} AS fc_expr_val
             FROM {spec.table}
             WHERE {where}"""
         )
     source = "\n            UNION ALL\n            ".join(branches)
     return f"""
     {name} AS (
-        SELECT fc_entity, expr_val AS {col}, 1 AS fc_hit
+        SELECT fc_entity, fc_expr_val AS {col}, 1 AS fc_hit
         FROM (
             SELECT
                 fc_entity,
-                expr_val,
+                fc_expr_val,
                 ROW_NUMBER() OVER (
                     PARTITION BY fc_entity
-                    ORDER BY fc_t {direction}, expr_val DESC
+                    ORDER BY fc_t {direction}, fc_expr_val DESC
                 ) AS fc_rn
             FROM (
             {source}

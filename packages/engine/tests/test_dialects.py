@@ -38,7 +38,7 @@ from factcat.dialects import (
     timestamp_at_date,
 )
 
-from ._clickhouse import aliases_read_in_where
+from ._clickhouse import aliases_read_in_where, unprefixed_beside_caller_sql
 
 RETENTION = RetentionSpec(
     table="payments",
@@ -1191,9 +1191,8 @@ def test_clickhouse_approx_breakdown_uses_topk():
     assert "topk(" in sql.lower().replace(" ", "")
 
 
-def test_clickhouse_never_names_an_aggregate_like_a_column_its_where_reads():
-    """ClickHouse reads the alias inside WHERE too and refuses the query
-    (aggregate in WHERE). ``cohort_ts`` is a caller's own column here."""
+def _clickhouse_queries() -> list[str]:
+    # ``cohort_ts`` is a caller's own column here.
     retention = dataclasses.replace(RETENTION_ENTRY, entry_where="cohort_ts IS NOT NULL")
     queries = [retention_sql(retention, "clickhouse"), funnel_sql(FUNNEL, "clickhouse")]
     specs = [
@@ -1204,8 +1203,19 @@ def test_clickhouse_never_names_an_aggregate_like_a_column_its_where_reads():
     ]
     queries += [events_sql(spec, "clickhouse") for spec in specs]
     approx = EVENTS_BREAKDOWN_APPROX
-    queries.append(shared_top_labels_sql([approx, approx], "clickhouse"))
-    assert [clash for sql in queries for clash in aliases_read_in_where(sql)] == []
+    return [*queries, shared_top_labels_sql([approx, approx], "clickhouse")]
+
+
+def test_clickhouse_never_names_an_aggregate_like_a_column_its_where_reads():
+    """ClickHouse reads the alias inside WHERE too and refuses the query
+    (aggregate in WHERE)."""
+    assert [c for sql in _clickhouse_queries() for c in aliases_read_in_where(sql)] == []
+
+
+def test_no_alias_can_replace_a_callers_column_in_a_where():
+    """ClickHouse reads our alias there in place of a caller's column of the
+    same name, and the answer is silently wrong."""
+    assert [a for sql in _clickhouse_queries() for a in unprefixed_beside_caller_sql(sql)] == []
 
 
 @pytest.mark.parametrize("dialect", SUPPORTED)
