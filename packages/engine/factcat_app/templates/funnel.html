@@ -902,11 +902,7 @@ form.addEventListener("submit", async (e) => {
   if (!chart) setChartEmpty("running");
   let rows = [];
   try {
-    const res = await fetch("/api/funnel/run", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(body),
-    });
+    const res = await reportStrip.run("/api/funnel/run", body);
     const data = await res.json();
     if (data.sql) showSql(data.sql);
     if (!data.ok) {

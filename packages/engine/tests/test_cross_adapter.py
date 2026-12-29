@@ -687,6 +687,37 @@ def test_retention_estimate_gated_on_dry_run_capability(kind, monkeypatch):
     assert res.json()["supported"] is False
 
 
+RUNS = {
+    "/api/run": {"grain": "month"},
+    "/api/funnel/run": {"funnel_steps": [{"event": "started"}, {"event": "completed"}]},
+    "/api/retention/run": {"retention_n_periods": 1, "retention_return": {"mode": "any"}},
+}
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("route", sorted(RUNS))
+def test_a_run_from_a_page_that_keeps_its_own_form_writes_none_of_it(route, kind, monkeypatch):
+    """It can land after a newer edit. Mutation: ``_page_keeps`` always False -> red; always True ->
+    the caller with no page id is red."""
+    from unittest.mock import MagicMock
+
+    from factcat.warehouses import QueryResult
+    from factcat_app.config import load, save
+
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(rows=[])
+    monkeypatch.setattr("factcat_app.main.connect", lambda k, **kw: warehouse)
+    save({"kind": kind, "table": "newer.table", "grain": "week"})
+    before = load()
+    form = _form(kind, project="p", location="EU", **RUNS[route])
+    client = TestClient(main_app)
+    assert client.post(route, json={**form, "page_id": "a-page"}).json()["ok"] is True
+    assert warehouse.run.called and load() == before
+    assert client.post(route, json=form).json()["ok"] is True
+    changed = next(iter(RUNS[route]))
+    assert load()[changed] == RUNS[route][changed] != before[changed]
+
+
 @pytest.mark.parametrize("kind", list(ADAPTERS))
 @pytest.mark.parametrize("source", ["setup", "other"])
 def test_retention_run_executes_on_every_kind(kind, source, monkeypatch):
