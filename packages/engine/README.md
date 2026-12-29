@@ -19,7 +19,7 @@ factcat
 
 <img src="https://raw.githubusercontent.com/gordonkjlee/factcat/main/brand/screenshots/events.png" alt="Factcat's Events screen: weekly active workspaces broken down by plan, three lines over twelve weeks, with the series and break-down controls on the left">
 
-<img src="https://raw.githubusercontent.com/gordonkjlee/factcat/main/brand/screenshots/funnel.png" width="49%" alt="Factcat's Funnel screen: workspace created, then trial started, then first invoice paid within 14 days"> <img src="https://raw.githubusercontent.com/gordonkjlee/factcat/main/brand/screenshots/retention.png" width="49%" alt="Factcat's Retention screen: weekly cohorts of new workspaces and the share still viewing reports in each later week">
+<img src="https://raw.githubusercontent.com/gordonkjlee/factcat/main/brand/screenshots/funnel.png" width="49%" alt="Factcat's Funnel screen: workspace created, then trial started, then first invoice paid within 14 days"> <img src="https://raw.githubusercontent.com/gordonkjlee/factcat/main/brand/screenshots/retention.png" width="49%" alt="Factcat's Retention screen: monthly cohorts of new workspaces and the share still viewing reports in each 30-day period">
 
 That gives you a `factcat` command. Open http://127.0.0.1:8000. Setup asks which
 table, which column identifies the thing you are counting, and which column is
