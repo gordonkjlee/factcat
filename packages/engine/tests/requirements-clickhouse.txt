@@ -1,0 +1,4 @@
+# Only for tests/test_clickhouse.py; never a dependency of the package.
+# chdb-core is the ClickHouse engine: the version that decides the answers.
+chdb==4.6.0
+chdb-core==26.12.0
