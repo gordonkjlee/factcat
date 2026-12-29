@@ -23,6 +23,8 @@ import pytest
 from factcat import Breakdown, EventsSpec, events_sql
 from factcat.spec import OTHER_LABEL
 
+from ._clickhouse import fill_unmatched
+
 # entity_id, occurred_at, country, path, event_name
 VISITS = [
     ("S1", "2026-01-01", "US", "/home", "paid"),
@@ -671,6 +673,36 @@ def test_backfill_fills_only_entities_empty_at_the_anchor(subs):
     strict = _subs_spec(Breakdown("plan_tier", at="last", until=WINDOW_START))
     strict_got = {(d, t): v for d, t, v in _rows(subs, strict)}
     assert strict_got[("2026-01-03", None)] == 1.0
+
+
+@pytest.mark.parametrize("include_other", [True, False])
+@pytest.mark.parametrize(
+    ("backfill", "expected"),
+    [
+        # As of 1 Jan: S1 free (2 logins), S4 pro, S6 bronze, six logins with
+        # no value yet, which take one of the two places.
+        (False, {"free": 2, OTHER_LABEL: 2, None: 6}),
+        # Backfilled: S2, S4 and S7 pro; free 2; bronze, enterprise, edge and
+        # basic 1 each; S3 has no value at all.
+        (True, {"pro": 3, "free": 2, OTHER_LABEL: 4, None: 1}),
+    ],
+)
+def test_an_unmatched_row_filled_with_defaults_is_not_a_match(
+    subs, backfill, expected, include_other
+):
+    """ClickHouse's join fill. Testing ``fc_hit IS NOT NULL`` folds nothing;
+    reading the value without its marker turns no value into empty text."""
+    spec = _subs_spec(
+        Breakdown("plan_tier", at="last", until=WINDOW_START, backfill=backfill),
+        top_n=2,
+        include_other=include_other,
+    )
+    got: dict[str | None, int] = {}
+    for _, label, value in subs.execute(fill_unmatched(events_sql(spec))).fetchall():
+        got[label] = got.get(label, 0) + int(value)
+    if not include_other:
+        expected = {k: v for k, v in expected.items() if k != OTHER_LABEL}
+    assert got == expected
 
 
 def test_carried_with_attr_column_slices_sum_to_unsplit_total(subs):

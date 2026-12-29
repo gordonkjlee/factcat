@@ -229,8 +229,11 @@ def top_labels_select(
             f") _fc_expl"
         )
     if dialect == "clickhouse":
+        # An alias equal to the column is read inside WHERE too, which puts the
+        # aggregate there, so the column's own name is given one level out.
         return (
-            f"SELECT arrayJoin(topK({n})({col})) AS {col} FROM {filtered}"
+            f"SELECT fc_top AS {col} FROM "
+            f"(SELECT arrayJoin(topK({n})({col})) AS fc_top FROM {filtered}) _fc_tops"
         )
     return exact_sql
 
