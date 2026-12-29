@@ -64,12 +64,15 @@ def _open(new_page, base_url, screen, under_cap=False):
     if screen == "events":
         page.route("**/api/run", lambda r: r.fulfill(
             status=200, content_type="application/json", body=json.dumps(_run_answer())))
-    page.route("**/api/estimate" if screen == "events" else f"**/api/{screen}/estimate",
-               _under_cap if under_cap else _estimate)
+    page.route(_estimate_url(screen), _under_cap if under_cap else _estimate)
     page.goto(f"{base_url}/{screen}")
     page.wait_for_load_state("networkidle")
     page.wait_for_function("() => /GB/.test(document.getElementById('run-estimate').textContent)")
     return page, errors
+
+
+def _estimate_url(screen):
+    return "**/api/estimate" if screen == "events" else f"**/api/{screen}/estimate"
 
 
 def _run_url(screen):
@@ -105,9 +108,22 @@ def test_a_run_the_cap_refused_stays_blocked(new_page, base_url, screen):
                "error": "Query exceeded limit for bytes billed"}
     page.route(_run_url(screen), lambda r: r.fulfill(
         status=400, content_type="application/json", body=json.dumps(refused)))
-    page.evaluate("""() => { window.__chip = [];
-      new MutationObserver(() => window.__chip.push(document.getElementById('run-estimate').textContent))
-        .observe(document.getElementById('run-estimate'), {childList: true, characterData: true, subtree: true}); }""")
+    # Before Run the changed form may be priced, on a slow machine: that one is never answered, so the
+    # chip still owes the form a price after the run. The chip is watched from the run's answer on.
+    asked = _estimate_url(screen)
+    page.unroute(asked)
+    page.route(asked, lambda r: _under_cap(r) if page.evaluate("() => window.__chip !== null") else None)
+    page.evaluate("""() => { window.__chip = null;
+      const send = window.fetch, chip = document.getElementById('run-estimate');
+      window.fetch = async (...args) => {
+        const answer = await send(...args);
+        if (String(args[0]).endsWith('/run')) {
+          window.__chip = [];
+          new MutationObserver(() => window.__chip.push(chip.textContent))
+            .observe(chip, {childList: true, characterData: true, subtree: true});
+        }
+        return answer;
+      }; }""")
     page.select_option("#range_choice", "last:90:day")
     with page.expect_response(_run_url(screen)):
         page.click("#run")
@@ -124,9 +140,8 @@ def test_run_over_the_limit_waits_for_a_figure_over_it(new_page, base_url, scree
     """Beside "Estimating…" the tickbox reads as a verdict nobody has reached."""
     page, errors = _open(new_page, base_url, screen, under_cap=True)
     held = []
-    page.unroute("**/api/estimate" if screen == "events" else f"**/api/{screen}/estimate")
-    page.route("**/api/estimate" if screen == "events" else f"**/api/{screen}/estimate",
-               lambda r: held.append(r))
+    page.unroute(_estimate_url(screen))
+    page.route(_estimate_url(screen), lambda r: held.append(r))
     page.select_option("#range_choice", "last:90:day")
     page.wait_for_function("document.getElementById('run-estimate').textContent === 'Estimating…'")
     page.wait_for_timeout(300)

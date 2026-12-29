@@ -204,3 +204,23 @@ def new_page(browser, request):
     make.close_all = close_all
     yield make
     close_all()
+
+
+class Shut:
+    """``hold(shut)``: every save waits until ``shut.open()``, however long the test takes to get there."""
+
+    def __init__(self) -> None:
+        self._opened = threading.Event()
+        self.open = self._opened.set
+
+    async def __call__(self) -> None:
+        while not self._opened.is_set():
+            await asyncio.sleep(0.02)
+
+
+@pytest.fixture()
+def shut():
+    """Named after ``new_page`` in a test, so it opens before the page waits for its saves."""
+    gate = Shut()
+    yield gate
+    gate.open()

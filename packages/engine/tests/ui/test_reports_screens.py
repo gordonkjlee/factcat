@@ -188,6 +188,7 @@ def test_delete_acts_at_once_and_undo_brings_it_back(new_page, base_url, screen)
     page.click("#report-menu-btn")
     page.click('#report-menu [data-action="delete"]')
     _wait_state(page, "Not saved")
+    page.locator("#status").wait_for()  # it fades in: no text until then
     assert _stored() == [] and page.inner_text("#status").startswith('Deleted "Kept for undo".')
     gone = _strip(page)
     assert gone["id"] == "" and gone["save"] is True and gone["placeholder"] == TITLES[screen]

@@ -273,6 +273,7 @@ def test_a_tab_left_behind_is_told_and_does_not_write_over_the_open_report(new_p
     other = reports.save_current("events", {**MAPPING, "grain": "month"}, "Elsewhere", as_new=True)
     page.select_option("#grain", "week")
     page.wait_for_function("() => document.getElementById('status').classList.contains('fail')")
+    page.locator("#status").wait_for()  # it fades in: no text until then
     assert page.inner_text("#status") == reports.MOVED_ON
     assert load()["grain"] == "month" and load()["open_report_events"] == other["id"] != shown
     # Reloaded, the tab shows what is open and keeps its edits again.
@@ -368,6 +369,7 @@ def test_the_menu_by_mouse_disables_what_cannot_apply(new_page, base_url):
     gone = _strip(page)
     assert gone["save"] is True and gone["id"] == "" and gone["name"] == "" and gone["placeholder"] == TITLE
     assert page.evaluate("payload().series[0].event") == "signup_completed"
+    page.locator("#status").wait_for()  # it fades in: no text until then
     assert page.inner_text("#status").startswith('Deleted "' + TITLE + '".')
     page.click("#status button")
     _wait_state(page, "Saved ")
