@@ -655,9 +655,7 @@ function setChartEmpty(kind) {
 {% include "components/run-toolbar/run-toolbar.js" %}
 
 // --- Results ----------------------------------------------------------
-function cssToken(name, fallback) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
-}
+{% include "components/chart-colours/chart-colours.js" %}
 function stepName(row) {
   return (row.step_index + 1) + " · " + row.step_label;
 }
@@ -691,11 +689,7 @@ function drawChart(rows) {
   }
   const canvas = document.getElementById("chart");
   canvas.hidden = false;
-  const ink = cssToken("--fc-ink", "#1C1917");
-  const line = cssToken("--fc-line", "#E6DCCF");
-  const snow = cssToken("--fc-snow", "#FFFCF7");
-  const paper = cssToken("--fc-paper", "#F4EFE6");
-  const ochre = cssToken("--fc-ochre", "#C4841D");
+  const {ink, line, snow, paper, ochre} = chartFurniture();
   const word = ENTITIES_WORD;
   chart = new Chart(canvas.getContext("2d"), {
     type: "bar",
@@ -764,6 +758,7 @@ function drawChart(rows) {
   });
   setExportEnabled("copy-chart", "chart-export", true);
 }
+onChartColours(() => { if (chart) drawChart(lastRows); });
 function funnelCells(r) {
   return [stepName(r), fmtInt(r.entities), fmtPct(r.pct_of_first), fmtPct(r.pct_of_previous),
     r.dropped == null ? "–" : fmtInt(r.dropped)];

@@ -31,6 +31,8 @@ TEXT_ONLY = {
                      "number box and the volume pane's counts show the result.",
     "partial-days": "Functions only: they write the days a cut-short period covers. The chart's and the "
                     "volume pane's tooltips and the PNG footnotes show the result.",
+    "chart-colours": "Functions only: they read the colours a chart is drawn in and say when those changed. "
+                     "The volume pane's picture is drawn through them.",
 }
 
 CONTRACT_KEYS = ("Requires", "Context", "Provides", "Used by")
