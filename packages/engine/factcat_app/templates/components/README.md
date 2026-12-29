@@ -45,6 +45,6 @@ Served from `factcat_app/static/` because their URLs are public; a page loads th
 
 | Script | For | Used by |
 |---|---|---|
-| `static/save.js` | `post()`, the save toast, and the autosave debounce | index.html (Events), funnel.html, retention.html, reports.html, setup.html, preferences.html |
+| `static/save.js` | `post()`, the save toast, the autosave debounce, and handing a settings save still running to the next page: until it ends that page is blocked and its `post()` calls wait | index.html (Events), funnel.html, retention.html, reports.html, setup.html, preferences.html |
 | `static/catalog.js` | Cached warehouse lists (event names, columns) with one shared refresh | index.html (Events), funnel.html, retention.html |
 | `static/reports.js` | Saved-report chrome: the actions menu, ask-before-replace, the report strip's behaviour | index.html (Events), funnel.html, retention.html, reports.html |

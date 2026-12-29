@@ -370,7 +370,8 @@ const autosave = fcAutosave({
       document.documentElement.setAttribute("data-vocab", data.prefs.vocab);
     }
   },
-  onFail: (msg) => setError("Could not save your preferences." + (msg ? " " + msg : "")),
+  failed: "Could not save your preferences.",
+  onFail: setError,
   suppressed: () => suppressChange,
   gate: () => syncNumExample(),
 });

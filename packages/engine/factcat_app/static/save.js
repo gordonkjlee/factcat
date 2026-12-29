@@ -3,17 +3,102 @@
 // machinery. Pages provide the payload and the #status / #error elements;
 // .save-toast CSS lives in base.html.
 async function post(url, body, init) {
+  // A page older than the file sends nothing: it would write or check what it wrongly shows.
+  if (fcBehind) await fcBehind;
   const res = await fetch(url, {
     method: "POST",
-    headers: {"Content-Type": "application/json"},
     body: JSON.stringify(body),
     ...(init || {}),
+    headers: {"Content-Type": "application/json", ...((init && init.headers) || {})},
   });
   return res.json();
 }
 
+// A reload has fetched its page before the leaving page's last save can land. So a settings
+// page leaves, in this tab's storage, which save that was, and the next page waits for it.
+// Never a value from the form: Setup's holds the path of a key file.
+const FC_LEFT_SAVE = "fcLeftSave";
+const [fcBoot, fcSavesSeen] = (document.documentElement.dataset.saves || ":0").split(":");
+let fcBehind = null;
+function fcLeaveSave(left) {
+  try {
+    if (left) sessionStorage.setItem(FC_LEFT_SAVE, JSON.stringify(left));
+    else sessionStorage.removeItem(FC_LEFT_SAVE);
+  } catch (err) {
+    /* storage off: the save still lands, the next page may not show it */
+  }
+}
+// Whether files that new came after this page was drawn.
+function fcNewer(saves) {
+  const [boot, count] = String(saves).split(":");
+  return boot !== fcBoot || Number(count) > Number(fcSavesSeen);
+}
+function fcBlock(on) {
+  const app = document.querySelector(".app");
+  if (app) app.inert = on;
+  document.documentElement.style.cursor = on ? "progress" : "";
+}
+function fcCatchUp() {
+  let left = null;
+  try {
+    left = JSON.parse(sessionStorage.getItem(FC_LEFT_SAVE));
+  } catch (err) {
+    /* storage off */
+  }
+  // A save already answered: a server started since then drew this page after it.
+  if (left && left.saves && (!fcNewer(left.saves) || left.saves.split(":")[0] !== fcBoot)) left = null;
+  if (!left) return fcLeaveSave(null);
+  const drawn = new Promise((resolve) => document.addEventListener("DOMContentLoaded", resolve));
+  fcBehind = new Promise((resume) => {
+    const settle = async () => {
+      // The note stays until a page is seen to be new enough: the person may be reloading too,
+      // and then the browser drops our reload and shows one more old page.
+      if (left.saves) return location.reload();
+      let data = null;
+      try {
+        data = await (await fetch("/api/settled", {
+          method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(left),
+        })).json();
+      } catch (err) {
+        /* the server is gone, or this page is being reloaded too: the next one asks again */
+      }
+      if (data && fcNewer(data.saves)) {
+        if (data.ok) fcLeaveSave({ saves: data.saves });
+        return location.reload();
+      }
+      if (data) fcLeaveSave(null);
+      await drawn;
+      fcBehind = null;
+      fcBlock(false);
+      if (!data || !data.ok) {
+        const why = left.failed + (data && data.error ? " " + data.error : "");
+        showToast(typeof unmarked === "function" ? unmarked(why) : why, "fail");
+        fcFailStays = true;
+      }
+      resume();
+    };
+    settle();
+  });
+  // Before each paint while the page is still arriving, so no control on it is ever usable.
+  const block = () => {
+    if (!fcBehind) return;
+    fcBlock(true);
+    if (document.readyState === "loading") requestAnimationFrame(block);
+  };
+  block();
+  drawn.then(block);
+}
+fcCatchUp();
+
 let fcToastHideTimer = 0;
+// The page before this one failed to save. Setup saves by itself as it loads, and its
+// "Saved" must not take that message down before the person has done anything.
+let fcFailStays = false;
+for (const type of ["input", "change", "click"]) {
+  document.addEventListener(type, () => { fcFailStays = false; }, true);
+}
 function showToast(text, kind, action) {
+  if (fcFailStays && kind !== "fail") return;
   clearTimeout(fcToastHideTimer);
   const el = document.getElementById("status");
   el.hidden = false;
@@ -39,6 +124,7 @@ function showToast(text, kind, action) {
   }
 }
 function hideToast() {
+  if (fcFailStays) return;
   clearTimeout(fcToastHideTimer);
   document.getElementById("status").classList.remove("show");
 }
@@ -49,6 +135,17 @@ function fcAutosave(opts) {
   let saveTimer = 0;
   let saveGen = 0;
   let savingSince = 0;
+  // This load of the page and its saves, numbered: the server drops one that lands behind a newer.
+  const page = Date.now().toString(36) + Math.random().toString(36).slice(2);
+  let order = 0;
+  // Changes made, how many of them a save has kept, and how new the files were after the last one.
+  let changes = 0;
+  let kept = 0;
+  let savesAt = "";
+  // The saves sent and not answered yet, by number.
+  const waiting = new Set();
+  const tagged = (left) => ({ "X-Factcat-Save": page + " " + (++order) + (left ? " left" : "") });
+  const fail = (reason) => opts.onFail(opts.failed + (reason ? " " + reason : ""));
   async function run(init) {
     if (opts.gate && !opts.gate()) {
       savingSince = 0;
@@ -56,12 +153,20 @@ function fcAutosave(opts) {
       return;
     }
     const gen = ++saveGen;
+    const upTo = changes;
     try {
-      const data = await opts.save(init);
+      init = { ...(init || {}), headers: tagged() };
+      const mine = order;
+      waiting.add(mine);
+      const data = await opts.save(init).finally(() => waiting.delete(mine));
+      if (data.ok) {
+        kept = Math.max(kept, upTo);
+        savesAt = data.saves || "";
+      }
       if (gen !== saveGen) return;
       if (!data.ok) {
         savingSince = 0;
-        opts.onFail(data.error || "");
+        fail(data.error);
         return;
       }
       const wait = SAVE_PENDING_MS - (Date.now() - savingSince);
@@ -72,7 +177,7 @@ function fcAutosave(opts) {
     } catch (err) {
       if (gen !== saveGen) return;
       savingSince = 0;
-      opts.onFail(err && err.message ? err.message : "");
+      fail(err && err.message);
     }
   }
   function begin() {
@@ -86,9 +191,25 @@ function fcAutosave(opts) {
     showToast("Saving…", "saving");
     return true;
   }
+  // `leaving` is the gate for a page that is going, which cannot wait for a check still running.
+  window.addEventListener("pagehide", () => {
+    if (fcBehind) return;
+    if (changes > kept && (opts.leaving || opts.gate || (() => true))()) {
+      opts.save({ keepalive: true, headers: tagged(true) }).catch(() => {});
+      waiting.add(order);
+    }
+    if (waiting.size) {
+      fcLeaveSave({ page: page, order: Math.max(...waiting), boot: fcBoot, failed: opts.failed });
+    } else if (savesAt) {
+      fcLeaveSave({ saves: savesAt });
+    }
+  });
+  // Brought back whole by Back: the server has ended this page's saves.
+  window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
   return {
     schedule() {
       if (opts.suppressed && opts.suppressed()) return;
+      ++changes;
       if (begin()) saveTimer = setTimeout(run, debounceMs);
     },
     // Called when the page is about to go away. `keepalive` is the only
@@ -96,6 +217,7 @@ function fcAutosave(opts) {
     // fetch is aborted with the document, which is the save we are trying not
     // to lose.
     flush() {
+      ++changes;
       if (begin()) run({keepalive: true});
     },
   };
