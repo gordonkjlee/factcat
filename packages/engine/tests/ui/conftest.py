@@ -222,7 +222,7 @@ class Shut:
 def shut(monkeypatch):
     """Named after ``new_page`` in a test, so it opens before the page waits for its saves."""
     # A held settings save has not arrived yet, and the app gives up on those.
-    monkeypatch.setattr("factcat_app.saves.ARRIVE_S", 60.0)
+    monkeypatch.setattr("factcat_app.saves.ARRIVE_S", 25.0)
     gate = Shut()
     yield gate
     gate.open()

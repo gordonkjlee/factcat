@@ -328,6 +328,10 @@ def test_a_page_still_arriving_cannot_be_used_either(new_page, base_url, hold, s
     s.reload()
     s.page.wait_for_function("""() => { const app = document.querySelector(".app");
       return document.readyState === "loading" && app && app.inert; }""")
+    for _ in range(100):
+        if scripts:
+            break
+        s.page.wait_for_timeout(50)
     scripts[0].fulfill(body="")
     shut.open()
     s.page.unroute_all(behavior="wait")
