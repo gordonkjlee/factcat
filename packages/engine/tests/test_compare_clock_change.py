@@ -171,7 +171,19 @@ def test_a_year_earlier_keeps_its_hours_when_only_one_year_has_changed():
 @pytest.mark.parametrize("today", ["2026-10-25", "2026-10-26", "2026-03-29", "2026-03-30"])
 def test_an_odd_hour_in_both_windows_is_alike_and_said_nothing_about(today):
     """Berlin's 2025 changes were 364 days before its 2026 ones."""
-    rows, meta = _paired(_at(f"{today}T10:40"), **YEAR)
+    _alike(_at(f"{today}T10:40"))
+
+
+def test_a_year_earlier_stops_in_the_same_pass_of_a_repeated_hour():
+    """Mutation: always the first pass (``fold = 0``)."""
+    now = _at("2026-10-25T02:40", fold=1)
+    _alike(now)
+    stop = _window_instants(earlier_form({**FORM, **YEAR}), now)[1]
+    assert stop.astimezone(timezone.utc) == datetime(2025, 10, 26, 1, 40, tzinfo=timezone.utc)
+
+
+def _alike(now: datetime) -> None:
+    rows, meta = _paired(now, **YEAR)
     assert all(r["fc_prev_bucket"] for r in rows)
     assert meta["clock_changed"] == []
     assert meta["sentence"].endswith("52 weeks earlier.")
