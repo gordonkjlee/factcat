@@ -10,6 +10,8 @@ from datetime import datetime
 
 import duckdb
 import pytest
+import sqlglot
+from sqlglot import exp
 
 from factcat import RetentionSpec, retention_sql
 
@@ -253,3 +255,68 @@ def test_a_row_with_no_entity_or_no_entry_time_never_enters():
 def test_a_blank_condition_is_refused(field):
     with pytest.raises(ValueError, match=field):
         _spec(**{field: "  "})
+
+
+# Seven-day periods. The January quarter holds all three; A and B are also in
+# the January month, which starts on the same day.
+QUARTER_EVENTS = [
+    ("A", "signup", "2026-01-10 10:00:00"),
+    ("A", "session", "2026-01-18 10:00:00"),  # day 8: period 1
+    ("B", "signup", "2026-01-20 10:00:00"),
+    ("C", "signup", "2026-02-05 10:00:00"),
+    ("C", "session", "2026-02-06 10:00:00"),  # day 1: period 0
+]
+
+
+@pytest.mark.parametrize(
+    ("on_or_after", "january"),
+    [
+        (False, [(0, 3, 1, 33.33), (1, 3, 1, 33.33)]),  # C, then A
+        (True, [(0, 3, 2, 66.67), (1, 3, 1, 33.33)]),  # A and C, then A
+    ],
+)
+def test_an_entity_put_in_one_cohort_twice_counts_once(on_or_after, january):
+    """A bucket of several rows names 1 January twice for A and B. Without the
+    DISTINCT on ``cohorts`` January reads 5 entities."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE ev (entity_id VARCHAR, event_name VARCHAR, occurred_at TIMESTAMP)")
+    con.executemany("INSERT INTO ev VALUES (?, ?, ?)", QUARTER_EVENTS)
+    spec = _spec(
+        entry_where=SIGNUP,
+        n_periods=1,
+        on_or_after=on_or_after,
+        cohort_bucket="unnest([date_trunc('month', cohort_ts), date_trunc('quarter', cohort_ts)])",
+    )
+    rows = con.execute(retention_sql(spec)).fetchall()
+    assert [(str(c)[:10], p, size, n, float(pct)) for c, p, size, n, pct, *_ in rows] == [
+        *(("2026-01-01", *row) for row in january),
+        ("2026-02-01", 0, 1, 1, 100.0),
+        ("2026-02-01", 1, 1, 0, 0.0),
+    ]
+
+
+def _unmatched_rows_filled(sql: str) -> str:
+    """``sql`` as ClickHouse reads it by default: in the final select, a column
+    of an unmatched LEFT JOIN row is 0 or empty text, not NULL."""
+    tree = sqlglot.parse_one(sql, dialect="duckdb")
+    filled = 0
+    for projection in tree.expressions:
+        for column in list(projection.find_all(exp.Column)):
+            if column.table == "r":
+                default = "''" if column.name == "fc_entity" else "0"
+                column.replace(sqlglot.parse_one(f"COALESCE({column.sql()}, {default})"))
+                filled += 1
+    assert filled, "the final select reads nothing from the joined side"
+    return tree.sql(dialect="duckdb")
+
+
+@pytest.mark.parametrize("on_or_after", [False, True])
+def test_an_unmatched_row_filled_with_defaults_is_not_a_return(con, on_or_after):
+    """Counting ``r.fc_entity`` reads one retained entity too many here with
+    DISTINCT, and the whole cohort without it."""
+    spec = _spec(entry_where=SIGNUP, cohort_where=MARCH, on_or_after=on_or_after)
+    rows = con.execute(_unmatched_rows_filled(retention_sql(spec))).fetchall()
+    # P returns in periods 1 and 3, Q in 0, R in 1.
+    expected = [3, 2, 1, 1] if on_or_after else [1, 2, 0, 1]
+    assert [(size, n) for _, _, size, n, *_ in rows] == [(3, n) for n in expected]
+    assert [float(pct) for *_, pct, _, _ in rows] == [round(100 * n / 3, 2) for n in expected]
