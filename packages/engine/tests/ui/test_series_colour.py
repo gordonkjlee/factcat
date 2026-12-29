@@ -18,6 +18,7 @@ Mutations that must fail:
 - a colour under 24px, or a scrollbar or a narrow window that takes one's room -> test_every_colour_is_a_whole_target_on_screen
 - the menu opening past the results column, or a long name pushing it there -> test_every_colour_is_a_whole_target_on_screen
 - up and down that step by ten whatever the row holds -> test_up_and_down_follow_the_rows_on_screen
+- colours, the current mark, the focus ring or a colour's edge left to forced colours, or a mark in the app's own colours -> test_forced_colours_keep_the_colours_and_their_marks
 """
 
 from __future__ import annotations
@@ -474,4 +475,64 @@ def test_up_and_down_follow_the_rows_on_screen(new_page, base_url, width, across
                 at = page.evaluate(where)
                 assert (at[0], at[1]) == (str(c), first[1]), (key, at, first)
         assert page.evaluate(where) == first
+    assert ev.errors == []
+
+
+_FORCED = r"""() => {
+  const rgb = (c) => c.match(/[\d.]+/g).slice(0, 3).map(Number);
+  const system = (name) => {
+    const el = document.body.appendChild(document.createElement("i"));
+    el.style.cssText = "forced-color-adjust: none; color: " + name;
+    const c = rgb(getComputedStyle(el).color);
+    el.remove();
+    return c;
+  };
+  const paint = (el) => {
+    const cs = getComputedStyle(el), inside = [], outside = [];
+    for (const m of cs.boxShadow.matchAll(/(rgba?\([^)]*\))\s+0px\s+0px\s+0px\s+([\d.]+)px(\s+inset)?/g)) (m[3] ? inside : outside).push([rgb(m[1]), +m[2]]);
+    const r = el.getBoundingClientRect();
+    return {fill: cs.backgroundColor, edge: [rgb(cs.borderTopColor), parseFloat(cs.borderTopWidth)], inside, outside, w: r.width, h: r.height};
+  };
+  const pal = [...document.querySelectorAll("#line-colour-list .palette")].find((p) => !p.hidden);
+  return {
+    canvas: system("Canvas"), text: system("CanvasText"), highlight: system("Highlight"),
+    palette: SERIES_COLORS.map((hex) => "rgb(" + [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ") + ")"),
+    menu: rgb(getComputedStyle(pal.closest(".format-body")).backgroundColor),
+    colours: [...pal.querySelectorAll(".palette-swatch")].map(paint),
+    rows: [...document.querySelectorAll("#line-colour-list .line-colour .swatch")].map(paint),
+    at: Number(document.activeElement.dataset.c),
+  };
+}"""
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("system", ["light", "dark"])
+def test_forced_colours_keep_the_colours_and_their_marks(new_page, base_url, system, theme):
+    """Windows High Contrast, as Chromium emulates it: the browser repaints backgrounds and drops
+    shadows unless an element opts out. The app's own theme must not leak into the marks."""
+    Path(os.environ["FACTCAT_PREFS"]).write_text(json.dumps({"theme": theme}), encoding="utf-8")
+    ev = _open(lambda **o: new_page(forced_colors="active", color_scheme=system, **o), base_url)
+    page = ev.page
+    assert page.evaluate("() => matchMedia('(forced-colors: active)').matches")
+    _run(ev, THREE)
+    _open_colours(page, "team")
+    page.focus('#line-colour-list li[data-name="team"] .palette-swatch[aria-checked="true"]')
+    page.keyboard.press("Home")
+    for at in range(20):
+        got = page.evaluate(_FORCED)
+        canvas, text, highlight = got["canvas"], got["text"], got["highlight"]
+        assert got["at"] == at and got["menu"] == canvas and (sum(canvas) < sum(text)) == (system == "dark"), got
+        assert [c["fill"] for c in got["colours"]] == got["palette"]
+        assert [r["fill"] for r in got["rows"]] == got["palette"][:3]
+        assert all(c["edge"] == [text, 1] for c in got["colours"] + got["rows"]), got
+        assert all((c["w"], c["h"]) == (24, 24) for c in got["colours"]), got
+        assert all(round(r["w"], 1) == round(r["h"], 1) == 12.8 for r in got["rows"]), got
+        for i, c in enumerate(got["colours"]):
+            # The current colour is marked inside it, focus is a ring outside it, in another colour.
+            assert c["inside"] == ([[text, 2], [canvas, 3]] if i == 2 else []), (i, c)
+            assert c["outside"] == ([[canvas, 2], [highlight, 5]] if i == at else []), (i, c)
+        assert highlight != text and _contrast(highlight, canvas) >= 3 and _contrast(text, canvas) >= 3, got
+        ring = page.evaluate(_RING)
+        assert ring["ring"] == 5 and not ring["hits"] and not ring["clipped"], ring
+        page.keyboard.press("ArrowRight")
     assert ev.errors == []
