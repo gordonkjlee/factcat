@@ -88,7 +88,7 @@ def test_the_toolbar_reads_in_plain_words(new_page, base_url):
 
 
 SNOWFLAKE = {"kind": "snowflake", "account": "acme-demo", "user": "ANALYST", "warehouse": "DEMO_WH",
-             "database": "ANALYTICS", "schema": "MARTS", "table": "ANALYTICS.MARTS.EVENTS"}
+             "private_key_path": "rsa_key.p8", "database": "ANALYTICS", "schema": "MARTS", "table": "ANALYTICS.MARTS.EVENTS"}
 CONDITION = {"mode": "sql", "event": "", "filters": [], "sql": "period_index <= 2"}
 
 
