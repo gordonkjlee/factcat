@@ -86,7 +86,7 @@ def test_setup_renders(monkeypatch, tmp_path):
     assert "setup-cols" in res.text
     assert "wide events table" in res.text
     assert "Reporting timezone" in res.text
-    assert "Timezone of these values" in res.text
+    assert "<th>Timezone of these values</th>" in res.text
     assert "Who did it (id column)" in res.text
     assert 'id="kind"' in res.text
     assert ">Snowflake<" in res.text
