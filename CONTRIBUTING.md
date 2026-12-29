@@ -20,7 +20,9 @@ cd packages/engine && python -m pytest
 ```
 
 It runs entirely on DuckDB with hand-computed ground truth; no warehouse credentials are
-needed. A live warehouse tier exists for maintainers and is not required.
+needed. A live warehouse tier exists for maintainers and is not required. A separate
+check compares the generated SQL on ClickHouse with DuckDB; run it if you change ClickHouse
+SQL ([how](README.md#tests)).
 
 To run the app against your own warehouse, follow [Run the app](README.md#run-the-app) in
 the README.
