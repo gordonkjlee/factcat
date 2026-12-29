@@ -276,10 +276,15 @@ function fcReportStrip(opts) {
   // it once another tab has put a different one there.
   async function keep(form, init) {
     ++sending;
+    const sent = {
+      ...form, shown_report: report.id || "", page_id: page, page_order: ++order, page_before: pageBefore,
+    };
     try {
-      return await post(opts.saveUrl, {
-        ...form, shown_report: report.id || "", page_id: page, page_order: ++order, page_before: pageBefore,
-      }, init);
+      return await post(opts.saveUrl, sent, init).catch((err) => {
+        // A browser refuses to send a large body with keepalive.
+        if (!(err instanceof TypeError) || !init || !init.keepalive) throw err;
+        return post(opts.saveUrl, sent);
+      });
     } finally {
       --sending;
     }
@@ -397,14 +402,20 @@ function fcReportStrip(opts) {
   // Run asks for the answer only. The form it runs is kept as any edit is, in its turn: a
   // request that wrote the form itself could land after a newer edit and undo it.
   function run(url, form) {
-    if (unkept()) check();
+    // After a Save still on its way: until it is answered this page cannot name its report.
+    saving.catch(() => {}).then(() => { if (unkept()) check(); });
     return fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...form, page_id: page }),
     });
   }
-  async function save(asNew) {
+  let saving = Promise.resolve();
+  function save(asNew) {
+    saving = saveNow(asNew);
+    return saving;
+  }
+  async function saveNow(asNew) {
     ++gen;
     const sent = body({ name: nameEl.value, as_new: !!asNew });
     const data = await post("/api/reports/save", sent);

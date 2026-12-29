@@ -185,12 +185,16 @@ def test_a_run_from_a_page_still_answers(client, monkeypatch, route):
     assert res.status_code == 200 and res.json()["ok"], res.text
 
 
-def test_a_run_from_a_page_builds_no_index_it_could_not_record(monkeypatch):
+@pytest.mark.parametrize("warehouse", [
+    {"kind": "bigquery"},
+    {"kind": "snowflake", "table": "ANALYTICS.MARTS.EVENTS", "write_database": "DEST", "write_schema": "FC"},
+], ids=["bigquery", "snowflake"])
+def test_a_run_from_a_page_builds_no_index_it_could_not_record(monkeypatch, warehouse):
     """Mutation: drop the write ahead of the managed steps in /api/run -> red."""
     wh = _ManagedWarehouse()
     monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: wh)
     _refuse(monkeypatch)
-    res = TestClient(app).post("/api/run", json={**_managed_body(), reports.PAGE_KEY: "a-page"})
+    res = TestClient(app).post("/api/run", json={**_managed_body(), **warehouse, reports.PAGE_KEY: "a-page"})
     assert res.status_code == 400 and "Nothing was changed" in res.json()["error"]
     assert wh.calls == []
 

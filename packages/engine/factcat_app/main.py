@@ -1253,7 +1253,7 @@ async def api_run(request: Request) -> JSONResponse:
 
 @app.post("/api/volume")
 async def api_volume(request: Request) -> JSONResponse:
-    """The event volume panel's job. Writes nothing: /api/run saves the form."""
+    """The event volume panel's job. Writes nothing: the page saves its own form."""
     form = await request.json()
     sql = None
     try:
