@@ -3974,7 +3974,7 @@ def funnel_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-RETENTION_PERIOD_PRESETS = (1, 7, 14, 30, 35)
+RETENTION_PERIOD_PRESETS = (1, 7, 14, 30)
 RETENTION_PERIOD_MAX = 365
 RETENTION_N_PERIODS_MAX = 60
 RETENTION_GROUPINGS = ("day", "week", "month")
