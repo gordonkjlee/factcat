@@ -1952,8 +1952,8 @@ function seedEntityName() {
   labelOtherWrap.hidden = labelChoiceEl.value !== "__other__";
 }
 labelChoiceEl.addEventListener("change", () => {
-  // The last name's plural is not the plural of what is typed next.
-  if (labelChoiceEl.value === "__other__") labelPluralEl.value = "";
+  // Neither box may keep a word of the last name beside what is typed next.
+  if (labelChoiceEl.value === "__other__") labelOtherEl.value = labelPluralEl.value = "";
   syncEntityName();
   scheduleSave();
 });

@@ -236,6 +236,7 @@ def test_a_label_the_file_does_not_hold_is_blank(tmp_path, held):
 
 
 def test_a_label_with_no_plural_gets_its_own(tmp_path):
+    """Mutation: put "Users" back in config.DEFAULTS["entity_label_plural"] -> red."""
     from factcat_app.config import entity_words, load
 
     (tmp_path / "factcat.json").write_text(

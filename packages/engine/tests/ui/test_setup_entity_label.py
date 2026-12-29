@@ -7,6 +7,7 @@ Mutations that must fail:
 - put "User" back as seedEntityName's fallback, or let it write the preset's plural
   -> test_opening_setup_writes_no_name
 - keep the old plural when Other is picked -> test_other_does_not_keep_the_last_plural
+- or the old singular -> test_other_picked_again_starts_empty
 - drop syncUnnamedRow from the entity change, or syncPickedColumns from resetFollowing
   -> test_the_first_row_names_the_id_column
 - sync on every change in resetFollowing, not only when the columns go
@@ -227,6 +228,14 @@ def test_other_does_not_keep_the_last_plural(new_page, base_url):
     s.wait_saves(1)
     s.page.goto(base_url + "/retention")
     assert s.page.text_content("#table-entities") == "Kids"
+
+
+def test_other_picked_again_starts_empty(new_page, base_url):
+    s = Setup(new_page, base_url, "bigquery", entity_label="Child", entity_label_plural="Children")
+    for name in ("User", "Other"):
+        s.page.select_option("#entity_label_choice", label=name)
+    boxes = [s.page.locator(sel).input_value() for sel in ("#entity_label_other", "#entity_label_plural")]
+    assert boxes == ["", ""]
 
 
 @pytest.mark.parametrize("kind", KINDS)
