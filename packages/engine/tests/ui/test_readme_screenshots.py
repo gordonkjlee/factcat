@@ -40,6 +40,7 @@ MAPPING = {
                 {"name": "region", "type": "STRING"}],
     "managed_mode": "off", "event_names": list(EVENTS),
 }
+_LAST_210_DAYS = {"range_mode": "last", "range_n": 210, "range_unit": "day", "include_current": True}
 _LAST_90_DAYS = {"range_mode": "last", "range_n": 90, "range_unit": "day", "include_current": True}
 FORMS = {
     # Exact: the approximate top-N pick is a BigQuery struct array that DuckDB spells differently.
@@ -60,23 +61,23 @@ FORMS = {
         "retention_start": {"mode": "event", "event": "workspace_created", "filters": [], "sql": "",
                             "entry_time": ""},
         "retention_return": {"mode": "event", "event": "report_viewed", "filters": [], "sql": ""},
-        "retention_period_days": 7, "retention_n_periods": 8, "retention_cohort_bucket": "week",
-        "retention_range": _LAST_90_DAYS,
-        "retention_chart_title": "Workspaces still viewing reports, by week",
+        "retention_period_days": 30, "retention_n_periods": 5, "retention_cohort_bucket": "month",
+        "retention_range": _LAST_210_DAYS,
+        "retention_chart_title": "Workspaces still viewing reports, every 30 days",
         "retention_chart_title_locked": True,
     },
 }
 
 
 def _rows(now: datetime) -> list[tuple]:
-    """1,400 workspaces over 120 days; paid plans come back more often and pay more."""
+    """3,150 workspaces over 270 days; paid plans come back more often and pay more."""
     rnd = random.Random(37)
-    start = now - timedelta(days=120)
+    start = now - timedelta(days=270)
     rows = []
-    for w in range(1400):
+    for w in range(3150):
         ws = f"ws_{w:05d}"
-        created = start + timedelta(days=rnd.random() * 118, hours=rnd.random() * 24)
-        if rnd.random() > 0.45 + 0.5 * (created - start).days / 120:
+        created = start + timedelta(days=rnd.random() * 268, hours=rnd.random() * 24)
+        if rnd.random() > 0.45 + 0.5 * (created - start).days / 270:
             continue
         plan = rnd.choices(("free", "team", "business"), (0.55, 0.32, 0.13))[0]
         region = rnd.choice(("EMEA", "Americas", "APAC"))
