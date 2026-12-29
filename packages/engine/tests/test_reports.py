@@ -1562,9 +1562,9 @@ def test_remembered_colours_follow_the_working_copy_into_the_open_report(client)
     assert _stored(saved["id"])["form"]["chart_series_colors"] == colours
 
 
-def _page_save(client, kind, form, page, order, shown="", **more):
+def _page_save(client, kind, form, page, order, shown="", name="Mine", **more):
     return client.post("/api/reports/save", json={
-        "kind": kind, "form": form, "name": "Mine", reports.SHOWN_KEY: shown, reports.PAGE_KEY: page,
+        "kind": kind, "form": form, "name": name, reports.SHOWN_KEY: shown, reports.PAGE_KEY: page,
         reports.PAGE_ORDER_KEY: order, **more}).json()
 
 
@@ -1621,7 +1621,7 @@ def test_delete_and_undo_name_the_report_the_page_had(client):
 
 
 def test_a_page_opened_by_new_is_not_about_the_report_saved_before_it(client):
-    """Mutation: ``finish_page`` leaves ``_made`` -> red."""
+    """Mutation: ``_save_mapping`` keeps ``_made`` when another report opens -> red."""
     form = SAMPLE["funnel"][0]
     made = _page_save(client, "funnel", form, "before-new", 1)["report"]["id"]
     assert client.post("/api/reports/new", json={
@@ -1631,3 +1631,55 @@ def test_a_page_opened_by_new_is_not_about_the_report_saved_before_it(client):
     res = client.post("/api/funnel/save", json={
         **form, reports.SHOWN_KEY: "", reports.PAGE_KEY: "blank", reports.PAGE_BEFORE_KEY: "before-new"})
     assert res.json() == {"ok": False, "error": reports.MOVED_ON}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_page_whose_report_was_deleted_is_not_about_it_again(client, kind):
+    """Undone, and opened by another tab: that tab's work is not this page's to write over.
+
+    Mutation: ``_save_mapping`` keeps ``_made`` when another report opens -> red."""
+    form, edit = SAMPLE[kind]
+    page = f"deleted-{kind}"
+    made = _page_save(client, kind, form, page, 1)["report"]["id"]
+    about = {reports.SHOWN_KEY: "", reports.PAGE_KEY: page}
+    assert client.post("/api/reports/delete", json={"kind": kind, "form": form, "id": made, **about}).json()["ok"]
+    assert client.post(f"/api/{kind}/save", json={**edit, **about, reports.PAGE_ORDER_KEY: 2}).json()["ok"]
+    assert client.post("/api/reports/undo", json={"kind": kind, "form": edit, "id": made, **about}).json()["ok"]
+    reports.open_report(made, force=True)
+    theirs = {key: load()[key] for key in REPORT_KEYS[kind]}
+    res = client.post(f"/api/{kind}/save", json={**edit, **about, reports.PAGE_ORDER_KEY: 3})
+    assert res.json() == {"ok": False, "error": reports.MOVED_ON}
+    assert {key: load()[key] for key in theirs} == theirs
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_save_that_lands_after_new_writes_its_own_report(client, kind):
+    """The report made since is not the one that page was about, and the late Save is not lost.
+
+    Mutation: ``finish_page`` ends only the page itself -> red.
+    Mutation: a replaced page's Save goes to the open report -> red.
+    Mutation: ``_saves`` is asked without the report it was for -> red."""
+    first, second = SAMPLE[kind]
+    old, blank = f"old-{kind}", f"blank-{kind}"
+    assert client.post("/api/reports/new", json={
+        "kind": kind, "force": True, reports.SHOWN_KEY: "", reports.PAGE_KEY: f"between-{kind}",
+        reports.PAGE_BEFORE_KEY: f"nearer-{kind} {old}"}).json()["ok"]
+    after = _page_save(client, kind, second, blank, 1, name="After", **{reports.PAGE_BEFORE_KEY: old})["report"]["id"]
+    late = _page_save(client, kind, first, old, 1)["report"]
+    assert late["name"] == "Mine" and late["id"] != after
+    assert load()[OPEN_REPORT_KEYS[kind]] == after and reports.same_form(kind, load(), second)
+    assert reports.same_form(kind, _stored(after)["form"], second)
+    assert reports.same_form(kind, _stored(late["id"])["form"], first)
+
+
+def test_a_save_that_lands_after_another_report_was_saved_is_not_lost(client):
+    """The page that followed saved another report, which says nothing of this one.
+
+    Mutation: ``_saves`` is asked without the report it was for -> red."""
+    first, second = SAMPLE["funnel"]
+    mine = _save(client, "funnel", first, name="Mine")["id"]
+    assert client.post("/api/reports/new", json={
+        "kind": "funnel", "force": True, reports.SHOWN_KEY: mine, reports.PAGE_KEY: "going"}).json()["ok"]
+    _page_save(client, "funnel", first, "gone-to", 1, name="After", **{reports.PAGE_BEFORE_KEY: "going"})
+    late = _page_save(client, "funnel", second, "going", 1, shown=mine)["report"]
+    assert late["id"] == mine and reports.same_form("funnel", _stored(mine)["form"], second)

@@ -1598,7 +1598,7 @@ async def api_reports_new(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         made = reports_mod.new_report(body.get("kind"), **_report_replace(body))
         if "ask" not in made:
-            reports_mod.finish_page(body.get(reports_mod.PAGE_KEY))
+            reports_mod.finish_page(body)
         return made
 
     return await _reports_call(request, action)
@@ -1608,7 +1608,7 @@ async def api_reports_new(request: Request) -> JSONResponse:
 async def api_reports_revert(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         kind = reports_mod.revert(body.get("kind"))["kind"]
-        reports_mod.finish_page(body.get(reports_mod.PAGE_KEY))
+        reports_mod.finish_page(body)
         return _report_state(kind)
 
     return await _reports_call(request, action)

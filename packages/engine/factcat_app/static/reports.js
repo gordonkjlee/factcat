@@ -193,25 +193,26 @@ function fcTakeLeft(kind) {
   return null;
 }
 
-// A page that goes while its Save is unanswered leaves its id, and no more, to the next one:
-// that page's saves then count as newer, and are about the report the Save makes.
+// A page that goes while its Save is unanswered leaves its id, and no more, to the next one,
+// and so does each page after it: nothing tells them the Save has landed. Their saves then
+// count as newer, and are about the report the Save makes.
 const FC_SAVING = "fcSavingPage:";
-function fcFollowMe(kind, page) {
+function fcFollowMe(kind, pages) {
   try {
-    sessionStorage.setItem(FC_SAVING + kind, page);
+    sessionStorage.setItem(FC_SAVING + kind, pages);
   } catch (err) {
     /* storage off */
   }
 }
 function fcTakeFollowed(kind) {
-  let page = "";
+  let pages = "";
   try {
-    page = sessionStorage.getItem(FC_SAVING + kind) || "";
+    pages = sessionStorage.getItem(FC_SAVING + kind) || "";
     sessionStorage.removeItem(FC_SAVING + kind);
   } catch (err) {
     /* storage off */
   }
-  return page;
+  return pages;
 }
 
 // The strip above a report: name, state, Save and the menu. `opts.form()` is
@@ -241,8 +242,9 @@ function fcReportStrip(opts) {
   // This load of the page, so the server can tell its late saves from its replacement's.
   const newPageId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
   let page = newPageId();
-  // The page before this one, when a save of its may still be on the way.
+  // The pages before this one whose saves may still be on the way, nearest first, spaced.
   let pageBefore = fcTakeFollowed(kind);
+  const following = (one) => [one, ...pageBefore.split(" ")].filter(Boolean).slice(0, 8).join(" ");
   const now = () => performance.timeOrigin + performance.now();
   // When a save was last answered.
   let keptAt = 0;
@@ -316,7 +318,7 @@ function fcReportStrip(opts) {
   }
   // The server may have ended this page's saves: carry on as another page that follows it.
   function renew() {
-    pageBefore = page;
+    pageBefore = following(page);
     page = newPageId();
   }
   // Revert and New replace the form: this page's saves stop, unless it
@@ -346,7 +348,7 @@ function fcReportStrip(opts) {
     }
     if (data) fcDropLeft();
     if (data && data.ok) return location.reload();
-    pageBefore = left.page;
+    pageBefore = following(left.page);
     outdated = app.inert = false;
     document.documentElement.style.cursor = "";
     if (!data || data.error !== left.refusal) fcReportFail(data);
@@ -400,7 +402,8 @@ function fcReportStrip(opts) {
   }
   // Closing or reloading before the next check: only a keepalive post outlives the page.
   function flush() {
-    if (saving || (pageBefore && !report.id)) fcFollowMe(kind, saving ? page : pageBefore);
+    const follow = saving ? following(page) : pageBefore;
+    if (follow) fcFollowMe(kind, follow);
     if (outdated) return;
     const form = unkept();
     if (!form) return keptAt && fcHandOver({ kind: kind, at: keptAt });
@@ -480,7 +483,7 @@ function fcReportStrip(opts) {
     if (action === "rename") return nameEl.select();
     if (action === "revert") {
       outdated = true;
-      const data = await post("/api/reports/revert", { kind: kind, page_id: page }).catch(() => ({ ok: false }));
+      const data = await post("/api/reports/revert", { kind: kind, ...about() }).catch(() => ({ ok: false }));
       if (!data.ok) carryOn();
       if (!data.ok) return fcReportFail(data);
       fcDropLeft();
@@ -505,7 +508,7 @@ function fcReportStrip(opts) {
     if (action === "new") {
       outdated = true;
       const data = await fcAskThenPost(
-        "/api/reports/new", body({ name: nameEl.value, page_id: page }), askBox,
+        "/api/reports/new", body({ name: nameEl.value }), askBox,
         document.getElementById("report-menu-btn"), (asking) => { outdated = !asking; }
       );
       if (!data || !data.ok) carryOn();

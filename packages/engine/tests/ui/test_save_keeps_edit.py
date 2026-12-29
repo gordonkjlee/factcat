@@ -194,3 +194,116 @@ def test_a_change_and_back_does_not_move_a_tab_to_another_report(new_page, base_
     assert {key: load()[key] for key in config.REPORT_KEYS[screen]} == before
     assert load()[config.OPEN_REPORT_KEYS[screen]] == other["id"]
     assert _saved(screen) == {"Mine": FIRST, "Elsewhere": LATER} and s.errors == []
+
+
+def _hold_first_save(monkeypatch, shut):
+    """The first Save waits; a later one goes straight through."""
+    real, arrived, answered = app_main._reports_call, [], []
+
+    async def late(request, action):
+        if request.url.path == "/api/reports/save":
+            arrived.append(1)
+            if len(arrived) == 1:
+                await shut()
+            answer = await real(request, action)
+            answered.append(1)
+            return answer
+        return await real(request, action)
+
+    monkeypatch.setattr(app_main, "_reports_call", late)
+    return arrived, answered
+
+
+def _pick_action(page, action):
+    page.click("#report-menu-btn")
+    page.click(f'#report-menu [data-action="{action}"]')
+
+
+@pytest.mark.parametrize("reloads", [1, 2])
+@pytest.mark.parametrize("screen", SCREENS)
+def test_an_earlier_save_landing_last_does_not_undo_a_later_one(new_page, base_url, monkeypatch, shut, screen, reloads):
+    """A saved report. Mutation: ``flush`` follows only while the page has no report -> red."""
+    s = _open(new_page, base_url, screen)
+    page = s.page
+    _save_as_mine(page)
+    _wait_state(page, "Saved ")
+    arrived, answered = _hold_first_save(monkeypatch, shut)
+    pick(page, PICK[screen], EDIT)
+    _wait_state(page, "Unsaved changes")
+    page.click("#report-save")
+    _until(page, lambda: arrived, "Save never arrived")
+    for _ in range(reloads):
+        _reload(page)
+        _ready(page)
+    pick(page, PICK[screen], LATER)
+    _wait_state(page, "Unsaved changes")
+    page.click("#report-save")
+    _until(page, lambda: _saved(screen) == {"Mine": LATER}, "the second Save was never written")
+    assert len(answered) == 1
+    shut.open()
+    _until(page, lambda: len(answered) == 2, "the first Save never landed")
+    assert _saved(screen) == {"Mine": LATER} and KEPT[screen](load()) == LATER and s.errors == []
+
+
+@pytest.mark.parametrize("screen", SCREENS)
+def test_new_after_a_reload_during_the_first_save_is_about_no_report(new_page, base_url, hold, shut, screen):  # noqa: F811
+    """Mutation: New ends only the page it was pressed on -> red."""
+    s = _open(new_page, base_url, screen)
+    page, arrived = s.page, hold("/api/reports/save")
+    _save_as_mine(page)
+    _until(page, lambda: arrived, "Save never arrived")
+    _reload(page)
+    _ready(page)
+    with page.expect_navigation():
+        _pick_action(page, "new")
+        page.click("#report-ask button.secondary")
+    _ready(page)
+    pick(page, PICK[screen], EDIT)
+    _kept(page, screen, EDIT)
+    shut.open()
+    _until(page, lambda: _saved(screen) == {"Mine": FIRST}, "Save was never written")
+    assert KEPT[screen](load()) == EDIT and not load()[config.OPEN_REPORT_KEYS[screen]]
+    pick(page, PICK[screen], LATER)
+    _kept(page, screen, LATER)
+    _wait_state(page, "Not saved")
+    assert page.input_value("#report-name") != "Mine"
+    assert _saved(screen) == {"Mine": FIRST} and s.errors == []
+
+
+def test_an_edit_after_a_reload_during_save_as_new_is_kept(new_page, base_url, hold, shut):  # noqa: F811
+    """One tab is never told that another opened a report."""
+    s = _open(new_page, base_url, "funnel")
+    page = s.page
+    _save_as_mine(page)
+    _wait_state(page, "Saved ")
+    arrived = hold("/api/reports/save")
+    _pick_action(page, "save-as")
+    _until(page, lambda: arrived, "Save never arrived")
+    _reload(page)
+    _ready(page)
+    shut.open()
+    _until(page, lambda: len(_stored()) == 2, "Save was never written")
+    pick(page, PICK["funnel"], EDIT)
+    _kept(page, "funnel", EDIT)
+    assert page.input_value("#report-name") == "Mine (copy)"
+    assert _saved("funnel") == {"Mine": FIRST, "Mine (copy)": FIRST} and s.errors == []
+
+
+def test_a_cancelled_new_during_save_and_a_reload_keep_the_next_edit(new_page, base_url, hold, shut):  # noqa: F811
+    """Cancelling New gives the page another id; the Save still carries the first.
+
+    Mutation: ``following`` answers with the one page alone -> red."""
+    s = _open(new_page, base_url, "funnel")
+    page, arrived = s.page, hold("/api/reports/save")
+    _save_as_mine(page)
+    _until(page, lambda: arrived, "Save never arrived")
+    _pick_action(page, "new")
+    page.click("#report-ask button.linkish")
+    _reload(page)
+    _ready(page)
+    shut.open()
+    _until(page, lambda: _saved("funnel") == {"Mine": FIRST}, "Save was never written")
+    pick(page, PICK["funnel"], EDIT)
+    _kept(page, "funnel", EDIT)
+    assert page.input_value("#report-name") == "Mine"
+    assert _saved("funnel") == {"Mine": FIRST} and s.errors == []
