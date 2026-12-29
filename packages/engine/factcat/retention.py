@@ -50,17 +50,19 @@ def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
     period_index = floor_div(offset, spec.period_days)
     within = f"{offset} - ({period_index}) * {spec.period_days}"
 
+    # The final select tests fc_hit, never an entity for NULL: ClickHouse fills
+    # an unmatched LEFT JOIN row with 0 or empty text.
     if spec.on_or_after:
         # Unbounded by n_periods: a return after the last shown period still
         # counts in every period before it.
-        retained_periods = f"""SELECT fc_entity, MAX(period_index) AS fc_last_period
+        retained_periods = f"""SELECT fc_entity, MAX(period_index) AS fc_last_period, 1 AS fc_hit
         FROM observations
         WHERE period_index >= 0
           AND ({spec.retained})
         GROUP BY 1"""
         retained_join = "r.fc_last_period >= g.period_index"
     else:
-        retained_periods = f"""SELECT DISTINCT fc_entity, period_index
+        retained_periods = f"""SELECT DISTINCT fc_entity, period_index, 1 AS fc_hit
         FROM observations
         WHERE period_index BETWEEN 0 AND {spec.n_periods}
           AND ({spec.retained})"""
@@ -68,6 +70,8 @@ def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
 
     # `cohort_ts` is exposed under that exact name because `spec.cohort_bucket`
     # and `spec.cohort_where` are caller-supplied SQL that reference it.
+    # DISTINCT because a `cohort_bucket` returning several rows can name the same
+    # cohort twice, and the final counts are plain.
     sql = f"""
     WITH src AS (
         SELECT * FROM {spec.table} {where}
@@ -91,7 +95,7 @@ def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
         GROUP BY 1
     ),
     cohorts AS (
-        SELECT
+        SELECT DISTINCT
             fc_entity,
             cohort_ts,
             {spec.cohort_bucket} AS fc_cohort
@@ -119,11 +123,11 @@ def build_sql(spec: RetentionSpec, dialect: str = "duckdb") -> str:
     SELECT
         g.fc_cohort AS cohort,
         g.period_index,
-        COUNT(DISTINCT g.fc_entity) AS cohort_size,
-        COUNT(DISTINCT r.fc_entity) AS retained_entities,
+        COUNT(g.fc_entity) AS cohort_size,
+        COUNT(CASE WHEN r.fc_hit = 1 THEN g.fc_entity END) AS retained_entities,
         ROUND(
-            100.0 * COUNT(DISTINCT r.fc_entity)
-            / NULLIF(COUNT(DISTINCT g.fc_entity), 0),
+            100.0 * COUNT(CASE WHEN r.fc_hit = 1 THEN g.fc_entity END)
+            / NULLIF(COUNT(g.fc_entity), 0),
             2
         ) AS retention_pct,
         MIN(g.fc_cohort_ts) AS cohort_first_at,
