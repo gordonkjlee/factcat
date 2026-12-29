@@ -6,8 +6,8 @@ each engine over the same made-up rows, on ClickHouse's default settings: an
 unmatched LEFT JOIN row there holds 0 or empty text, and an alias is read inside
 WHERE. Neither can be seen on DuckDB or by reading the SQL.
 
-Rows must be equal. Only an approximate Uniques, Average, Median, Distinct or
-Active may differ, by the share in ``APPROXIMATE``, from DuckDB's exact answer.
+Rows must be equal, with no tolerance. An approximate case is compared with
+DuckDB's exact measure: over this few rows ClickHouse's estimates are exact.
 
 A case is an entry in ``CASES``.
 """
@@ -22,7 +22,6 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from itertools import product
-from typing import NamedTuple
 
 import duckdb
 import pytest
@@ -39,8 +38,6 @@ from factcat import (
 )
 
 pytestmark = pytest.mark.clickhouse
-
-APPROXIMATE = 0.05
 
 COLUMNS = {
     # name: (DuckDB type, ClickHouse type)
@@ -96,9 +93,8 @@ def _rows() -> list[tuple]:
     return rows
 
 
-class Case(NamedTuple):
-    sql: Callable[[str], str]
-    tolerance: float = 0.0
+# The SQL of one query in the dialect asked for.
+Case = Callable[[str], str]
 
 
 def _events(spec: EventsSpec, *, chart: tuple[EventsSpec, ...] = ()) -> Case:
@@ -117,18 +113,15 @@ def _events(spec: EventsSpec, *, chart: tuple[EventsSpec, ...] = ()) -> Case:
             replace(spec, exact=True) if reference else spec, dialect, top_labels_sql=pick
         )
 
-    sketched = not spec.exact and not (
-        spec.measure in ("total", "sum") or (spec.on, spec.measure) == ("property", "average")
-    )
-    return Case(sql, APPROXIMATE if sketched else 0.0)
+    return sql
 
 
 def _retention(**spec) -> Case:
-    return Case(lambda dialect: retention_sql(RetentionSpec(**spec), dialect))
+    return lambda dialect: retention_sql(RetentionSpec(**spec), dialect)
 
 
 def _funnel(**spec) -> Case:
-    return Case(lambda dialect: funnel_sql(FunnelSpec(**spec), dialect))
+    return lambda dialect: funnel_sql(FunnelSpec(**spec), dialect)
 
 
 MID = "TIMESTAMP '2024-01-15 00:00:00'"
@@ -236,9 +229,9 @@ def _funnel_and_retention_cases() -> Iterator[tuple[str, Case]]:
     )
 
 
-# Names our SQL uses, or did, without an fc_ prefix. The caller's table may have
-# a column called any of them. `period_index` is left out while it is a known
-# fault: with a source column of that name, ClickHouse counts by it, not by ours.
+# Names without an fc_ prefix that the caller's table may have as well.
+# `period_index` is left out: DuckDB, the reference here, reads the caller's
+# column in place of ours, so retention there is the wrong one of the two.
 OUR_NAMES = (
     "base breakdown_0 bucket cohort cohort_first_at cohort_last_at cohort_size cohort_ts "
     "entities expr_val offset_days pct_of_first retained_entities retention_pct src step "
@@ -332,16 +325,15 @@ def _plain(rows: list) -> list[list]:
         return value.removesuffix(" 00:00:00") if isinstance(value, str) else value
 
     def order(row: list) -> tuple:
-        # Labels first: two approximate numbers may sort either way round.
         numbers = [c for c in row if isinstance(c, (int, float))]
         return [str(c) for c in row if not isinstance(c, (int, float))], numbers
 
     return sorted(([cell(c) for c in row] for row in rows), key=order)
 
 
-def _same(a, b, tolerance: float) -> bool:
+def _same(a, b) -> bool:
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-        return math.isclose(a, b, rel_tol=max(tolerance, 1e-9))
+        return math.isclose(a, b, rel_tol=1e-9)  # the last digit of a float sum
     return a == b
 
 
@@ -349,13 +341,13 @@ def _same(a, b, tolerance: float) -> bool:
 def test_clickhouse_agrees_with_duckdb(case: Case, duck, clickhouse):
     """Mutations: make the retention or breakdown match test ``IS NOT NULL``, or
     alias the ClickHouse top-N pick like its column, and this goes red."""
-    expected = _plain(duck(case.sql("duckdb")))
-    got = _plain(clickhouse(case.sql("clickhouse")))
+    expected = _plain(duck(case("duckdb")))
+    got = _plain(clickhouse(case("clickhouse")))
     assert expected, "a case with no rows compares nothing"
     wrong = [
         (g, e)
         for g, e in zip(got, expected)
-        if len(g) != len(e) or not all(_same(x, y, case.tolerance) for x, y in zip(g, e))
+        if len(g) != len(e) or not all(_same(x, y) for x, y in zip(g, e))
     ]
     assert len(got) == len(expected) and not wrong, (
         f"{len(got)} rows on ClickHouse, {len(expected)} on DuckDB; "
