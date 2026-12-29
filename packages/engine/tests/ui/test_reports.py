@@ -57,7 +57,7 @@ pytest.importorskip("playwright.sync_api")
 
 # Typed dates in the current year, so the list never has to name the year.
 START, END = f"{date.today().year}-01-05", f"{date.today().year}-01-11"
-TITLE = "Unique Users · signup_completed · Last 7 days"
+TITLE = "Unique account_id · signup_completed · Last 7 days"
 STRIP = """() => ({
   name: document.getElementById("report-name").value,
   placeholder: document.getElementById("report-name").placeholder,
@@ -156,13 +156,10 @@ def _list(new_page, base_url):
     return page
 
 
-def _run_writes_the_form(page) -> None:
-    """Answer Run by hand, and keep the form as the server's Run does."""
-    def run(route):
-        save(json.loads(route.request.post_data))
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(_run_answer()))
-
-    page.route("**/api/run", run)
+def _answer_runs(page) -> None:
+    """Answer Run by hand. It writes nothing: the page saves its own form."""
+    page.route("**/api/run", lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps(_run_answer())))
     page.route("**/api/volume", lambda r: r.fulfill(
         status=200, content_type="application/json", body=json.dumps(_volume_answer())))
 
@@ -299,10 +296,10 @@ def test_a_tab_left_behind_is_told_and_does_not_write_over_the_open_report(new_p
 
 
 def test_saved_stays_saved_through_run_and_reload(new_page, base_url):
-    """Run writes the page's own spelling of the form; that is not a change."""
+    """Run keeps the page's own spelling of the form; that is not a change."""
     ev = _events(new_page, base_url)
     page = ev.page
-    _run_writes_the_form(page)
+    _answer_runs(page)
     page.click("#report-save")
     _wait_state(page, "Saved ")
     for _ in range(2):
@@ -558,7 +555,7 @@ def test_a_hand_made_report_opens_as_saved_and_stays_so_after_run(new_page, base
     )
     reports.new_report("events", force=True)
     page = _list(new_page, base_url)
-    _run_writes_the_form(page)
+    _answer_runs(page)
     with page.expect_navigation():
         page.click(_row(page, "Hand made") + " .report-open")
     page.wait_for_load_state("load")

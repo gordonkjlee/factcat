@@ -2589,11 +2589,13 @@ document.addEventListener("pointerdown", (e) => {
 });
 function scheduleEstimate() {
   clearTimeout(estimateTimer);
-  estimateTimer = setTimeout(() => {
-    estimateTimer = 0;
+  const mine = estimateTimer = setTimeout(() => {
     // A year earlier posts the offset the server names for this range, so
-    // the form is priced only once the menu has answered.
+    // the form is priced only once the menu has answered, unless Run or a
+    // newer change has taken over by then.
     compareReady.then(() => {
+      if (mine !== estimateTimer) return;
+      estimateTimer = 0;
       syncCostGate();
       compileSql();
       runEstimate();
@@ -4027,22 +4029,20 @@ form.addEventListener("submit", async (e) => {
     }
     snapCustomDates();
   }
+  cancelEstimate();
   // A run posts the offset the menu named for this range, never a leftover.
   await refreshCompareOptions();
   const body = payload();
-  if (!body.table || !body.entity || !body.event_time) {
-    setError(SETUP_UNFINISHED);
+  const noKey = !breakdownBySeries() && !document.getElementById("breakdown-json-wrap").hidden
+    && !(body.breakdown_json_key || "").trim();
+  const why = !body.table || !body.entity || !body.event_time ? SETUP_UNFINISHED
+    : seriesIncomplete() || (noKey ? "Enter a JSON key." : "");
+  if (why) {
+    setError(why);
+    scheduleEstimate();
     return;
   }
-  const seriesErr = seriesIncomplete();
-  if (seriesErr) {
-    setError(seriesErr);
-    return;
-  }
-  if (!breakdownBySeries() && !document.getElementById("breakdown-json-wrap").hidden && !(body.breakdown_json_key || "").trim()) {
-    setError("Enter a JSON key.");
-    return;
-  }
+  // The menu's answer may have changed the form, which asks for a new estimate.
   cancelEstimate();
   const runBtn = document.getElementById("run");
   const tableCount = document.getElementById("table-count");
@@ -4056,11 +4056,7 @@ form.addEventListener("submit", async (e) => {
   if (volumePaneOpen()) runVolume(body);
   else volumeReset();
   try {
-    const res = await fetch("/api/run", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(body),
-    });
+    const res = await reportStrip.run("/api/run", body);
     const data = await res.json();
     if (data.sql) showSql(data.sql);
     setActiveNote(data.ok ? data.active_note : "");

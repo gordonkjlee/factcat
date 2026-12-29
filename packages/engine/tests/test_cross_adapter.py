@@ -25,6 +25,7 @@ from factcat.warehouses import (
 )
 from factcat.warehouses.bigquery import DEFAULT_MAXIMUM_BYTES_BILLED
 from factcat_app.catalog import catalog_steps, catalog_steps_by_kind, type_sets
+from factcat_app.config import save as save_config
 from factcat_app.main import SETUP_DOCS
 from factcat_app.main import app as main_app
 from factcat_app.query import (
@@ -671,6 +672,113 @@ def test_retention_sql_from_form_compiles(kind, variant, sqlglot_warnings):
     )
 
 
+MEANS = {
+    "offset_days": "how many days a row is after the start",
+    "period_index": "which period a row falls in",
+    "within_period_offset": "how many days into its period a row falls",
+}
+FIX = "Create a view of the table where that column has another name, then pick the view "
+
+
+def _named_column_form(kind: str, source: str, column: str, **extra) -> dict:
+    """Retention on a table whose saved list holds ``column``."""
+    columns = [{"name": "amount", "type": "NUMERIC"}, {"name": column, "type": "NUMERIC"}]
+    if source == "table":
+        extra = {**_other_table(kind, columns=columns), **extra}
+    return _form(kind, project="p", location="EU", **{
+        "columns": columns if source == "setup" else [],
+        "retention_start": {"mode": "any"},
+        "retention_n_periods": 8,
+        **extra,
+    })
+
+
+def _stored(kind: str, name: str) -> str:
+    """How that warehouse lists a column its bare ``name`` resolves to."""
+    return name.upper() if kind == "snowflake" else name
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize(("source", "where"), [("setup", "in Setup."), ("table", "under Another table.")])
+@pytest.mark.parametrize("name", list(MEANS))
+def test_a_retention_name_the_table_also_has_is_refused_in_words(kind, source, where, name):
+    """Mutation: skip the app's check -> red."""
+    column = _stored(kind, name)
+    for sql in (f"{name} <= 5", f"amount > 0 AND {name.upper()} <= 5"):
+        with pytest.raises(ValueError) as err:
+            retention_sql_from_form(_named_column_form(
+                kind, source, column, retention_return={"mode": "sql", "sql": sql}))
+        assert str(err.value) == (
+            f"This table has its own column called `{name}`, and your condition under "
+            f"\u201cCounts in a period when\u201d uses that name. Here `{name}` means {MEANS[name]}, "
+            f"so Factcat cannot tell which of the two you mean. {FIX}{where}"
+        )
+    chip = {"column": column, "type": "NUMERIC", "op": "gt", "value": "1"}
+    with pytest.raises(ValueError) as err:
+        retention_sql_from_form(_named_column_form(
+            kind, source, column, retention_return={"mode": "any", "filters": [chip]}))
+    assert str(err.value) == (
+        f"Your filter under \u201cComes back when\u201d uses this table's own column called `{name}`. "
+        f"Retention already uses that name for {MEANS[name]}, so the filter cannot use it. {FIX}{where}"
+    )
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_a_retention_name_is_looked_up_in_the_mapping_the_page_does_not_send(kind):
+    """The page posts no column list for Setup's table, and another table's own
+    list never falls back to Setup's. Mutation: read only the posted form -> red."""
+    column = [{"name": _stored(kind, "period_index"), "type": "NUMERIC"}]
+    save_config({"kind": kind, "columns": column})
+    condition = {"retention_return": {"mode": "sql", "sql": "period_index <= 5"}}
+    form = _named_column_form(kind, "setup", "", **condition)
+    del form["columns"]
+    with pytest.raises(ValueError, match="cannot tell which"):
+        retention_sql_from_form(form)
+    form = _named_column_form(kind, "table", "", **condition)
+    form["retention_source"]["columns"] = []
+    assert retention_sql_from_form(form)
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("source", ["setup", "table"])
+def test_a_retention_name_is_free_unless_both_sides_use_it(kind, source):
+    column = _stored(kind, "period_index")
+    chip = {"column": column, "type": "NUMERIC", "op": "gt", "value": "1"}
+    for extra in (
+        {"retention_return": {"mode": "any"}},
+        {"retention_return": {"mode": "sql", "sql": "amount > 0 AND within_period_offset <= 5"}},
+        {"retention_return": {"mode": "sql", "sql": "status = 'period_index'"}},
+        # The start step is read before Retention's own columns exist.
+        {"retention_return": {"mode": "any"}, "retention_start": {"mode": "any", "filters": [chip]}},
+    ):
+        assert "fc_period" in retention_sql_from_form(_named_column_form(kind, source, column, **extra))
+    # No saved list: the warehouse is the one to refuse.
+    form = _named_column_form(kind, source, column,
+                              retention_return={"mode": "sql", "sql": "period_index <= 5"})
+    form["columns"] = []
+    if source == "table":
+        form["retention_source"]["columns"] = []
+    assert "period_index <= 5" in retention_sql_from_form(form)
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+def test_a_retention_name_is_compared_as_the_warehouse_compares_it(kind):
+    """BigQuery ignores letter case. A Snowflake column stored as ``period_index``
+    is not what a bare ``period_index`` reads there, so a condition means ours.
+    A filter picked on it would read ours too, so that is refused."""
+    condition = {"retention_return": {"mode": "sql", "sql": "period_index <= 5"}}
+    chip = {"column": "period_index", "type": "NUMERIC", "op": "gt", "value": "1"}
+    picked = {"retention_return": {"mode": "any", "filters": [chip]}}
+    if kind == "snowflake":
+        assert retention_sql_from_form(_named_column_form(kind, "setup", "period_index", **condition))
+    else:
+        for column in ("period_index", "Period_Index"):
+            with pytest.raises(ValueError, match="cannot tell which"):
+                retention_sql_from_form(_named_column_form(kind, "setup", column, **condition))
+    with pytest.raises(ValueError, match="the filter cannot use it"):
+        retention_sql_from_form(_named_column_form(kind, "setup", "period_index", **picked))
+
+
 @pytest.mark.parametrize("kind", list(ADAPTERS))
 def test_retention_estimate_gated_on_dry_run_capability(kind, monkeypatch):
     """Retention's estimate follows the capability, as Events' and Funnel's do."""
@@ -685,6 +793,37 @@ def test_retention_estimate_gated_on_dry_run_capability(kind, monkeypatch):
         json=_form(kind, project="p", location="EU", retention_return={"mode": "any"}),
     )
     assert res.json()["supported"] is False
+
+
+RUNS = {
+    "/api/run": {"grain": "month"},
+    "/api/funnel/run": {"funnel_steps": [{"event": "started"}, {"event": "completed"}]},
+    "/api/retention/run": {"retention_n_periods": 1, "retention_return": {"mode": "any"}},
+}
+
+
+@pytest.mark.parametrize("kind", list(ADAPTERS))
+@pytest.mark.parametrize("route", sorted(RUNS))
+def test_a_run_from_a_page_that_keeps_its_own_form_writes_none_of_it(route, kind, monkeypatch):
+    """It can land after a newer edit. Mutation: ``_page_keeps`` always False -> red; always True ->
+    the caller with no page id is red."""
+    from unittest.mock import MagicMock
+
+    from factcat.warehouses import QueryResult
+    from factcat_app.config import load, save
+
+    warehouse = MagicMock()
+    warehouse.run.return_value = QueryResult(rows=[])
+    monkeypatch.setattr("factcat_app.main.connect", lambda k, **kw: warehouse)
+    save({"kind": kind, "table": "newer.table", "grain": "week"})
+    before = load()
+    form = _form(kind, project="p", location="EU", **RUNS[route])
+    client = TestClient(main_app)
+    assert client.post(route, json={**form, "page_id": "a-page"}).json()["ok"] is True
+    assert warehouse.run.called and load() == before
+    assert client.post(route, json=form).json()["ok"] is True
+    changed = next(iter(RUNS[route]))
+    assert load()[changed] == RUNS[route][changed] != before[changed]
 
 
 @pytest.mark.parametrize("kind", list(ADAPTERS))

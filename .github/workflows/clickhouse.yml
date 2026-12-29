@@ -1,0 +1,102 @@
+name: ClickHouse
+
+# Runs the generated SQL on a real ClickHouse and compares it with DuckDB.
+# Weekly, by hand, and on the release pull request: only release-please edits
+# its manifest, so that path picks out the release and no other pull request.
+# The other paths are this check's own files, so a new engine version is run
+# before it lands. When the release pull request raises no events (see ci.yml),
+# dispatch this at its branch.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .release-please-manifest.json
+      - .github/workflows/clickhouse.yml
+      - packages/engine/tests/test_clickhouse.py
+      - packages/engine/tests/requirements-clickhouse.txt
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clickhouse-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  clickhouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: pip install -e "packages/engine[dev]" -r packages/engine/tests/requirements-clickhouse.txt
+
+      - name: Compare ClickHouse with DuckDB
+        working-directory: packages/engine
+        run: python -m pytest -m clickhouse tests/test_clickhouse.py --junitxml="$RUNNER_TEMP/clickhouse.xml"
+
+      # pytest exits 0 when every test is skipped.
+      - name: Refuse a run that skipped anything
+        run: |
+          python - "$RUNNER_TEMP/clickhouse.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          cases = list(ET.parse(sys.argv[1]).iter("testcase"))
+          # A known failure marked xfail did run; junit files it under skipped.
+          skipped = [
+              c.get("name")
+              for c in cases
+              if any(s.get("type") != "pytest.xfail" for s in c.iter("skipped"))
+          ]
+          if not cases or skipped:
+              sys.exit(f"{len(cases)} tests, {len(skipped)} skipped: {skipped[:3]}")
+          print(f"{len(cases)} tests ran, none skipped")
+          PY
+
+  # A red check on a pull request is seen there; a red weekly run is seen by
+  # nobody unless it says so.
+  alert:
+    needs: clickhouse
+    if: always() && github.event_name == 'schedule' && needs.clickhouse.result != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or reopen one issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The weekly ClickHouse check failed
+          RESULT: ${{ needs.clickhouse.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          BODY_FILE="${RUNNER_TEMP}/issue-body.md"
+          {
+            echo "The weekly run of the generated SQL on ClickHouse did not pass (result: ${RESULT})."
+            echo
+            echo "Run: ${RUN_URL}"
+            echo
+            echo "A failed comparison names the query and the first rows that differ. If no query ran, look at the install step first."
+          } > "$BODY_FILE"
+          FOUND=$(gh issue list --state all --search "$TITLE in:title" --limit 10 \
+            --json number,title,state \
+            --jq '[.[] | select(.title == env.TITLE)][0] // empty | "\(.number) \(.state)"')
+          if [ -z "$FOUND" ]; then
+            gh issue create --title "$TITLE" --label bug --assignee gordonkjlee --body-file "$BODY_FILE"
+            exit 0
+          fi
+          read -r NUMBER STATE <<< "$FOUND"
+          if [ "$STATE" = "CLOSED" ]; then
+            gh issue reopen "$NUMBER"
+          fi
+          gh issue comment "$NUMBER" --body-file "$BODY_FILE"

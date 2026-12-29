@@ -1189,7 +1189,7 @@ function setChartEmpty(kind) {
   empty.classList.toggle("fail", kind === "fail");
   document.getElementById("waiting-cat").hidden = false;
   if (kind === "running") setRunningCopy(copy);
-  else if (kind === "fail") copy.textContent = failCopy || NO_ANSWER;
+  else if (kind === "fail") copy.textContent = unmarked(failCopy || NO_ANSWER);
   else if (kind === "empty") setMarked(copy, "Nothing to `cat`.");
   else if (!MAPPING_READY) copy.textContent = "Map a table on Setup before Retention can run.";
   else copy.textContent = cardsIncomplete() || "Press Run to see the chart.";
@@ -1643,11 +1643,7 @@ form.addEventListener("submit", async (e) => {
   startRunButtonDots();
   if (!lastData) setChartEmpty("running");
   try {
-    const res = await fetch("/api/retention/run", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify(body),
-    });
+    const res = await reportStrip.run("/api/retention/run", body);
     const data = await res.json();
     if (data.sql) showSql(data.sql);
     if (!data.ok) {

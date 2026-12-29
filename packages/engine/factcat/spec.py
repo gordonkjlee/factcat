@@ -208,6 +208,14 @@ class RetentionSpec:
             elapsed days since this period opened. A 5-day dunning window is
             ``within_period_offset <= 5``.
 
+    If your table already has a column with one of these names, everything works
+    as long as ``retained`` does not use that name. If it does, the query is
+    refused as ambiguous. To use your own column in ``retained``, give it another
+    name in ``table``, for example
+    ``(SELECT *, period_index AS billing_period FROM payments) AS p``, and write
+    ``billing_period``. To use ours, ``table`` must not carry your column under
+    the old name.
+
     Output columns, in order: ``cohort``, ``period_index``, ``cohort_size``,
     ``retained_entities``, ``retention_pct``, ``cohort_first_at`` and
     ``cohort_last_at`` (the earliest and latest entry in the cohort, so a caller
