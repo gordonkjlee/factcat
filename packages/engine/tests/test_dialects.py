@@ -740,13 +740,20 @@ def test_splice_uppercase_hour_trunc_on_snowflake():
     assert "DATE_TRUNC" in sql.upper()
 
 
-def test_hours_ago_reporting_is_civil_on_bigquery():
-    sql = splice_placeholders(
-        "factcat_hours_ago(24, 'Europe/Berlin', 'reporting')",
-        "bigquery",
-    )
-    assert "CURRENT_DATETIME('Europe/Berlin')" in sql
-    assert "DATETIME_SUB" in sql
+@pytest.mark.parametrize(("kind", "wall"), [("reporting", "Europe/Berlin"),
+                                            ("America/New_York", "America/New_York")])
+def test_hours_ago_come_off_the_instant_for_a_wall_clock_column(kind, wall):
+    """Mutation that must fail: subtract from the wall clock, which is an hour
+    out for a day after a clock change."""
+    call = f"factcat_hours_ago(24, 'Europe/Berlin', '{kind}')"
+    assert splice_placeholders(call, "bigquery") == (
+        f"DATETIME(TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 24 HOUR), '{wall}')")
+    assert splice_placeholders(call, "snowflake") == (
+        f"CAST(CONVERT_TIMEZONE('{wall}', DATEADD('hour', -24, CURRENT_TIMESTAMP())) "
+        "AS TIMESTAMP_NTZ)")
+
+
+def test_an_hour_start_defaults_to_the_current_hour():
     bound = splice_placeholders(
         "factcat_current_hour_start('Europe/Berlin', 'utc')",
         "bigquery",

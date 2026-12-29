@@ -761,8 +761,8 @@ def _compare_bounds(
 def _hours_earlier(
     start: tuple[str, Any], end: tuple[str, Any], hours: int
 ) -> tuple[tuple[str, Any], tuple[str, Any]]:
-    """Both ends by the same hours, so each hour pairs with its own hour of the
-    day and an hour in progress with as much of the earlier one."""
+    """Both ends back by the same elapsed hours. Outside a clock change, each
+    hour then pairs with the same hour of the day."""
     return (start[0], start[1] + hours), (end[0], end[1] + hours)
 
 
