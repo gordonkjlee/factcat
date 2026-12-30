@@ -199,20 +199,26 @@ function fcTakeLeft(kind) {
 const FC_SAVING = "fcSavingPage:";
 function fcFollowMe(kind, turn, pages) {
   try {
-    sessionStorage.setItem(FC_SAVING + kind, turn + " " + pages);
+    sessionStorage.setItem(FC_SAVING + kind, JSON.stringify({ turn: turn, pages: pages }));
   } catch (err) {
     /* storage off */
   }
 }
 function fcTakeFollowed(kind, turn) {
-  let left = "";
+  let left = null;
   try {
-    left = sessionStorage.getItem(FC_SAVING + kind) || "";
+    left = JSON.parse(sessionStorage.getItem(FC_SAVING + kind) || "null");
     sessionStorage.removeItem(FC_SAVING + kind);
   } catch (err) {
     /* storage off */
   }
-  return left.startsWith(turn + " ") ? left.slice(turn.length + 1) : "";
+  return left && fcSameTurn(left.turn, turn, left.pages) ? left.pages : "";
+}
+// Still the report those pages showed: a first Save since then was one of theirs.
+function fcSameTurn(then, now, pages) {
+  const [was, wasBy] = then.split(" ");
+  const [is, by] = now.split(" ");
+  return was === is && (wasBy === by || pages.split(" ").includes(by));
 }
 
 // The strip above a report: name, state, Save and the menu. `opts.form()` is
@@ -353,7 +359,8 @@ function fcReportStrip(opts) {
     }
     if (data) fcDropLeft();
     if (data && data.ok) return location.reload();
-    pageBefore = following(left.page);
+    // Of another report, once something else was opened: its Save must not count as an older one of this.
+    if (fcSameTurn(left.turn, turn, following(left.page))) pageBefore = following(left.page);
     outdated = app.inert = false;
     document.documentElement.style.cursor = "";
     if (!data || data.error !== left.refusal) fcReportFail(data);

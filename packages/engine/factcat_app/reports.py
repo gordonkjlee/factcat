@@ -225,15 +225,14 @@ def _pages_before(page: dict[str, Any]) -> list[str]:
     return str(page.get(PAGE_BEFORE_KEY) or "").split()[:_PAGES_BEFORE]
 
 
-def _turn(kind: str) -> tuple[str, str]:
-    now, _, maker = str(load().get(TURN_KEYS[kind]) or "").partition(" ")
-    return now, maker
-
-
 def turn(kind: str) -> str:
-    """Names what that screen has open now. It changes when something else is opened there,
-    and not when a Save gives the report already there its first id."""
-    return _turn(kind)[0]
+    """Names what that screen has open now, then the page whose first Save made it, if one did.
+    The name changes when something else is opened there, not when that Save gives it an id."""
+    return str(load().get(TURN_KEYS[kind]) or "")
+
+
+def _same_turn(kind: str, page: dict[str, Any]) -> bool:
+    return str(page.get(TURN_KEY) or "").partition(" ")[0] == turn(kind).partition(" ")[0]
 
 
 def _shown_by(kind: str, page: dict[str, Any], open_id: str) -> str:
@@ -242,9 +241,9 @@ def _shown_by(kind: str, page: dict[str, Any], open_id: str) -> str:
     shown = page.get(SHOWN_KEY)
     if shown is None:
         return open_id
-    now, maker = _turn(kind)
+    maker = turn(kind).partition(" ")[2]
     mine = maker in (str(page.get(PAGE_KEY) or ""), *_pages_before(page))
-    if not shown and maker and mine and page.get(TURN_KEY) == now:
+    if not shown and maker and mine and _same_turn(kind, page):
         return open_id
     return str(shown)
 
@@ -260,7 +259,7 @@ def _left_behind(kind: str, page: dict[str, Any], open_id: str) -> bool:
     reports both have no id, so only the turn tells them apart."""
     if _shown_by(kind, page, open_id) != open_id:
         return True
-    return not open_id and page.get(TURN_KEY) not in (None, turn(kind))
+    return not open_id and page.get(TURN_KEY) is not None and not _same_turn(kind, page)
 
 
 def _changed_elsewhere(reports: list[dict[str, Any]], kind: str, shown: str, page: dict[str, Any]) -> bool:
@@ -832,7 +831,10 @@ def save_current(
         opened = _open_report(reports, kind, cfg)
         open_id = opened["id"] if opened else ""
         behind = _left_behind(kind, page, open_id)
-        saved, place, _ = _saves.get(page_id, ("", 0, ""))
+        # What it, or a page before it, last wrote.
+        saved, place, _ = _saves.get(page_id) or next(
+            ((made, 0, at) for one in _pages_before(page) if one in _saves for made, _, at in [_saves[one]]), ("", 0, "")
+        )
         # The report the page names, whatever is open. One that names none has not been saved,
         # or its first Save made a report it has not heard of.
         shown = str(page.get(SHOWN_KEY) or "")
@@ -840,6 +842,9 @@ def save_current(
         report = None if as_new else source
         if report is not None and saved == report["id"] and place > _place(page):
             return report
+        if not as_new and not shown and saved and report is None and place > _place(page):
+            # Older than a Save of the same report, which was deleted since.
+            raise ReportsError(CHANGED_ELSEWHERE)
         # Two tabs on the open report save over each other; one left behind cannot see it is
         # late, and one that does not say what it knows may be.
         unsaid = shown and page.get(SHOWN_AT_KEY) is None
@@ -880,7 +885,7 @@ def save_current(
         # A first Save names what is already there; Save as new opens another report.
         moves = kind if open_id not in ("", report["id"]) else ""
         if not open_id:
-            opened[TURN_KEYS[kind]] = f"{turn(kind)} {page_id}".rstrip()
+            opened[TURN_KEYS[kind]] = turn(kind).partition(" ")[0] + " " + (page_id or "-")
         _save_mapping(opened if late else {**clean, **opened}, undo=before, opens=moves)
         _saved_from(page_id, _place(page))
         for one in _pages_before(page):

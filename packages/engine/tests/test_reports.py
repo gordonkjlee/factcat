@@ -1884,9 +1884,25 @@ def test_save_as_new_in_one_tab_does_not_move_another_tab_to_the_copy(client, ki
     copy = _page_save(client, kind, first, "one", 2, shown=mine["id"], as_new=True)["report"]
     assert load()[OPEN_REPORT_KEYS[kind]] == copy["id"] != mine["id"] and copy["turn"] == reports.turn(kind)
     for shown in ("", mine["id"]):
-        res = client.post(f"/api/{kind}/save", json={**second, reports.SHOWN_KEY: shown, reports.TURN_KEY: turn})
+        res = client.post(f"/api/{kind}/save", json={
+            **second, reports.SHOWN_KEY: shown, reports.TURN_KEY: turn, reports.PAGE_KEY: "one", reports.PAGE_ORDER_KEY: 3})
         assert res.json() == {"ok": False, "error": reports.MOVED_ON}
         assert reports.same_form(kind, load(), first)
+
+
+def test_save_as_new_that_lands_after_a_reload_opens_nothing(client):
+    """The page drawn in between is about the first report, and has kept a newer form there.
+
+    Mutation: a late Save opens its report over the open one -> red."""
+    first, second = SAMPLE["funnel"]
+    mine = _page_save(client, "funnel", first, "copying", 1)["report"]
+    known = {"shown": mine["id"], reports.SHOWN_AT_KEY: mine["saved_at"]}
+    after = {**reports.form_of("funnel", second), reports.SHOWN_KEY: mine["id"], reports.PAGE_KEY: "after-copying",
+             reports.PAGE_ORDER_KEY: 1, reports.PAGE_BEFORE_KEY: "copying", reports.TURN_KEY: reports.turn("funnel")}
+    assert client.post("/api/funnel/save", json=after).json()["ok"]
+    copy = _page_save(client, "funnel", first, "copying", 2, as_new=True, **known)["report"]
+    assert copy["id"] != mine["id"] and load()["open_report_funnel"] == mine["id"]
+    assert reports.same_form("funnel", load(), second)
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -1898,7 +1914,7 @@ def test_two_tabs_on_one_unsaved_report_do_not_share_the_first_save(client, kind
     client.post("/api/reports/new", json={"kind": kind, "force": True})
     turn = reports.turn(kind)
     theirs = _page_save(client, kind, first, "theirs", 1, turn=turn)["report"]
-    assert reports.turn(kind) == turn
+    assert reports.turn(kind) == turn + " theirs"
     page = {reports.SHOWN_KEY: "", reports.TURN_KEY: turn, reports.PAGE_KEY: "mine", reports.PAGE_ORDER_KEY: 1}
     refused = client.post(f"/api/{kind}/save", json={**second, **page}).json()
     assert refused == {"ok": False, "error": reports.MOVED_ON} and reports.same_form(kind, load(), first)
@@ -1906,3 +1922,58 @@ def test_two_tabs_on_one_unsaved_report_do_not_share_the_first_save(client, kind
     assert mine["id"] != theirs["id"] and load()[OPEN_REPORT_KEYS[kind]] == theirs["id"]
     assert reports.same_form(kind, _stored(theirs["id"])["form"], first)
     assert reports.same_form(kind, load(), first)
+
+
+@pytest.mark.parametrize("deleted", [False, True], ids=["there", "deleted"])
+def test_a_reloaded_page_that_never_heard_of_its_report_saves_no_second_one(client, deleted):
+    """Its first Save landed after it was drawn, and another tab has opened something else.
+
+    Mutation: only the page's own Save is looked up -> red.
+    Mutation: a first Save older than a deleted report makes it again -> red."""
+    first, second = SAMPLE["funnel"]
+    turn = reports.turn("funnel")
+    if not deleted:
+        mine = _page_save(client, "funnel", first, f"unheard-{deleted}", 1, turn=turn)["report"]["id"]
+        reports.new_report("funnel", force=True)
+        again = _page_save(client, "funnel", second, f"drawn-{deleted}", 1, turn=turn, **{reports.PAGE_BEFORE_KEY: f"unheard-{deleted}"})["report"]
+        assert again["id"] == mine and reports.same_form("funnel", _stored(mine)["form"], second)
+    else:
+        mine = _page_save(client, "funnel", second, f"drawn-{deleted}", 1, turn=turn, **{reports.PAGE_BEFORE_KEY: f"unheard-{deleted}"})["report"]["id"]
+        reports.delete(mine)
+        assert not _page_save(client, "funnel", first, f"unheard-{deleted}", 1, turn=turn)["ok"]
+    assert len(reports.listing()["rows"]) == (0 if deleted else 1)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_delete_leaves_the_other_tabs_behind(client, kind):
+    """What stays on the screen is the unsaved form of the tab that deleted.
+
+    Mutation: Delete leaves the turn as it was -> red.
+    Mutation: Delete hands the turn to a tab left behind -> red."""
+    first, second = (reports.form_of(kind, form) for form in SAMPLE[kind])
+    client.post("/api/reports/new", json={"kind": kind, "force": True})
+    turn = reports.turn(kind)
+    mine = _page_save(client, kind, first, f"deleter-{kind}", 1)["report"]
+    keep = lambda **page: client.post(f"/api/{kind}/save", json={**second, **page}).json()  # noqa: E731
+    page = {"kind": kind, "form": first, reports.TURN_KEY: turn, reports.SHOWN_KEY: mine["id"], reports.PAGE_KEY: f"deleter-{kind}"}
+    gone = client.post("/api/reports/delete", json={**page, "id": mine["id"]}).json()["report"]
+    unsaved = {reports.SHOWN_KEY: "", reports.PAGE_KEY: f"other-{kind}", reports.TURN_KEY: turn}
+    assert not keep(**unsaved)["ok"] and reports.same_form(kind, load(), first)
+    assert keep(**{**unsaved, reports.PAGE_KEY: f"deleter-{kind}", reports.TURN_KEY: gone["turn"]})["ok"]
+    # A tab left behind by New deletes its own report, and is still behind.
+    mine = _page_save(client, kind, first, f"deleter-{kind}", 3, turn=gone["turn"])["report"]
+    client.post("/api/reports/new", json={"kind": kind, "force": True})
+    gone = client.post("/api/reports/delete", json={
+        **page, reports.TURN_KEY: mine["turn"], reports.SHOWN_KEY: mine["id"], "id": mine["id"]}).json()["report"]
+    assert gone["turn"] == ""
+
+
+def test_revert_ends_the_pages_before_it_too(client):
+    """Mutation: ``finish_page`` ends only the page itself -> red."""
+    first, second = (reports.form_of("funnel", form) for form in SAMPLE["funnel"])
+    mine = _page_save(client, "funnel", first, "reverted-from", 1)["report"]["id"]
+    page = {reports.SHOWN_KEY: mine, reports.TURN_KEY: reports.turn("funnel")}
+    assert client.post("/api/reports/revert", json={
+        "kind": "funnel", **page, reports.PAGE_KEY: "reverted-in", reports.PAGE_BEFORE_KEY: "reverted-from"}).json()["ok"]
+    late = {**second, **page, reports.PAGE_KEY: "reverted-from", reports.PAGE_ORDER_KEY: 5}
+    assert client.post("/api/funnel/save", json=late).json()["ok"] and reports.same_form("funnel", load(), first)

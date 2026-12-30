@@ -23,7 +23,7 @@ from .combo import pick
 from .test_reload_keeps_edit import KEPT, PICK, SCREENS, _open, _ready, _reload, _shows, fake_warehouse  # noqa: F401
 from .test_reports import _said, _stored, _wait_state
 from .test_run_keeps_edit import EDIT, FIRST, _until, hold  # noqa: F401
-from .test_save_keeps_edit import LATER, _kept, _save_as_mine, _saved
+from .test_save_keeps_edit import LATER, _elsewhere, _kept, _save_as_mine, _saved
 
 pytestmark = pytest.mark.ui
 pytest.importorskip("playwright.sync_api")
@@ -183,7 +183,36 @@ def test_a_save_that_is_never_answered_is_said_to_have_failed(new_page, base_url
     _wait_state(page, "Unsaved changes")
     _menu(page, "delete")
     _until(page, lambda: _saved("funnel") == {"Elsewhere": LATER}, "never deleted")
+    _wait_state(page, "Not saved")
+    pick(page, PICK["funnel"], FIRST)
+    _kept(page, "funnel", FIRST)
     assert s.errors == []
+
+
+@pytest.mark.parametrize("screen", SCREENS)
+def test_a_first_save_is_not_lost_when_a_reload_shows_another_report(new_page, base_url, hold, shut, screen):  # noqa: F811
+    """The form handed over is refused, so the page it came from is not one this page follows.
+
+    Mutation: ``putBack`` follows it all the same -> red."""
+    s = _open(new_page, base_url, screen)
+    page, arrived = s.page, hold("/api/reports/save")
+    _save_as_mine(page)
+    _until(page, lambda: arrived, "Save never arrived")
+    other = _elsewhere(screen)[0]["id"]
+    _reload(page)
+    _ready(page)
+    _said(page, reports.MOVED_ON)
+    assert page.input_value("#report-name") == "Elsewhere"
+    # Its own Save, sent past the held endpoint, saying what the page says.
+    page.locator("#include_current").click()
+    _wait_state(page, "Unsaved changes")
+    _until(page, lambda: s.saves and s.saves[-1].get(reports.SHOWN_KEY) == other, "the edit was never answered")
+    sent = {key: value for key, value in s.saves[-1].items() if key.startswith(("page_", "shown_"))}
+    reports.save_current(screen, None, "Elsewhere", page={**sent, reports.PAGE_ORDER_KEY: 99})
+    assert "Mine" not in _saved(screen)
+    shut.open()
+    _until(page, lambda: _saved(screen).get("Mine") == FIRST, "the held Save was dropped")
+    assert len(_stored()) == 2 and s.errors == []
 
 
 @pytest.mark.parametrize("restart", [False, True], ids=["same-run", "app-restarted"])
