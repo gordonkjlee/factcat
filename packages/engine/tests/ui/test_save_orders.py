@@ -343,3 +343,30 @@ def test_undo_on_the_reports_list_brings_back_a_save_that_landed_after_the_delet
     page.get_by_role("button", name="Undo").click()
     _until(page, lambda: "Mine" in _saved("funnel"), "never undone")
     assert _saved("funnel") == {"Elsewhere": LATER, "Mine": EDIT}
+
+
+@pytest.mark.parametrize("does", ["saves", "deletes", "deletes-and-undoes"])
+@pytest.mark.parametrize("screen", SCREENS)
+def test_another_tab_works_on_the_same_report_while_save_runs(new_page, base_url, hold, shut, screen, does):  # noqa: F811
+    """The Save that lands last stands, unless the report is gone: then the page is told."""
+    s, stored = _start_with_elsewhere(new_page, base_url, screen, first=False)
+    page, arrived = s.page, hold("/api/reports/save")
+    page.click("#report-save")
+    _until(page, lambda: arrived, "Save never arrived")
+    mine = next(r["id"] for r in _stored() if r["name"] == "Mine")
+    if does == "saves":
+        theirs = {key: load()[key] for key in config.REPORT_KEYS[screen]}
+        reports.save_current(screen, theirs, page={reports.SHOWN_KEY: mine, reports.PAGE_KEY: "tab-b", reports.PAGE_ORDER_KEY: 1})
+    else:
+        reports.delete(mine)
+    if does == "deletes-and-undoes":
+        reports.undo_delete(mine)
+    shut.open()
+    if does != "deletes":
+        _wait_state(page, "Saved ")
+        assert _saved(screen) == {**stored, "Mine": EDIT}
+        return
+    _said(page, reports.CHANGED_ELSEWHERE)
+    assert _saved(screen) == {"Elsewhere": LATER}
+    reports.undo_delete(mine)
+    assert _saved(screen) == stored and s.errors == []

@@ -1924,13 +1924,13 @@ def test_two_tabs_on_one_unsaved_report_do_not_share_the_first_save(client, kind
     assert reports.same_form(kind, load(), first)
 
 
-@pytest.mark.parametrize("why", ["pressed after the delete", "older than the last Save"])
+@pytest.mark.parametrize("why", ["pressed-late", "older"])
 def test_undo_brings_back_the_last_save_and_nothing_older(client, why):
     """Mutations: a refused Save changes the deleted report whoever sent it, or whatever it knew -> red."""
     first, second = SAMPLE["funnel"]
     mine = _page_save(client, "funnel", first, f"held-{why}", 1)["report"]
     known, before = {reports.SHOWN_AT_KEY: mine["saved_at"]}, {reports.PAGE_BEFORE_KEY: f"held-{why}"}
-    if why != "pressed after the delete":
+    if why == "older":
         assert _page_save(client, "funnel", first, f"next-{why}", 1, shown=mine["id"], **known, **before)["ok"]
     else:
         before = {}

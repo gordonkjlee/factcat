@@ -67,7 +67,7 @@ TURN_KEY = "page_turn"
 PAGE_KEY = "page_id"
 PAGE_ORDER_KEY = "page_order"
 PAGE_LEFT_KEY = "page_left"
-# The page this one replaced, whose own last form could not be written.
+# The pages this one replaced whose saves may still be on the way.
 PAGE_BEFORE_KEY = "page_before"
 MOVED_ON = (
     "Another tab opened a different report here, so changes in this tab are kept only when you press Save. "

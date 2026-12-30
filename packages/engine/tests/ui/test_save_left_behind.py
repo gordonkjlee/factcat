@@ -156,8 +156,9 @@ def test_save_is_refused_when_the_report_was_saved_or_deleted_meanwhile(new_page
     assert _working(screen) == before and s.errors == []
 
 
+@pytest.mark.parametrize("newer", [True, False], ids=["saved-again-first", "only-deleted"])
 @pytest.mark.parametrize("screen", SCREENS)
-def test_undo_brings_back_what_was_saved_not_what_was_refused(new_page, base_url, screen):
+def test_undo_brings_back_what_was_saved_not_what_was_refused(new_page, base_url, screen, newer):
     s = _open(new_page, base_url, screen)
     a = s.page
     a.fill("#report-name", "Mine")
@@ -166,17 +167,18 @@ def test_undo_brings_back_what_was_saved_not_what_was_refused(new_page, base_url
     b = _second_tab(s)
     pick(a, PICK[screen], EDIT)
     _wait_state(a, "Unsaved changes")
-    pick(b, PICK[screen], LATER)
-    _wait_state(b, "Unsaved changes")
-    b.click("#report-save")
-    _wait_state(b, "Saved ")
+    if newer:
+        pick(b, PICK[screen], LATER)
+        _wait_state(b, "Unsaved changes")
+        b.click("#report-save")
+        _wait_state(b, "Saved ")
     _menu(b, "delete")
     _until(b, lambda: not _stored(), "never deleted")
     a.click("#report-save")
     _said(a, reports.CHANGED_ELSEWHERE)
     b.get_by_role("button", name="Undo").click()
     _until(b, lambda: _stored(), "never undone")
-    assert _saved(screen) == {"Mine": LATER} and s.errors == []
+    assert _saved(screen) == {"Mine": LATER if newer else FIRST} and s.errors == []
 
 
 @pytest.mark.parametrize("screen", SCREENS)
