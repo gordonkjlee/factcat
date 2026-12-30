@@ -1820,10 +1820,10 @@ def test_two_saves_of_a_reloaded_page_that_land_after_new_leave_the_later_one(cl
 
 
 def test_a_save_that_lands_after_delete_is_what_undo_brings_back(client):
-    """Mutation: the form is dropped with the refusal -> red."""
+    """The page that pressed it had been reloaded. Mutation: the form is dropped with the refusal -> red."""
     first, second = SAMPLE["funnel"]
     mine, turn = _page_save(client, "funnel", first, "gone", 1)["report"], reports.turn("funnel")
-    assert client.post("/api/reports/delete", json={"id": mine["id"]}).json()["ok"]
+    assert client.post("/api/reports/delete", json={"id": mine["id"], reports.PAGE_BEFORE_KEY: "gone"}).json()["ok"]
     late = _page_save(client, "funnel", second, "gone", 2, shown=mine["id"], turn=turn,
                       **{reports.SHOWN_AT_KEY: mine["saved_at"]})
     assert late == {"ok": False, "error": reports.CHANGED_ELSEWHERE} and reports.listing()["rows"] == []
@@ -1842,7 +1842,7 @@ def test_a_page_open_while_the_app_restarts_carries_on(client, kind):
     turn = json.loads(config_path().read_text(encoding="utf-8"))[TURN_KEYS[kind]]
     assert turn
     made = _page_save(client, kind, first, "before", 1, turn=turn)["report"]["id"]
-    for memory in (reports._latest, reports._saves, reports._deleted):
+    for memory in (reports._latest, reports._saves, reports._deleted, reports._ever_deleted):
         memory.clear()
     page = {reports.SHOWN_KEY: "", reports.TURN_KEY: turn, reports.PAGE_KEY: "before", reports.PAGE_ORDER_KEY: 2}
     kept = client.post(f"/api/{kind}/save", json={**second, **page}).json()
@@ -1922,6 +1922,22 @@ def test_two_tabs_on_one_unsaved_report_do_not_share_the_first_save(client, kind
     assert mine["id"] != theirs["id"] and load()[OPEN_REPORT_KEYS[kind]] == theirs["id"]
     assert reports.same_form(kind, _stored(theirs["id"])["form"], first)
     assert reports.same_form(kind, load(), first)
+
+
+@pytest.mark.parametrize("why", ["pressed after the delete", "older than the last Save"])
+def test_undo_brings_back_the_last_save_and_nothing_older(client, why):
+    """Mutations: a refused Save changes the deleted report whoever sent it, or whatever it knew -> red."""
+    first, second = SAMPLE["funnel"]
+    mine = _page_save(client, "funnel", first, f"held-{why}", 1)["report"]
+    known, before = {reports.SHOWN_AT_KEY: mine["saved_at"]}, {reports.PAGE_BEFORE_KEY: f"held-{why}"}
+    if why != "pressed after the delete":
+        assert _page_save(client, "funnel", first, f"next-{why}", 1, shown=mine["id"], **known, **before)["ok"]
+    else:
+        before = {}
+    assert client.post("/api/reports/delete", json={"id": mine["id"], **before}).json()["ok"]
+    assert not _page_save(client, "funnel", second, f"held-{why}", 2, shown=mine["id"], **known)["ok"]
+    reports.undo_delete(mine["id"])
+    assert reports.same_form("funnel", _stored(mine["id"])["form"], first)
 
 
 @pytest.mark.parametrize("deleted", [False, True], ids=["there", "deleted"])

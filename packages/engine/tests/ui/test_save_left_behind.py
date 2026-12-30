@@ -7,6 +7,8 @@ Mutations that must fail:
 - a left-behind Save takes the working copy (``shown != open_id`` out of its early return)
   -> test_save_writes_the_report_the_tab_names, test_two_tabs_never_saved_each_make_their_own
 - the saved time is not compared, or a check brings the page the new one (``known`` out of ``check``) -> test_save_is_refused_when_the_report_was_saved_or_deleted_meanwhile
+- a refused Save changes the deleted report (``page_id in gone[3]`` out of ``save_current``)
+  -> test_undo_brings_back_what_was_saved_not_what_was_refused
 - New saves the left-behind form over the open report (``_shown_by`` out of ``_replace``)
   -> test_new_never_saves_a_left_behind_form_over_the_open_report
 - Revert is not refused there, or the check after it says something else over its message
@@ -152,6 +154,29 @@ def test_save_is_refused_when_the_report_was_saved_or_deleted_meanwhile(new_page
     made = _stored()[-1]
     assert KEPT[screen](made["form"]) == EDIT and made["id"] != mine["id"]
     assert _working(screen) == before and s.errors == []
+
+
+@pytest.mark.parametrize("screen", SCREENS)
+def test_undo_brings_back_what_was_saved_not_what_was_refused(new_page, base_url, screen):
+    s = _open(new_page, base_url, screen)
+    a = s.page
+    a.fill("#report-name", "Mine")
+    a.click("#report-save")
+    _wait_state(a, "Saved ")
+    b = _second_tab(s)
+    pick(a, PICK[screen], EDIT)
+    _wait_state(a, "Unsaved changes")
+    pick(b, PICK[screen], LATER)
+    _wait_state(b, "Unsaved changes")
+    b.click("#report-save")
+    _wait_state(b, "Saved ")
+    _menu(b, "delete")
+    _until(b, lambda: not _stored(), "never deleted")
+    a.click("#report-save")
+    _said(a, reports.CHANGED_ELSEWHERE)
+    b.get_by_role("button", name="Undo").click()
+    _until(b, lambda: _stored(), "never undone")
+    assert _saved(screen) == {"Mine": LATER} and s.errors == []
 
 
 @pytest.mark.parametrize("screen", SCREENS)

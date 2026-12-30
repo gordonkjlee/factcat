@@ -110,16 +110,17 @@ function fcAsk(box, ask, answer, back) {
 
 // Posts an action that may come back with the question, and re-posts it with
 // the answer. Resolves with the final answer, or null when cancelled.
+// `body` makes each post: the form can be edited while the question shows.
 function fcAskThenPost(url, body, box, back, onAsk) {
   return new Promise((resolve) => {
     const failed = () => resolve({ ok: false });
-    post(url, body).then((data) => {
+    post(url, body()).then((data) => {
       if (!data.ok || !data.ask) return resolve(data);
       if (onAsk) onAsk(true);
       fcAsk(box, data.ask, (choice) => {
         if (onAsk) onAsk(false);
         if (!choice) return resolve(null);
-        post(url, { ...body, ...choice }).then(resolve, failed);
+        post(url, { ...body(), ...choice }).then(resolve, failed);
       }, back);
     }, failed);
   });
@@ -213,6 +214,14 @@ function fcTakeFollowed(kind, turn) {
     /* storage off */
   }
   return left && fcSameTurn(left.turn, turn, left.pages) ? left.pages : "";
+}
+// The same pages, for the Reports list, which shows no report of its own.
+function fcSavingPages(kind) {
+  try {
+    return (JSON.parse(sessionStorage.getItem(FC_SAVING + kind)) || {}).pages || "";
+  } catch (err) {
+    return ""; /* storage off */
+  }
 }
 // Still the report those pages showed: a first Save since then was one of theirs.
 function fcSameTurn(then, now, pages) {
@@ -548,7 +557,7 @@ function fcReportStrip(opts) {
     if (action === "new") {
       outdated = true;
       const data = await fcAskThenPost(
-        "/api/reports/new", body({ name: nameEl.value }), askBox,
+        "/api/reports/new", () => body({ name: nameEl.value }), askBox,
         document.getElementById("report-menu-btn"), (asking) => { outdated = !asking; }
       );
       if (!data || !data.ok) carryOn();

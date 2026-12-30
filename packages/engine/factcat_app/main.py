@@ -1572,7 +1572,7 @@ async def api_reports_duplicate(request: Request) -> JSONResponse:
 async def api_reports_delete(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         kept = reports_mod.up_to_date(body, _reports_kind(body))
-        gone = reports_mod.delete(body.get("id"))
+        gone = reports_mod.delete(body.get("id"), body)
         page = {**body, reports_mod.SHOWN_KEY: ""} if reports_mod.SHOWN_KEY in body else body
         # This page's own doing: it stays with its screen.
         page = {**page, reports_mod.TURN_KEY: reports_mod.turn(gone["kind"])} if kept else page

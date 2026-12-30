@@ -121,6 +121,8 @@ _PAGES_BEFORE = 8
 _DONE = 1e18
 # The report each page's latest Save wrote, its place and when: an earlier one landing after it is older.
 _saves: dict[str, tuple[str, float, str]] = {}
+# Reports deleted since the app started: a page whose Save made one is not about it again after Undo.
+_ever_deleted: set[str] = set()
 
 
 def reports_path() -> Path:
@@ -838,7 +840,8 @@ def save_current(
         # The report the page names, whatever is open. One that names none has not been saved,
         # or its first Save made a report it has not heard of.
         shown = str(page.get(SHOWN_KEY) or "")
-        source = _of_kind(reports, kind, shown or (saved if behind else open_id))
+        made = "" if saved in _ever_deleted else saved
+        source = _of_kind(reports, kind, shown or (made if behind else open_id))
         report = None if as_new else source
         if report is not None and saved == report["id"] and place > _place(page):
             return report
@@ -849,9 +852,10 @@ def save_current(
         # late, and one that does not say what it knows may be.
         unsaid = shown and page.get(SHOWN_AT_KEY) is None
         if behind and not as_new and (unsaid or _changed_elsewhere(reports, kind, shown, page)):
-            if shown in _deleted:
-                # Undo brings back what was last saved, though the page may be gone by now.
-                _deleted[shown][1]["form"] = clean
+            gone = _deleted.get(shown)
+            if gone and page_id in gone[3] and page.get(SHOWN_AT_KEY) == gone[1].get("saved_at"):
+                # Pressed before the delete, by a page no longer there to be told: Undo brings it back.
+                gone[1]["form"] = clean
             raise ReportsError(CHANGED_ELSEWHERE)
         now = _stamp()
         if report is None:
@@ -919,9 +923,10 @@ def duplicate(report_id: Any) -> dict[str, Any]:
         return report
 
 
-def delete(report_id: Any) -> dict[str, Any]:
+def delete(report_id: Any, page: dict[str, Any] | None = None) -> dict[str, Any]:
     """Remove a report at once, keeping it in memory for Undo. A screen that
-    had it open keeps its form, as a report that is not saved."""
+    had it open keeps its form, as a report that is not saved. ``page`` names the
+    pages before it whose Save may still be on its way."""
     with _lock:
         cfg = load()
         reports = _read()
@@ -934,7 +939,9 @@ def delete(report_id: Any) -> dict[str, Any]:
         _write(reports)
         if was_open:
             _save_mapping({key: ""}, undo=before, opens=report["kind"])
-        _deleted[report["id"]] = (at, report, _essence(report["kind"], cfg) if was_open else None)
+        shown = _essence(report["kind"], cfg) if was_open else None
+        _deleted[report["id"]] = (at, report, shown, _pages_before(page or {}))
+        _ever_deleted.add(report["id"])
         return report
 
 
@@ -942,7 +949,7 @@ def undo_delete(report_id: Any) -> dict[str, Any]:
     with _lock:
         if report_id not in _deleted:
             raise ReportsError("That delete can no longer be undone.")
-        at, report, shown = _deleted[report_id]
+        at, report, shown, _ = _deleted[report_id]
         reports = _read()
         before = copy.deepcopy(reports)
         reports.insert(min(at, len(reports)), report)

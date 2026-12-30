@@ -9,6 +9,12 @@ Mutations that must fail:
   -> test_the_next_action_waits_for_the_save
 - it waits for ever (the time limit out of ``settled``) -> test_a_save_that_is_never_answered_is_said_to_have_failed
 - the page posts no turn -> test_an_edit_after_the_answer_was_lost_is_kept
+- Undo makes the page's old first Save count again (``_ever_deleted`` out of ``save_current``)
+  -> test_a_report_deleted_and_undone_is_not_written_by_the_next_save
+- the question's answer sends the form it was asked with (``body()`` once in ``fcAskThenPost``)
+  -> test_an_edit_made_while_new_asks_is_what_is_saved
+- the Reports list does not say which pages left during a Save (``fcSavingPages``)
+  -> test_undo_on_the_reports_list_brings_back_a_save_that_landed_after_the_delete
 - an edit during Save as new is sent at once (``copying`` out of ``check``) -> test_an_edit_during_save_as_new_goes_to_the_copy
 """
 
@@ -228,7 +234,7 @@ def test_an_edit_after_the_answer_was_lost_is_kept(new_page, base_url, screen, r
     page.wait_for_function("document.getElementById('status').classList.contains('fail')")
     page.unroute("**/api/reports/save")
     if restart:
-        for memory in (reports._latest, reports._saves, reports._deleted):
+        for memory in (reports._latest, reports._saves, reports._deleted, reports._ever_deleted):
             memory.clear()
     pick(page, PICK[screen], EDIT)
     _kept(page, screen, EDIT)
@@ -280,3 +286,60 @@ def test_two_first_saves_on_their_way_make_one_report(new_page, base_url, hold, 
     _kept(page, "funnel", EDIT)
     assert len(_stored()) == 1 and page.input_value("#report-name") == "Mine"
     assert "fail" not in (page.get_attribute("#status", "class") or "") and s.errors == []
+
+
+@pytest.mark.parametrize("screen", SCREENS)
+def test_a_report_deleted_and_undone_is_not_written_by_the_next_save(new_page, base_url, screen):
+    """Undo gave "Mine" back to the list, not to this page, which had been edited since."""
+    s, _ = _start_with_elsewhere(new_page, base_url, screen, first=False)
+    page = s.page
+    _menu(page, "delete")
+    _wait_state(page, "Not saved")
+    pick(page, PICK[screen], LATER)
+    _kept(page, screen, LATER)
+    page.get_by_role("button", name="Undo").click()
+    _until(page, lambda: "Mine" in _saved(screen), "never undone")
+    assert page.inner_text("#report-state") == "Not saved"
+    reports.open_report(next(r["id"] for r in _stored() if r["name"] == "Elsewhere"), force=True)
+    other = _working(screen)
+    page.fill("#report-name", "Brand new")
+    page.click("#report-save")
+    _until(page, lambda: len(_stored()) == 3, "no new report")
+    assert _saved(screen) == {"Elsewhere": LATER, "Mine": FIRST, "Brand new": LATER}
+    _wait_state(page, "Saved ")
+    assert page.input_value("#report-name") == "Brand new" and _working(screen) == other and s.errors == []
+
+
+@pytest.mark.parametrize("screen", SCREENS)
+def test_an_edit_made_while_new_asks_is_what_is_saved(new_page, base_url, screen):
+    s, _ = _start_with_elsewhere(new_page, base_url, screen, first=False)
+    page = s.page
+    _menu(page, "new")
+    answer = page.get_by_role("button", name="Save, then start new")
+    answer.wait_for()
+    pick(page, PICK[screen], LATER)
+    _kept(page, screen, LATER)
+    page.click("#report-save")
+    _until(page, lambda: _saved(screen)["Mine"] == LATER, "never saved")
+    pick(page, PICK[screen], FIRST)
+    with page.expect_navigation():
+        answer.click()
+    assert _saved(screen) == {"Elsewhere": LATER, "Mine": FIRST} and s.errors == []
+
+
+def test_undo_on_the_reports_list_brings_back_a_save_that_landed_after_the_delete(new_page, base_url, hold, shut):  # noqa: F811
+    s, _ = _start_with_elsewhere(new_page, base_url, "funnel", first=False)
+    page, arrived = s.page, hold("/api/reports/save")
+    page.click("#report-save")
+    _until(page, lambda: arrived, "Save never arrived")
+    page.goto(f"{base_url}/reports")
+    row = page.locator('#reports-list tr[data-name="Mine"]')
+    row.locator("button[aria-haspopup]").click()
+    page.locator('[role="option"][data-action="delete"]:visible').click()
+    _until(page, lambda: "Mine" not in _saved("funnel"), "never deleted")
+    gone = next(iter(reports._deleted.values()))[1]
+    shut.open()
+    _until(page, lambda: KEPT["funnel"](gone["form"]) == EDIT, "the held Save never landed")
+    page.get_by_role("button", name="Undo").click()
+    _until(page, lambda: "Mine" in _saved("funnel"), "never undone")
+    assert _saved("funnel") == {"Elsewhere": LATER, "Mine": EDIT}
