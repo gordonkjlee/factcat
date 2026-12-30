@@ -6,6 +6,9 @@ second press could land on whatever is there next, on this page or on the one th
 Mutations that must fail:
 - the second click of a double click is let through (``e.detail > 1`` out of ``fcPress``'s listener)
 - the second Enter is let through (``fcSwallow`` out of the keydown listener)
+- a quick Enter or Space is swallowed anywhere (``fcPress.on`` out of that listener), or after
+  another key (``fcPress.on = null`` out of it)
+- a click without a count is taken for a second one (``e.detail > 1`` turned into ``!== 1``)
 - a page does not start with its first press spent (``spent: true`` out of ``fcPress``)
 """
 
@@ -130,3 +133,61 @@ def test_a_double_press_on_the_question_is_one_answer(new_page, base_url, where,
         assert page.url.endswith("/reports") and page.locator("#reports-list tbody tr").count() == 3
     assert page.is_hidden("#report-menu") if where != "reports" else True
     assert s.errors == []
+
+
+def test_a_first_press_always_counts(new_page, base_url):
+    """Only a repeat of the same press is ignored, and only on the box or where the focus went."""
+    s, page, _ = _asked(new_page, base_url, "funnel")
+    box, menu = page.locator("#report-ask .callout"), page.locator("#report-menu")
+
+    def ask():
+        page.click("#report-menu-btn")
+        page.click('#report-menu [data-action="new"]')
+        box.wait_for()
+
+    # Opened by a click, so the first Enter is the first press. Then typing in a field, at once.
+    page.get_by_role("button", name="Cancel").focus()
+    page.keyboard.press("Enter")
+    page.focus("#report-name")
+    page.keyboard.press("End")
+    page.keyboard.type("  a  b")
+    assert box.is_hidden() and page.input_value("#report-name") == "Mine  a  b"
+    page.keyboard.press("Escape")
+    # Enter on the control beside the one that got the focus back.
+    ask()
+    page.get_by_role("button", name="Cancel").focus()
+    page.keyboard.press("Enter")
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    menu.wait_for()
+    # The keyboard all the way: another key in between, so this Enter is a press of its own.
+    page.keyboard.press("End")
+    assert page.evaluate("document.getElementById('report-menu').getAttribute('aria-activedescendant')")
+    page.locator('#report-menu [data-action="new"]').click()
+    box.wait_for()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(50)
+    assert box.is_hidden()
+    assert s.errors == []
+
+
+def test_a_click_from_assistive_software_counts(new_page, base_url):
+    """It carries no click count, and may come right after another press."""
+    s, page, _ = _asked(new_page, base_url, "funnel")
+    menu, box = page.locator("#report-menu"), page.locator("#report-ask .callout")
+    count = page.evaluate("""() => new Promise((done) => {
+      const cancel = [...document.querySelectorAll("#report-ask button")].pop();
+      document.addEventListener("click", (e) => done(e.detail), { once: true });
+      cancel.click();
+    })""")
+    assert count == 0 and box.is_hidden()
+    page.evaluate("document.getElementById('report-menu-btn').click()")
+    assert menu.is_visible()
+    page.evaluate("document.querySelector('#report-menu [data-action=\"new\"]').click()")
+    box.wait_for()
+    with page.expect_navigation():
+        page.evaluate("[...document.querySelectorAll('#report-ask button')][1].click()")
+    assert load()[config.OPEN_REPORT_KEYS["funnel"]] == "" and s.errors == []

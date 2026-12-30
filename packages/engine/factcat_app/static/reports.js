@@ -70,7 +70,8 @@ function fcMenu(btn, list, onPick) {
 
 // One press, one answer. The second half of a double click or a double Enter was aimed at
 // what was there before the question came or went, here or on the page before this one.
-const fcPress = { spent: true, key: -Infinity };
+// `on` is the box, or what got the focus from it: only there can a second Enter do harm.
+const fcPress = { spent: true, key: -Infinity, on: null };
 const FC_DOUBLE_MS = 500;
 function fcSwallow(e) {
   e.preventDefault();
@@ -84,10 +85,12 @@ for (const type of ["mousedown", "click", "dblclick"]) {
 }
 // A browser counts clicks but not key presses, so those go by their own time stamps.
 window.addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" && e.key !== " ") return;
-  if (fcPress.spent && (e.repeat || e.timeStamp - fcPress.key < FC_DOUBLE_MS)) return fcSwallow(e);
-  fcPress.spent = false;
-  fcPress.key = e.timeStamp;
+  const press = e.key === "Enter" || e.key === " ";
+  const again = e.repeat || e.timeStamp - fcPress.key < FC_DOUBLE_MS;
+  if (press && again && fcPress.on && fcPress.on.contains(e.target)) return fcSwallow(e);
+  // Any other key, or a press somewhere else, is not the second half of one.
+  fcPress.on = null;
+  if (press) fcPress.key = e.timeStamp;
 }, true);
 
 // The one question the app asks before it replaces a form: in the page, never
@@ -103,6 +106,7 @@ function fcAsk(box, ask, answer, back) {
   row.className = "report-ask-actions";
   const done = (choice) => () => {
     fcPress.spent = true;
+    fcPress.on = choice ? null : back;
     box.hidden = true;
     box.textContent = "";
     box.onkeydown = null;
@@ -128,6 +132,7 @@ function fcAsk(box, ask, answer, back) {
   button("Cancel", "linkish", null);
   box.append(line, row);
   fcPress.spent = true;
+  fcPress.on = box;
   box.hidden = false;
   first.focus();
 }
