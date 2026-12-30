@@ -215,7 +215,7 @@ def test_a_first_save_is_not_lost_when_a_reload_shows_another_report(new_page, b
     other = _elsewhere(screen)[0]["id"]
     _reload(page)
     _ready(page)
-    _said(page, reports.MOVED_ON)
+    _said(page, reports.NOT_KEPT)
     assert page.input_value("#report-name") == "Elsewhere"
     # Its own Save, sent past the held endpoint, saying what the page says.
     page.locator("#include_current").click()

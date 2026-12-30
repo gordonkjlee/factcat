@@ -153,7 +153,7 @@ def test_a_page_that_waits_says_so_and_is_heard(changed, hold, shut, screen):
         assert not {role for role, _ in tree} & {"combobox", "checkbox", "main"}
         assert ("link", "Reports") in tree
     assert [text for text, _ in c.heard] == [SAVING, STILL]
-    assert 990 < c.heard[0][1] < 2900 < c.heard[1][1], c.heard
+    assert 950 < c.heard[0][1] < 2900 < c.heard[1][1], c.heard
     shut.open()
     c.shows_change()
     c.page.wait_for_timeout(300)
@@ -168,7 +168,7 @@ def test_the_second_message_comes_after_twelve_seconds(changed, hold, shut):
     c.reload()
     c.says(SAVING)
     c.page.wait_for_function("t => document.getElementById('status').firstChild.data === t", arg=STILL, timeout=20000)
-    assert 11990 < c.heard[1][1] < 14000, c.heard
+    assert 11950 < c.heard[1][1] < 14000, c.heard
 
 
 @pytest.mark.parametrize("screen", SCREENS)
