@@ -88,9 +88,15 @@ jobs:
   # Browser tests with the warehouse mocked: main-flow screenshots (fails on a
   # page script error or horizontal overflow, uploads the PNGs for review),
   # the components gallery (test-results/ui/gallery/index.html) and Setup's
-  # job-access gate holding back autosave.
-  ui-screenshots:
+  # job-access gate holding back autosave. Dealt out over six runners: `group`
+  # must list every number up to the one in FC_UI_GROUP, or tests are skipped.
+  ui-group:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
 
@@ -103,12 +109,32 @@ jobs:
           pip install -e "packages/engine[dev,bigquery]" playwright
           python -m playwright install --with-deps chromium
 
+      # A test stuck for five minutes ends the run and says where it was.
       - name: Screenshots
         working-directory: packages/engine
-        run: python -m pytest -m ui tests/ui
+        env:
+          FC_UI_GROUP: ${{ matrix.group }}/6
+        run: python -m pytest -m ui tests/ui -o faulthandler_timeout=300 -o faulthandler_exit_on_timeout=true
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ui-screenshots
+          name: ui-group-${{ matrix.group }}
           path: packages/engine/test-results/ui/
+
+  # The one check to read: green only when all the groups are.
+  ui-screenshots:
+    needs: ui-group
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/upload-artifact/merge@v7
+        with:
+          name: ui-screenshots
+          pattern: ui-group-*
+          delete-merged: true
+
+      - name: All groups passed
+        if: always()
+        run: test "${{ needs.ui-group.result }}" = success

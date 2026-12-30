@@ -769,6 +769,9 @@ pip install playwright && python -m playwright install chromium
 cd packages/engine && python -m pytest -m ui tests/ui
 ```
 
+GitHub deals these tests out over six runners. `FC_UI_GROUP=2/6` in the environment runs
+the second of those six groups.
+
 The screenshots at the top of this page are retaken the same way, from the real app on
 a seeded made-up dataset (DuckDB runs the SQL the app generates; no warehouse is
 touched). A change that alters how Events, Funnel or Retention look retakes them in the
