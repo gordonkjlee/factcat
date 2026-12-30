@@ -23,7 +23,7 @@ from .combo import pick
 from .test_reload_keeps_edit import KEPT, PICK, SCREENS, _open, _ready, _reload, _shows, fake_warehouse  # noqa: F401
 from .test_reports import _said, _stored, _wait_state
 from .test_run_keeps_edit import EDIT, FIRST, _until, hold  # noqa: F401
-from .test_save_keeps_edit import LATER, _elsewhere, _kept, _save_as_mine, _saved
+from .test_save_keeps_edit import LATER, _elsewhere, _kept, _opened_before, _save_as_mine, _saved
 
 pytestmark = pytest.mark.ui
 pytest.importorskip("playwright.sync_api")
@@ -221,6 +221,7 @@ def test_an_edit_after_the_answer_was_lost_is_kept(new_page, base_url, screen, r
     """The first Save landed and the page was told it failed: it still names no report."""
     s = _open(new_page, base_url, screen)
     page = s.page
+    _opened_before(page, screen)
     page.route("**/api/reports/save", lambda r: (r.fetch(), r.abort()))
     _save_as_mine(page)
     _until(page, lambda: _saved(screen) == {"Mine": FIRST}, "Save was never written")
@@ -254,4 +255,28 @@ def test_an_edit_during_save_as_new_goes_to_the_copy(new_page, base_url, hold, s
     _wait_state(page, "Unsaved changes")
     assert page.input_value("#report-name") == "Mine (copy)"
     assert _saved(screen) == {"Mine": FIRST, "Mine (copy)": FIRST}
+    assert "fail" not in (page.get_attribute("#status", "class") or "") and s.errors == []
+
+
+def test_two_first_saves_on_their_way_make_one_report(new_page, base_url, hold, shut):  # noqa: F811
+    """Each from its own load of the page; the third load follows them both.
+
+    Mutation: ``following`` answers with the one page alone -> red."""
+    s = _open(new_page, base_url, "funnel")
+    page = s.page
+    _opened_before(page, "funnel")
+    arrived = hold("/api/reports/save")
+    for n in (1, 2):
+        _save_as_mine(page)
+        _until(page, lambda n=n: len(arrived) == n, "Save never arrived")
+        _reload(page)
+        _ready(page)
+    before = load()[config.TURN_KEYS["funnel"]]
+    shut.open()
+    _until(page, lambda: _saved("funnel") == {"Mine": FIRST}, "Save was never written")
+    _until(page, lambda: load()[config.TURN_KEYS["funnel"]] != before, "the report was never opened")
+    page.wait_for_timeout(300)
+    pick(page, PICK["funnel"], EDIT)
+    _kept(page, "funnel", EDIT)
+    assert len(_stored()) == 1 and page.input_value("#report-name") == "Mine"
     assert "fail" not in (page.get_attribute("#status", "class") or "") and s.errors == []

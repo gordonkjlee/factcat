@@ -46,6 +46,13 @@ def _saved(screen):
     return {r["name"]: KEPT[screen](r["form"]) for r in _stored()}
 
 
+def _opened_before(page, screen):
+    """Something was opened on this screen once, so it has a turn; a new mapping has none."""
+    config.save({config.TURN_KEYS[screen]: "begun"})
+    _reload(page)
+    _ready(page)
+
+
 def _kept(page, screen, name):
     _until(page, lambda: KEPT[screen](load()) == name, f"{name} was never kept")
 
@@ -320,8 +327,11 @@ def test_save_then_start_new_is_newer_than_a_save_on_its_way(new_page, base_url,
 
 @pytest.mark.parametrize("screen", SCREENS)
 def test_an_edit_and_a_reload_at_once_after_a_first_save_say_nothing_untrue(new_page, base_url, hold, shut, screen):  # noqa: F811
-    """The page was drawn before the Save landed. Mutation: ``putBack`` posts no ``page_before`` -> red."""
+    """The page was drawn before the Save landed.
+
+    Mutation: ``putBack`` posts no ``page_before``, or no turn -> red."""
     s = _open(new_page, base_url, screen)
+    _opened_before(s.page, screen)
     page, arrived = s.page, hold("/api/reports/save")
     _save_as_mine(page)
     _until(page, lambda: arrived, "Save never arrived")
