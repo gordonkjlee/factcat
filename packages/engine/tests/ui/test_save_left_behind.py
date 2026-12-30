@@ -309,6 +309,27 @@ def test_an_answer_is_only_about_the_report_the_question_named(new_page, base_ur
     assert s.errors == []
 
 
+def test_a_never_saved_report_saved_by_such_an_answer_is_named(new_page, base_url):
+    """Mutation: the page does not take the report the answer made -> it still says it is not saved."""
+    s = _open(new_page, base_url, "funnel")
+    page = s.page
+    other = reports.save_current("funnel", load(), "Elsewhere", as_new=True)["id"]
+    page.fill("#report-name", "Brand new")
+    pick(page, PICK["funnel"], EDIT)
+    _settle(page)
+    _menu(page, "new")
+    button = page.get_by_role("button", name="Save, then start new")
+    button.wait_for()
+    reports.open_report(other, force=True)
+    config.save({"funnel_steps": [{"event": LATER}, {"event": FIRST}]})
+    button.click()
+    _said(page, reports.MOVED_ON)
+    _wait_state(page, "Saved ")
+    assert page.input_value("#report-name") == "Brand new" and _saved("funnel")["Brand new"] == EDIT
+    assert KEPT["funnel"](load()) == LATER and load()[config.OPEN_REPORT_KEYS["funnel"]] == other
+    assert s.errors == []
+
+
 @pytest.mark.parametrize("screen", SCREENS)
 def test_revert_is_refused_and_touches_neither_report(new_page, base_url, screen):
     s, a, b = _two_tabs(new_page, base_url, screen)
