@@ -75,12 +75,16 @@ MOVED_ON = (
     "Another tab opened a different report here, so changes in this tab are kept only when you press Save. "
     "Reload the page to see the other report."
 )
-# The same on a page reloaded since, which shows the other report and not that change.
-NOT_KEPT = "Another tab opened a different report here, so your last change was not kept."
 CHANGED_ELSEWHERE = (
     "This report was changed or deleted in another tab, so it was not saved. "
     "Use Save as new report to keep what is on this page."
 )
+# The same two on a page reloaded since, which does not show that change any more. It does
+# not say when its report was saved, so the second is only ever about a deleted one.
+NOT_KEPT = {
+    MOVED_ON: "Another tab opened a different report here, so your last change was not kept.",
+    CHANGED_ELSEWHERE: "This report was deleted in another tab, so your last change was not kept.",
+}
 NOT_REVERTED = (
     "Another tab opened a different report here, so nothing was reverted. "
     "Reload the page to see the other report."
@@ -735,8 +739,10 @@ def keep_working_copy(kind: str, form: dict[str, Any]) -> dict[str, Any]:
             open_id = state(kind)["id"]
             if _left_behind(kind, form, open_id):
                 late = _changed_elsewhere(_read(), kind, str(form[SHOWN_KEY]), form)
-                told = form.get(PAGE_LEFT_KEY) is not True or form.get(PAGE_TOLD_KEY) == MOVED_ON
-                raise ReportsError(CHANGED_ELSEWHERE if late else MOVED_ON if told else NOT_KEPT)
+                why = CHANGED_ELSEWHERE if late else MOVED_ON
+                if form.get(PAGE_LEFT_KEY) is True and form.get(PAGE_TOLD_KEY) != why:
+                    why = NOT_KEPT[why]
+                raise ReportsError(why)
         _save_mapping({key: form[key] for key in REPORT_KEYS[kind] if form.get(key) is not None})
         _saved_from(str(form.get(PAGE_KEY) or ""), _place(form))
         for one in _pages_before(form):

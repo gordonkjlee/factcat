@@ -1792,7 +1792,7 @@ def test_a_left_behind_save_that_does_not_say_what_it_knows_is_refused(client, g
     assert edit == {"ok": False, "error": reports.CHANGED_ELSEWHERE if gone else reports.MOVED_ON}
 
 
-@pytest.mark.parametrize("before", ("saved", "opened", "opened-told", "deleted", "deleted-undone", "deleted-opened"))
+@pytest.mark.parametrize("before", ("saved", "opened", "opened-told", "deleted", "deleted-told", "deleted-undone", "deleted-opened"))
 def test_a_form_handed_over_at_a_reload_is_refused_for_the_reason_there_is(client, before):
     """What another tab did before the reloaded page's form arrives, and what that page is then told.
 
@@ -1811,10 +1811,13 @@ def test_a_form_handed_over_at_a_reload_is_refused_for_the_reason_there_is(clien
         _save(client, "funnel", {**first, "funnel_window_days": 9}, name="Elsewhere", as_new=True)
     if before == "opened-told":
         left[reports.PAGE_TOLD_KEY] = reports.MOVED_ON
+    if before == "deleted-told":
+        left[reports.PAGE_TOLD_KEY] = reports.CHANGED_ELSEWHERE
     said = client.post("/api/funnel/save", json=left).json().get("error", "")
     assert said == {
-        "saved": "", "deleted-undone": "", "opened": reports.NOT_KEPT, "opened-told": reports.MOVED_ON,
-    }.get(before, reports.CHANGED_ELSEWHERE)
+        "saved": "", "deleted-undone": "", "opened-told": reports.MOVED_ON, "deleted-told": reports.CHANGED_ELSEWHERE,
+        "opened": "Another tab opened a different report here, so your last change was not kept.",
+    }.get(before, "This report was deleted in another tab, so your last change was not kept.")
 
 
 @pytest.mark.parametrize("kind", KINDS)

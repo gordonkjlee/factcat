@@ -195,11 +195,11 @@ def test_a_stopped_reload_says_how_to_go_on(changed, hold, shut, screen):
     hold(shut)
     c.edit()
     c.reload()
-    c.page.wait_for_load_state("load")
-    stopped = _stop_own_reloads(c)
+    c.says(SAVING)
+    stopped, before = _stop_own_reloads(c), len(c.heard)
     shut.open()
     c.says(SAVED, "saved")
-    assert stopped and SAVING not in [text for text, _ in c.heard[-1:]]
+    assert stopped and [text for text, _ in c.heard[before:] if text] == [SAVED]
     # Still the old form, so still blocked, but nothing is running any more.
     assert c.blocked() is True and c.page.evaluate("document.documentElement.style.cursor") == ""
     c.page.wait_for_timeout(3500)  # past the second message's time
@@ -215,6 +215,10 @@ def test_a_stopped_reload_says_how_to_go_on(changed, hold, shut, screen):
 def test_a_page_that_only_has_to_be_read_again_never_says_saving(changed, screen):
     """The save was answered while this page was on its way, so it is saved from the start."""
     c = changed(screen)
+    # A page drawn before its first frame is blocked only once it is all there.
+    c.page.add_init_script("""(() => { const next = window.requestAnimationFrame;
+      window.requestAnimationFrame = (run) => document.readyState === "loading"
+        ? document.addEventListener("DOMContentLoaded", () => next(run)) : next(run); })()""")
     loads = []
 
     def late(route):
@@ -289,6 +293,21 @@ def test_a_refused_save_is_not_called_saved_when_the_reload_is_stopped(changed, 
     assert text.startswith("Could not save Setup. This login cannot run queries in denied-project.")
     assert stopped and c.blocked() is True and c.page.get_by_role("button", name="Reload", exact=True).is_visible()
     assert load()["project"] == "synthetic-project" and str(load()["query_row_limit"]) == c.s.new
+
+
+@pytest.mark.parametrize("screen", REPORTS)
+def test_a_change_to_a_report_deleted_in_another_tab_is_said_to_be_gone(changed, hold, shut, screen):
+    c = changed(screen)
+    c.page.click("#report-save")
+    _wait_state(c.page, "Saved ")
+    hold(shut)
+    c.edit()
+    reports.delete(load()[f"open_report_{screen}"])
+    c.reload()
+    c.says(SAVING, "saving")
+    shut.open()
+    c.says("This report was deleted in another tab, so your last change was not kept.", "fail")
+    assert c.blocked() is False and KEPT[screen](load()) == "signup_completed" and c.s.errors == []
 
 
 def test_a_refusal_already_shown_is_not_said_again(changed):
