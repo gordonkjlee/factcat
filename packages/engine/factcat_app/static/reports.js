@@ -79,8 +79,10 @@ function fcSwallow(e) {
 }
 for (const type of ["mousedown", "click", "dblclick"]) {
   window.addEventListener(type, (e) => {
-    if (e.detail > 1 && fcPress.spent) fcSwallow(e);
-    else if (type === "mousedown") fcPress.spent = false;
+    if (e.detail > 1 && fcPress.spent) return fcSwallow(e);
+    if (type !== "mousedown") return;
+    fcPress.spent = false;
+    fcPress.key = -Infinity;
   }, true);
 }
 // A browser counts clicks but not key presses, so those go by their own time stamps.
@@ -88,9 +90,8 @@ window.addEventListener("keydown", (e) => {
   const press = e.key === "Enter" || e.key === " ";
   const again = e.repeat || e.timeStamp - fcPress.key < FC_DOUBLE_MS;
   if (press && again && fcPress.on && fcPress.on.contains(e.target)) return fcSwallow(e);
-  // Any other key, or a press somewhere else, is not the second half of one.
-  fcPress.on = null;
-  if (press) fcPress.key = e.timeStamp;
+  // After any other key, or the mouse, an Enter is a first press.
+  fcPress.key = press ? e.timeStamp : -Infinity;
 }, true);
 
 // The one question the app asks before it replaces a form: in the page, never

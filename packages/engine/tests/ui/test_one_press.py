@@ -7,7 +7,7 @@ Mutations that must fail:
 - the second click of a double click is let through (``e.detail > 1`` out of ``fcPress``'s listener)
 - the second Enter is let through (``fcSwallow`` out of the keydown listener)
 - a quick Enter or Space is swallowed anywhere (``fcPress.on`` out of that listener), or after
-  another key (``fcPress.on = null`` out of it)
+  another key or the mouse (``-Infinity`` out of either listener)
 - a click without a count is taken for a second one (``e.detail > 1`` turned into ``!== 1``)
 - a page does not start with its first press spent (``spent: true`` out of ``fcPress``)
 """
@@ -29,9 +29,10 @@ pytest.importorskip("playwright.sync_api")
 
 LATER = "invoice_paid"
 GAP_MS = 120
-# Every press that reaches the page, kept across the page it opens.
+# Every press that reaches the page, kept across the page it opens. One on the bare root is on a
+# page that has no control yet: the script that ignores it is in the head, before any of them.
 SEEN = """for (const type of ["mousedown", "click"]) document.addEventListener(type, (e) => {
-  sessionStorage.setItem("seen", (sessionStorage.getItem("seen") || "") + type + ":" + (e.target.id || e.target.textContent.trim().slice(0, 30)) + "|");
+  if (e.target !== document.documentElement) sessionStorage.setItem("seen", (sessionStorage.getItem("seen") || "") + type + ":" + (e.target.id || e.target.textContent.trim().slice(0, 30)) + "|");
 });"""
 SAVE, SKIP = {"new": "Save, then start new", "open": "Save, then open"}, {"new": "Start new without saving", "open": "Open without saving"}
 
@@ -153,6 +154,15 @@ def test_a_first_press_always_counts(new_page, base_url):
     page.keyboard.type("  a  b")
     assert box.is_hidden() and page.input_value("#report-name") == "Mine  a  b"
     page.keyboard.press("Escape")
+    # Cancelled by Enter, asked again with the mouse, and Enter again, all at once.
+    ask()
+    page.get_by_role("button", name="Cancel").focus()
+    page.keyboard.press("Enter")
+    assert box.is_hidden()
+    ask()
+    page.get_by_role("button", name="Cancel").focus()
+    page.keyboard.press("Enter")
+    assert box.is_hidden()
     # Enter on the control beside the one that got the focus back.
     ask()
     page.get_by_role("button", name="Cancel").focus()
