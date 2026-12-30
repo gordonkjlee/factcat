@@ -11,6 +11,8 @@ Mutations that must fail:
   -> test_undo_brings_back_what_was_saved_not_what_was_refused
 - New saves the left-behind form over the open report (``_shown_by`` out of ``_replace``)
   -> test_new_never_saves_a_left_behind_form_over_the_open_report
+- New asks nothing about this tab's own form (the second ``_question`` out of ``_replace``)
+  -> test_new_asks_about_this_tabs_report_when_the_other_has_nothing_unsaved
 - Revert is not refused there, or the check after it says something else over its message
   (``quiet`` out of ``check``) -> test_revert_is_refused_and_touches_neither_report
 """
@@ -224,6 +226,31 @@ def test_new_never_saves_a_left_behind_form_over_the_open_report(new_page, base_
     with a.expect_navigation():
         a.get_by_role("button", name="Save, then start new").click()
     assert _saved("funnel") == {"Mine": FIRST, "Elsewhere": LATER} and s.errors == []
+
+
+@pytest.mark.parametrize("answer", ["Save, then start new", "Start new without saving", "Cancel"])
+@pytest.mark.parametrize("screen", SCREENS)
+def test_new_asks_about_this_tabs_report_when_the_other_has_nothing_unsaved(new_page, base_url, screen, answer):
+    s, a, b = _two_tabs(new_page, base_url, screen)
+    b.click("#report-save")
+    _wait_state(b, "Saved ")
+    pick(a, PICK[screen], EDIT)
+    _said(a, reports.MOVED_ON)
+    before = _working(screen)
+    _menu(a, "new")
+    button = a.get_by_role("button", name=answer)
+    button.wait_for()
+    assert '"Mine" has unsaved changes.' in a.inner_text("#report-ask")
+    if answer == "Cancel":
+        button.click()
+        _settle(a)
+        assert _working(screen) == before and a.locator(PICK[screen]).first.input_value() == EDIT
+    else:
+        with a.expect_navigation():
+            button.click()
+        assert load()[config.OPEN_REPORT_KEYS[screen]] == ""
+    assert _saved(screen) == {"Mine": EDIT if answer.startswith("Save") else FIRST, "Elsewhere": LATER}
+    assert s.errors == []
 
 
 @pytest.mark.parametrize("screen", SCREENS)

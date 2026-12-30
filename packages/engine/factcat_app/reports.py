@@ -965,11 +965,9 @@ def undo_delete(report_id: Any) -> dict[str, Any]:
 
 
 def _question(
-    kind: str, cfg: dict[str, Any], reports: list[dict[str, Any]], form: dict[str, Any] | None
+    kind: str, report: dict[str, Any] | None, working: dict[str, Any]
 ) -> dict[str, Any] | None:
-    """What replacing this screen's form would lose, or None when nothing."""
-    working = cfg if form is None else form
-    report = _open_report(reports, kind, cfg)
+    """What replacing this form of ``report`` would lose, or None when nothing."""
     if report is not None:
         if same_form(kind, working, report["form"]):
             return None
@@ -1016,11 +1014,16 @@ def _replace(
     cfg = load()
     opened = _open_report(_read(), kind, cfg)
     open_id = opened["id"] if opened else ""
+    working = cfg if form is None else form
     if _left_behind(kind, page or {}, open_id):
-        # What is replaced is the other tab's work, not the form this tab shows.
-        form, name = None, ""
-        page = None
-    question = _question(kind, cfg, _read(), form)
+        # The other tab's work first; with none to lose, what this tab shows.
+        question = _question(kind, opened, cfg)
+        if question:
+            form, name, page = None, "", None
+        else:
+            question = _question(kind, _of_kind(_read(), kind, _shown_by(kind, page or {}, open_id)), working)
+    else:
+        question = _question(kind, opened, working)
     if question and save_first:
         # The last Save of this page: one of its own still on the way is older.
         save_current(kind, form, name, page={**(page or {}), PAGE_LEFT_KEY: True})
