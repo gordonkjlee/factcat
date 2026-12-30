@@ -161,6 +161,16 @@ def pytest_runtest_call(item):
     return result
 
 
+def another_tab(context):
+    """One more tab in a context ``new_page`` made, so the same rules hold for its requests."""
+    page = context.new_page()
+    # FC_CPU_THROTTLE=20 slows the page's CPU, to reproduce a timing failure seen only on a slow CI runner.
+    rate = float(os.environ.get("FC_CPU_THROTTLE") or 0)
+    if rate > 1:
+        context.new_cdp_session(page).send("Emulation.setCPUThrottlingRate", {"rate": rate})
+    return page
+
+
 @pytest.fixture()
 def new_page(browser, request):
     """``new_page()`` opens a page; ``new_page.close_all()`` ends the ones open so far, so a
@@ -185,12 +195,7 @@ def new_page(browser, request):
         page_id = GATE.admit()
         context.add_cookies([{"name": PAGE_COOKIE, "value": page_id, "domain": "127.0.0.1", "path": "/"}])
         contexts.append((page_id, context))
-        page = context.new_page()
-        # FC_CPU_THROTTLE=20 slows the page's CPU, to reproduce a timing failure seen only on a slow CI runner.
-        rate = float(os.environ.get("FC_CPU_THROTTLE") or 0)
-        if rate > 1:
-            context.new_cdp_session(page).send("Emulation.setCPUThrottlingRate", {"rate": rate})
-        return page
+        return another_tab(context)
 
     def close_all():
         for page_id, _ in contexts:

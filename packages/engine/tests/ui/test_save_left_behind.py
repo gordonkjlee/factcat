@@ -29,6 +29,7 @@ from factcat_app import config, reports
 from factcat_app.config import load
 
 from .combo import pick
+from .conftest import another_tab
 from .test_reload_keeps_edit import KEPT, PICK, SCREENS, _open, _ready, _reload, _shows, fake_warehouse  # noqa: F401
 from .test_report_layout import MAPPING
 from .test_reports import _said, _settle, _stored, _wait_state
@@ -54,7 +55,7 @@ def _menu(page, action):
 
 
 def _second_tab(s):
-    tab = s.page.context.new_page()
+    tab = another_tab(s.page.context)
     tab.route("**/api/event_values", lambda r: r.fulfill(
         status=200, content_type="application/json",
         body=json.dumps({"ok": True, "values": MAPPING["event_names"]})))

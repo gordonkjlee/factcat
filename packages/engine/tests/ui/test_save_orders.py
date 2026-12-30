@@ -26,6 +26,7 @@ from factcat_app import config, reports
 from factcat_app.config import load
 
 from .combo import pick
+from .conftest import another_tab
 from .test_reload_keeps_edit import KEPT, PICK, SCREENS, _open, _ready, _reload, _shows, fake_warehouse  # noqa: F401
 from .test_reports import _said, _stored, _wait_state
 from .test_run_keeps_edit import EDIT, FIRST, _until, hold  # noqa: F401
@@ -78,7 +79,7 @@ def test_a_save_lands_on_its_own_report(new_page, base_url, hold, shut, screen, 
     assert _saved(screen) == stored
     page.click("#report-save")
     _until(page, lambda: arrived, "Save never arrived")
-    tab = page if where == "this-tab" else page.context.new_page()
+    tab = page if where == "this-tab" else another_tab(page.context)
     tab.goto(base_url + "/reports")
     tab.click('#reports-list tr[data-name="Elsewhere"] .report-open')
     tab.get_by_role("button", name="Open without saving").click()
