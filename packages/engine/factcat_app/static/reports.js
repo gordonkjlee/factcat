@@ -293,7 +293,7 @@ function fcReportStrip(opts) {
   let page = newPageId();
   // The pages before this one whose saves may still be on the way, nearest first, spaced.
   let pageBefore = fcTakeFollowed(kind, turn);
-  const following = (one) => [one, ...pageBefore.split(" ")].filter(Boolean).slice(0, 8).join(" ");
+  const following = (one) => [...new Set([one, ...pageBefore.split(" ")])].filter(Boolean).slice(0, 8).join(" ");
   const now = () => performance.timeOrigin + performance.now();
   // When a save was last answered.
   let keptAt = 0;
@@ -392,6 +392,9 @@ function fcReportStrip(opts) {
       fcDropLeft();
       return fcReadAgain();
     }
+    // From here on, so that a page opened after leaving this one follows it too. Not of another
+    // report, once something else was opened: its Save must not count as an older one of this.
+    if (fcSameTurn(left.turn, turn, following(left.page))) pageBefore = following(left.page);
     let data = null;
     try {
       data = await lasting({
@@ -403,8 +406,6 @@ function fcReportStrip(opts) {
     }
     if (data) fcDropLeft();
     if (data && data.ok) return fcReadAgain();
-    // Of another report, once something else was opened: its Save must not count as an older one of this.
-    if (fcSameTurn(left.turn, turn, following(left.page))) pageBefore = following(left.page);
     outdated = false;
     fcBlock("form", false);
     if (!data || data.error !== left.refusal) fcReportFail(data || { error: FC_NO_ANSWER });

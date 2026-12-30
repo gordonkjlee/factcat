@@ -77,11 +77,14 @@ const fcDrawn = new Promise((resolve) => document.addEventListener("DOMContentLo
 async function fcReadAgain(failed) {
   fcWaits.over = true;
   fcWaitSaid();
-  // A reload stopped before the page is all here leaves half of it.
-  if (document.readyState === "loading") await fcDrawn;
+  // A reload stopped before the page is all here leaves half of it. Esc ends "loading" too.
+  if (document.readyState === "loading") {
+    await new Promise((resolve) => document.addEventListener("readystatechange", resolve, { once: true }));
+  }
   location.reload();
   setTimeout(() => {
     document.documentElement.style.cursor = "";
+    fcFailStays = false; // an older failure must not hide the way on
     showToast(failed || "Your change is saved. Reload this page to see it.", failed ? "fail" : "saved",
       { label: "Reload", run: () => location.reload() });
   }, FC_RELOAD_MS);

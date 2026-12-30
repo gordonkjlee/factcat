@@ -11,6 +11,13 @@ Mutations that must fail:
 - one wait ends the other (``who`` ignored in ``fcBlock``) -> test_the_page_is_usable_only_when_both_waits_have_ended
 - the form is sent without ``keepalive``, or a large one not again (``lasting`` in reports.js)
   -> test_leaving_by_the_menu_does_not_cancel_the_save, test_a_form_too_large_for_keepalive_is_still_put_back
+- the waiting page not noted for the pages after it (``pageBefore`` set after the send in ``putBack``)
+  -> test_an_edit_made_after_leaving_a_waiting_page_is_kept
+- noted more than once (``new Set`` out of ``following``) -> test_reloading_a_waiting_page_many_times_forgets_no_page_before_it
+- noted for a report another tab opened (``fcSameTurn`` not asked there)
+  -> test_a_first_save_pressed_before_another_tab_opened_a_report_still_makes_its_own
+- a load stopped half way waits for a page that never comes (``fcReadAgain``) -> test_a_load_stopped_half_way_says_how_to_go_on
+- an older failure hides how to go on (``fcFailStays`` left set in ``fcReadAgain``) -> test_an_older_failure_does_not_hide_how_to_go_on
 - the refusal already shown is said again (``page_told``) -> test_a_refusal_already_shown_is_not_said_again
 - Setup's rings turn before their request goes (``.app[inert]`` in setup.html)
   -> test_setup_shows_no_check_that_has_not_started
@@ -19,7 +26,10 @@ Mutations that must fail:
 from __future__ import annotations
 
 import asyncio
+import http.server
 import re
+import threading
+import urllib.request
 
 import pytest
 from fastapi.responses import HTMLResponse
@@ -340,6 +350,72 @@ def test_the_page_is_usable_only_when_both_waits_have_ended(changed, hold, shut,
     assert KEPT["funnel"](load()) == "workspace_created" and c.s.errors == []
 
 
+def test_an_older_failure_does_not_hide_how_to_go_on(changed, hold, shut, monkeypatch):
+    """The settings save fails, then the form is saved, and Esc stops the page's own reload."""
+    monkeypatch.setattr(saves, "ARRIVE_S", 0.3)
+    c = changed("funnel")
+    hold(shut)
+    c.edit()
+    c.page.evaluate("""() => sessionStorage.setItem("fcLeftSave", JSON.stringify(
+      {page: "gone", order: 1, boot: fcBoot, failed: "Could not save Setup."}))""")
+    c.reload()
+    c.says(CHECK_IT["setup"], "fail")
+    stopped = _stop_own_reloads(c)
+    shut.open()
+    c.says(SAVED, "saved")
+    assert stopped and c.blocked() is True
+    assert c.page.get_by_role("button", name="Reload", exact=True).is_visible()
+
+
+def test_a_load_stopped_half_way_says_how_to_go_on(new_page, base_url):
+    """Esc before all of the page has come: the rest never does, so the page must not wait for it in silence."""
+    page = new_page()
+    script = urllib.request.urlopen(f"{base_url}/static/save.js").read()
+    loads = []
+
+    class Half(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript" if self.path == "/save.js" else "text/html")
+            self.end_headers()
+            if self.path != "/":
+                return self.wfile.write(script if self.path == "/save.js" else b"<p>first")
+            loads.append(1)
+            self.wfile.write(b'<html data-saves="b:1"><div id="status" hidden></div><div class="app">'
+                             b'<script src="/save.js"></script>' + b"x" * 2000)
+            self.wfile.flush()
+            if len(loads) == 1:
+                over.wait(20)
+
+    over = threading.Event()
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Half)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}"
+        page.goto(url + "/blank")
+        page.evaluate("""sessionStorage.setItem("fcLeftSave", JSON.stringify({saves: "b:5"}))""")
+        page.goto(url + "/", wait_until="commit")
+        page.wait_for_function("() => (document.querySelector('.app') || {}).inert === true")
+        assert len(loads) == 1 and page.evaluate("document.readyState") == "loading"
+        page.context.new_cdp_session(page).send("Page.stopLoading")
+        page.wait_for_function("text => document.getElementById('status').textContent.startsWith(text)", arg=SAVED, timeout=8000)
+        assert page.evaluate("document.querySelector('.app').inert") is True and len(loads) == 1
+        page.get_by_role("button", name="Reload", exact=True).click()
+        for _ in range(60):
+            if len(loads) > 1:
+                break
+            page.wait_for_timeout(50)
+        assert len(loads) == 2
+    finally:
+        over.set()
+        server.shutdown()
+        server.server_close()
+
+
 # Every post of a form handed over, and whether it outlives its page.
 WATCH_SENDS = """(() => { const send = window.fetch; window.__sent = [];
   window.fetch = (url, init) => {
@@ -373,6 +449,181 @@ def test_leaving_by_the_menu_does_not_cancel_the_save(changed, monkeypatch, hold
             break
         c.page.wait_for_timeout(100)
     assert KEPT[screen](load()) == "workspace_created"
+
+
+# Marks a form handed over in a header, so the test can tell it before the server reads it.
+MARK_SENDS = """(() => { const send = window.fetch;
+  window.fetch = (url, init) => send(url, init && String(init.body).includes('"page_left":true')
+    ? {...init, headers: {...init.headers, "x-handed-over": "1"}} : init); })()"""
+
+
+class Orders:
+    """A changed screen reloaded and left by the menu while it waits, with what the server
+    does with the form it sent, and with a Save, decided by the test."""
+
+    def __init__(self, changed, monkeypatch, shut, screen):
+        self.c, self.screen, self.shut = changed(screen), screen, shut
+        self.hold = lambda path, handed: False
+        self.unread, self.held, self.ended = False, 0, 0
+        self.c.page.add_init_script(MARK_SENDS)
+        self.c.page.reload()
+        _ready(self.c.page)
+        real = app_main._reports_call
+
+        async def slow(request, action):
+            if not self.hold(request.url.path, "x-handed-over" in request.headers):
+                return await real(request, action)
+            if not self.unread:
+                await request.json()
+            self.held += 1
+            try:
+                await shut()
+                return await real(request, action)
+            finally:
+                self.ended += 1
+
+        monkeypatch.setattr(app_main, "_reports_call", slow)
+
+    def until(self, done):
+        for _ in range(80):
+            if done():
+                return
+            self.c.page.wait_for_timeout(50)
+        raise AssertionError("it did not happen in 4 s")
+
+    def leave_and_come_back(self):
+        """What is on its way stays on its way; what the pages from here on send does not wait."""
+        page = self.c.page
+        page.wait_for_load_state("load")
+        assert self.c.blocked() is True
+        page.click(".rail a[href='/preferences']")
+        page.wait_for_url("**/preferences")
+        page.wait_for_load_state("load")
+        self.hold = lambda path, handed: False
+        page.click(f".rail a[href='/{'' if self.screen == 'events' else self.screen}']")
+        page.wait_for_selector("#include_current")
+        _ready(page)
+        page.wait_for_timeout(600)
+
+    def included(self):
+        kept = load()
+        return (kept if self.screen == "events" else kept.get(f"{self.screen}_range") or {}).get("include_current")
+
+    def edit_again(self):
+        """A second edit, once its save is answered."""
+        to = not self.c.page.is_checked("#include_current")
+        with self.c.page.expect_response(f"**/api/{self.screen}/save"):
+            self.c.page.click("#include_current")
+        assert self.included() is to
+        return to
+
+    def let_go(self):
+        held = self.held
+        self.shut.open()
+        self.until(lambda: self.ended == held)
+        self.c.page.wait_for_timeout(300)
+
+    def on_screen(self):
+        return self.c.page.locator(self.c.field).first.input_value(), self.c.page.is_checked("#include_current")
+
+    def in_file(self):
+        return KEPT[self.screen](load()), self.included()
+
+
+@pytest.fixture()
+def orders(changed, monkeypatch, shut):
+    return lambda screen: Orders(changed, monkeypatch, shut, screen)
+
+
+@pytest.mark.parametrize("unread", (False, True), ids=("read", "unread"))
+@pytest.mark.parametrize("slow", ("handed_over", "both"))
+@pytest.mark.parametrize("screen", REPORTS)
+def test_an_edit_made_after_leaving_a_waiting_page_is_kept(orders, screen, slow, unread):
+    """The first change is on its way twice: from the page that was reloaded, and from the one that waits."""
+    o = orders(screen)
+    o.unread = unread
+    o.hold = lambda path, handed: path.endswith(f"/{screen}/save") and (handed or slow == "both")
+    o.c.edit()
+    o.c.reload()
+    o.until(lambda: o.held >= (2 if slow == "both" else 1))
+    o.leave_and_come_back()
+    to = o.edit_again()
+    screen_then = o.on_screen()
+    # With both slow the page opened in between never had the first change: what it shows is what is kept.
+    assert screen_then == ("workspace_created" if slow == "handed_over" else "signup_completed", to)
+    o.let_go()
+    assert o.on_screen() == o.in_file() == screen_then
+    o.c.page.reload()
+    _ready(o.c.page)
+    assert o.on_screen() == screen_then and o.c.s.errors == []
+
+
+@pytest.mark.parametrize("screen", REPORTS)
+def test_coming_back_without_an_edit_does_not_drop_the_change_on_its_way(orders, screen):
+    o = orders(screen)
+    o.hold = lambda path, handed: path.endswith(f"/{screen}/save")
+    o.c.edit()
+    o.c.reload()
+    o.until(lambda: o.held >= 2)
+    o.leave_and_come_back()
+    o.let_go()
+    assert KEPT[screen](load()) == "workspace_created"
+
+
+@pytest.mark.parametrize("screen", REPORTS)
+def test_a_save_pressed_before_the_reload_is_kept_beside_the_later_edit(orders, screen):
+    o = orders(screen)
+    o.hold = lambda path, handed: path == "/api/reports/save" or handed
+    o.c.edit()
+    o.c.page.click("#report-save")
+    o.until(lambda: o.held == 1)
+    o.c.reload()
+    o.until(lambda: o.held == 2)
+    o.leave_and_come_back()
+    o.edit_again()
+    then = o.on_screen()
+    o.let_go()
+    assert o.in_file() == then
+    assert len(reports._read()) == 1
+    assert KEPT[screen](reports._read()[0]["form"]) == "workspace_created" and o.c.s.errors == []
+
+
+@pytest.mark.parametrize("screen", REPORTS)
+def test_a_first_save_pressed_before_another_tab_opened_a_report_still_makes_its_own(orders, screen):
+    o = orders(screen)
+    o.hold = lambda path, handed: path == "/api/reports/save" or handed
+    o.c.edit()
+    o.c.page.click("#report-save")
+    o.until(lambda: o.held == 1)
+    reports.new_report(screen, force=True)
+    o.c.reload()
+    o.until(lambda: o.held == 2)
+    o.leave_and_come_back()
+    o.edit_again()
+    o.c.page.click("#report-save")
+    o.until(lambda: len(reports._read()) == 1)
+    o.let_go()
+    assert len(reports._read()) == 2
+    assert "workspace_created" in [KEPT[screen](one["form"]) for one in reports._read()]
+
+
+def test_reloading_a_waiting_page_many_times_forgets_no_page_before_it(orders):
+    """The list of pages it follows is short: the same page twice would push out one whose Save is on its way."""
+    o = orders("funnel")
+    o.hold = lambda path, handed: path == "/api/reports/save" or handed
+    o.c.edit()
+    o.c.page.click("#report-save")
+    o.until(lambda: o.held == 1)
+    o.c.reload()
+    o.until(lambda: o.held == 2)
+    for _ in range(3):
+        o.c.reload()
+        o.c.page.wait_for_load_state("load")
+        assert o.c.blocked() is True
+    o.leave_and_come_back()
+    pages = o.c.page.evaluate("""() => { window.dispatchEvent(new Event("pagehide"));
+      return JSON.parse(sessionStorage.getItem("fcSavingPage:funnel")).pages.split(" "); }""")
+    assert len(pages) == 1
 
 
 def test_a_form_too_large_for_keepalive_is_still_put_back(changed):
