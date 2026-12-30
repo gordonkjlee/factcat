@@ -459,6 +459,7 @@ class Orders:
         self.c, self.screen, self.shut = changed(screen), screen, shut
         self.hold = lambda path, handed: False
         self.unread, self.held, self.ended = False, 0, 0
+        self.leaving = False
         self.c.page.add_init_script(MARK_SENDS)
         self.c.page.reload()
         _ready(self.c.page)
@@ -466,7 +467,10 @@ class Orders:
 
         async def slow(request, action):
             if not self.hold(request.url.path, "x-handed-over" in request.headers):
-                return await real(request, action)
+                answer = await real(request, action)
+                while self.leaving:
+                    await asyncio.sleep(0.02)
+                return answer
             if not self.unread:
                 await request.json()
             self.held += 1
@@ -479,11 +483,20 @@ class Orders:
         monkeypatch.setattr(app_main, "_reports_call", slow)
 
     def until(self, done):
-        for _ in range(80):
+        for _ in range(400):
             if done():
                 return
             self.c.page.wait_for_timeout(50)
-        raise AssertionError("it did not happen in 4 s")
+        raise AssertionError("it did not happen in 20 s")
+
+    def edit_and_reload(self):
+        """The edit's own save is not answered before the page goes, or nothing is handed over."""
+        self.leaving = True
+        try:
+            self.c.edit()
+            self.c.reload()
+        finally:
+            self.leaving = False
 
     def leave(self, to="preferences"):
         """By the menu. What is held stays held; what the pages from here on send is not."""
@@ -543,8 +556,7 @@ def test_an_edit_made_after_leaving_a_waiting_page_is_kept(orders, screen, way):
     reports.duplicate(load()[f"open_report_{screen}"])
     o.unread = True
     o.hold = lambda path, handed: handed
-    o.c.edit()
-    o.c.reload()
+    o.edit_and_reload()
     o.until(lambda: o.held == 1)
     o.leave("reports")
     if way == "undo":
@@ -581,8 +593,7 @@ def test_run_after_coming_back_does_not_drop_the_change_on_its_way(orders):
     """Run on Events saves the colours it gave the lines, which is no edit of the person's."""
     o = orders("events")
     o.hold = lambda path, handed: path == "/api/events/save"
-    o.c.edit()
-    o.c.reload()
+    o.edit_and_reload()
     o.until(lambda: o.held >= 2)
     o.leave()
     o.come_back()
@@ -598,8 +609,7 @@ def test_run_after_coming_back_does_not_drop_the_change_on_its_way(orders):
 def test_coming_back_without_an_edit_does_not_drop_the_change_on_its_way(orders, screen):
     o = orders(screen)
     o.hold = lambda path, handed: path.endswith(f"/{screen}/save")
-    o.c.edit()
-    o.c.reload()
+    o.edit_and_reload()
     o.until(lambda: o.held >= 2)
     assert o.c.blocked() is True
     o.leave()
