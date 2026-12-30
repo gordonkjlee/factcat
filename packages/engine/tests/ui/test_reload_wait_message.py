@@ -26,6 +26,8 @@ import http.server
 import json
 import re
 import threading
+import time
+import types
 import urllib.request
 
 import pytest
@@ -104,6 +106,19 @@ def hold(monkeypatch):
     return waits.append
 
 
+@pytest.fixture()
+def give_up(monkeypatch):
+    """``give_up()``: the app stops waiting for a settings save that has not arrived, now and not by its clock."""
+    late = [0]
+    monkeypatch.setattr(saves, "time", types.SimpleNamespace(monotonic=lambda: time.monotonic() + late[0]))
+
+    def now():
+        monkeypatch.setattr(saves, "ARRIVE_S", 0)  # for a page that asks only after this
+        late[0] = 3600
+
+    return now
+
+
 class Changed:
     """A screen with a change made on it, and what it says from its next reload on."""
 
@@ -139,6 +154,14 @@ class Changed:
             shown = self.page.get_attribute("#status", "class").split()
             assert [k for k in ("saving", "fail") if k in shown] == ([] if kind == "saved" else [kind])
 
+    def hears(self, text):
+        """Every message so far, once ``text`` is among them: the page tells the test a moment after it shows one."""
+        for _ in range(100):
+            if text in [heard for heard, _ in self.heard]:
+                break
+            self.page.wait_for_timeout(50)
+        return [heard for heard, _ in self.heard if heard]
+
     def shows_change(self):
         _shows(self.page, self.field, "workspace_created" if self.screen in REPORTS else self.s.new)
         _ready(self.page)
@@ -173,7 +196,7 @@ def test_a_page_that_waits_says_so_and_is_heard(changed, hold, shut, screen):
         # The page itself is not given to a screen reader meanwhile, so the message must not be in it.
         assert not {role for role, _ in tree} & {"combobox", "checkbox", "main"}
         assert ("link", "Reports") in tree
-    assert [text for text, _ in c.heard] == [SAVING, STILL]
+    assert c.hears(STILL) == [SAVING, STILL]
     assert c.heard[0][1] > 990, c.heard
     shut.open()
     c.shows_change()
@@ -189,7 +212,7 @@ def test_the_second_message_comes_after_twelve_seconds(changed, hold, shut):
     c.reload()
     c.says(SAVING)
     c.page.wait_for_function("t => document.getElementById('status').firstChild.data === t", arg=STILL, timeout=20000)
-    assert c.heard[1][1] > 11990, c.heard
+    assert c.hears(STILL) == [SAVING, STILL] and c.heard[1][1] > 11990, c.heard
 
 
 @pytest.mark.parametrize("screen", SCREENS)
@@ -219,7 +242,7 @@ def test_a_stopped_reload_says_how_to_go_on(changed, hold, shut, screen):
     c.edit()
     c.reload()
     c.says(SAVING)
-    stopped, before = _stop_own_reloads(c), len(c.heard)
+    stopped = _stop_own_reloads(c)
     shut.open()
     for _ in range(200):
         if stopped:
@@ -227,7 +250,7 @@ def test_a_stopped_reload_says_how_to_go_on(changed, hold, shut, screen):
         c.page.wait_for_timeout(20)
     c.page.evaluate("twelveSeconds()")  # saved: the second message must not come any more
     c.says(SAVED, "saved")
-    assert stopped and [text for text, _ in c.heard[before:] if text] == [SAVED]
+    assert stopped and c.hears(SAVED) == [SAVING, SAVED]
     # Still the old form, so still blocked, but nothing is running any more.
     assert c.blocked() is True and c.page.evaluate("document.documentElement.style.cursor") == ""
     c.page.wait_for_timeout(300)
@@ -240,7 +263,7 @@ def test_a_stopped_reload_says_how_to_go_on(changed, hold, shut, screen):
 
 
 @pytest.mark.parametrize("screen", ("funnel", "setup", "preferences"))
-def test_a_page_that_only_has_to_be_read_again_never_says_saving(changed, screen):
+def test_a_page_that_only_has_to_be_read_again_never_says_saving(changed, hold, shut, screen):
     """The save was answered while this page was on its way, so it is saved from the start."""
     c = changed(screen)
     # A page drawn before its first frame is blocked only once it is all there.
@@ -254,25 +277,26 @@ def test_a_page_that_only_has_to_be_read_again_never_says_saving(changed, screen
         if len(loads) > 1:
             return route.abort("aborted")
         answer = route.fetch()
+        shut.open()
         c.page.wait_for_timeout(1200)
         route.fulfill(response=answer)
 
     c.page.route(c.url, late)
+    hold(shut)
     c.edit()
-    c.page.wait_for_timeout(50)
     c.reload()
     c.says(SAVED, "saved")
-    assert [text for text, _ in c.heard] == [SAVED] and c.blocked() is True and len(loads) == 2
+    assert c.hears(SAVED) == [SAVED] and c.blocked() is True and len(loads) == 2
 
 
 @pytest.mark.parametrize("screen", SETTINGS)
-def test_a_settings_save_that_ended_without_a_reason_says_what_to_do(changed, hold, shut, monkeypatch, screen):
-    monkeypatch.setattr(saves, "ARRIVE_S", 1.6)
+def test_a_settings_save_that_ended_without_a_reason_says_what_to_do(changed, hold, shut, give_up, screen):
     c = changed(screen)
     hold(shut)
     c.edit()
     c.reload()
     c.says(SAVING, "saving")
+    give_up()
     c.says(CHECK_IT[screen], "fail")
     assert c.blocked() is False
     c.page.wait_for_timeout(1500)
@@ -280,12 +304,13 @@ def test_a_settings_save_that_ended_without_a_reason_says_what_to_do(changed, ho
 
 
 @pytest.mark.parametrize("screen", SCREENS)
-def test_no_answer_is_said_and_the_page_can_be_used(changed, monkeypatch, screen):
+def test_no_answer_is_said_and_the_page_can_be_used(changed, hold, shut, monkeypatch, screen):
     c = changed(screen)
     if screen in REPORTS:
         _no_answer(monkeypatch)
     else:
         c.page.route("**/api/settled", lambda route: route.abort())
+        hold(shut)  # an answer before the page goes would leave nothing to ask about
     c.edit()
     c.reload()
     c.says(NO_ANSWER, "fail")
@@ -412,8 +437,7 @@ def test_a_load_stopped_half_way_says_how_to_go_on(new_page, base_url, left, tex
             self.wfile.write(b'<html data-saves="b:1"><div id="status" hidden></div><div class="app">'
                              b'<script src="/save.js"></script>' + b"x" * 2000)
             self.wfile.flush()
-            if len(loads) == 1:
-                over.wait(20)
+            over.wait(20)  # nor any later one: a whole page this old reads itself again without end
 
         def do_POST(self):
             over.wait(20)  # the save has not ended
@@ -683,8 +707,7 @@ def test_a_first_save_pressed_before_another_tab_opened_a_report_still_makes_its
     assert "workspace_created" in [KEPT[screen](one["form"]) for one in reports._read()]
 
 
-def test_setup_shows_no_check_that_has_not_started(changed, hold, shut, monkeypatch):
-    monkeypatch.setattr(saves, "ARRIVE_S", 1.6)
+def test_setup_shows_no_check_that_has_not_started(changed, hold, shut, give_up):
     c = changed("setup")
     c.page.route(re.compile("/api/(layout|write_access|job_access|managed|tables|datasets|columns)$"), lambda route: None)
     hold(shut)
@@ -693,8 +716,9 @@ def test_setup_shows_no_check_that_has_not_started(changed, hold, shut, monkeypa
     c.says(SAVING)
     on = "() => [...document.querySelectorAll('.app .loading, .app .layout-checking')].filter(el => el.offsetParent).length"
     assert c.page.evaluate(on) == 0
+    give_up()
     c.says(CHECK_IT["setup"])
-    assert c.page.evaluate(on) > 3  # asked now, and not answered
+    c.page.wait_for_function(f"() => ({on})() > 3")  # asked now, and not answered
 
 
 @pytest.mark.parametrize("size", [(720, 450), (390, 800)])
