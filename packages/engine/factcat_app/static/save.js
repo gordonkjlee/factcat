@@ -1,7 +1,7 @@
 // Shared save chrome: post(), the #status save-toast (optionally with one
-// action, such as Undo), and the fcAutosave debounce/generation/dwell
-// machinery. Pages provide the payload and the #status / #error elements;
-// .save-toast CSS lives in base.html.
+// action, such as Undo), what a page says while it waits for the save before
+// it, and the fcAutosave debounce/generation/dwell machinery. Pages provide the
+// payload and #error; #status and the .save-toast CSS live in base.html.
 async function post(url, body, init) {
   // A page older than the file sends nothing: it would write or check what it wrongly shows.
   if (fcBehind) await fcBehind;
@@ -33,10 +33,55 @@ function fcNewer(saves) {
   const [boot, count] = String(saves).split(":");
   return boot !== fcBoot || Number(count) > Number(fcSavesSeen);
 }
-function fcBlock(on) {
+// What did not happen, then the server's or the warehouse's reason when there is one.
+function withReason(lead, reason) {
+  return reason ? lead + " " + reason : lead;
+}
+const FC_NO_ANSWER = "Factcat did not answer, so your last change may not be saved. Reload this page to check.";
+// Said this long after the page is blocked: later than a normal reload takes, and the
+// second later than the server gives up on a settings save that never arrives.
+const FC_WAIT_SAYS = [
+  [1000, "Saving your last change. You can use this page once it is saved."],
+  [12000, "Your last change is still being saved. You can wait or reload this page. Neither loses the change."],
+];
+const FC_RELOAD_MS = 3000;
+// The one owner of a page that cannot be used yet. `who` waits: a report page can wait for
+// a settings save and for its own form at once, and is usable when both have ended.
+const fcWaits = { who: new Set(), timers: [], said: false, over: false };
+function fcBlock(who, on) {
   const app = document.querySelector(".app");
-  if (app) app.inert = on;
-  document.documentElement.style.cursor = on ? "progress" : "";
+  if (!app) return;
+  const was = fcWaits.who.size;
+  if (on) fcWaits.who.add(who);
+  else fcWaits.who.delete(who);
+  const blocked = fcWaits.who.size > 0;
+  app.inert = blocked;
+  document.documentElement.style.cursor = blocked ? "progress" : "";
+  if (blocked && !was && !fcWaits.over) {
+    fcWaits.timers = FC_WAIT_SAYS.map(([ms, text]) => setTimeout(() => {
+      fcWaits.said = true;
+      showToast(text, "saving");
+    }, ms));
+  } else if (!blocked) {
+    fcWaitSaid();
+  }
+}
+function fcWaitSaid() {
+  fcWaits.timers.forEach(clearTimeout);
+  if (fcWaits.said) hideToast();
+  fcWaits.said = false;
+}
+// The file is newer than this page, which stays blocked until it is read again. Esc stops
+// that, and then the page says how to go on. `failed` is why the last change is not in it.
+function fcReadAgain(failed) {
+  fcWaits.over = true;
+  fcWaitSaid();
+  location.reload();
+  setTimeout(() => {
+    document.documentElement.style.cursor = "";
+    showToast(failed || "Your change is saved. Reload this page to see it.", failed ? "fail" : "saved",
+      { label: "Reload", run: () => location.reload() });
+  }, FC_RELOAD_MS);
 }
 function fcCatchUp() {
   let left = null;
@@ -53,8 +98,17 @@ function fcCatchUp() {
     const settle = async () => {
       // The note stays until a page is seen to be new enough: the person may be reloading too,
       // and then the browser drops our reload and shows one more old page.
-      if (left.saves) return location.reload();
+      // Read again only once it is all here: a reload that Esc stops leaves half a page before that.
+      if (left.saves) {
+        fcWaits.over = true;
+        await drawn;
+        return fcReadAgain();
+      }
       let data = null;
+      const why = () => {
+        const text = withReason(left.failed, data.error || "Check your last change, and make it again if it is missing.");
+        return typeof unmarked === "function" ? unmarked(text) : text;
+      };
       try {
         data = await (await fetch("/api/settled", {
           method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(left),
@@ -64,15 +118,15 @@ function fcCatchUp() {
       }
       if (data && fcNewer(data.saves)) {
         if (data.ok) fcLeaveSave({ saves: data.saves });
-        return location.reload();
+        await drawn;
+        return fcReadAgain(data.ok ? "" : why());
       }
       if (data) fcLeaveSave(null);
       await drawn;
       fcBehind = null;
-      fcBlock(false);
+      fcBlock("settings", false);
       if (!data || !data.ok) {
-        const why = left.failed + (data && data.error ? " " + data.error : "");
-        showToast(typeof unmarked === "function" ? unmarked(why) : why, "fail");
+        showToast(data ? why() : FC_NO_ANSWER, "fail");
         fcFailStays = true;
       }
       resume();
@@ -82,7 +136,7 @@ function fcCatchUp() {
   // Before each paint while the page is still arriving, so no control on it is ever usable.
   const block = () => {
     if (!fcBehind) return;
-    fcBlock(true);
+    fcBlock("settings", true);
     if (document.readyState === "loading") requestAnimationFrame(block);
   };
   block();
@@ -145,7 +199,7 @@ function fcAutosave(opts) {
   // The saves sent and not answered yet, by number.
   const waiting = new Set();
   const tagged = (left) => ({ "X-Factcat-Save": page + " " + (++order) + (left ? " left" : "") });
-  const fail = (reason) => opts.onFail(opts.failed + (reason ? " " + reason : ""));
+  const fail = (reason) => opts.onFail(withReason(opts.failed, reason));
   async function run(init) {
     if (opts.gate && !opts.gate()) {
       savingSince = 0;

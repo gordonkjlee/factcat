@@ -343,7 +343,8 @@ def test_an_edit_does_not_go_onto_a_report_another_tab_opened(new_page, base_url
     shut.open()
     page.wait_for_function("() => document.querySelector('#status.fail')")
     page.locator("#status").wait_for()  # it fades in: no text until then
-    assert page.inner_text("#status") == reports.MOVED_ON
+    assert page.inner_text("#status") == \
+        "Another tab opened a different report here, so your last change was not kept."
     assert load()["open_report_funnel"] == other["id"] and KEPT["funnel"](load()) == "signup_completed"
 
 
@@ -603,7 +604,8 @@ def test_no_answer_to_the_edit_is_said_and_the_next_reload_sends_it(new_page, ba
     _reload(page)
     page.wait_for_function("() => document.querySelector('#status.fail')")
     page.locator("#status").wait_for()  # it fades in: no text until then
-    assert page.inner_text("#status") == "That did not work."
+    assert page.inner_text("#status") == \
+        "Factcat did not answer, so your last change may not be saved. Reload this page to check."
     _ready(page)
     down[0] = False
     _settle(page)

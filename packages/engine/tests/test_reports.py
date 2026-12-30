@@ -1792,6 +1792,31 @@ def test_a_left_behind_save_that_does_not_say_what_it_knows_is_refused(client, g
     assert edit == {"ok": False, "error": reports.CHANGED_ELSEWHERE if gone else reports.MOVED_ON}
 
 
+@pytest.mark.parametrize("before", ("saved", "opened", "opened-told", "deleted", "deleted-undone", "deleted-opened"))
+def test_a_form_handed_over_at_a_reload_is_refused_for_the_reason_there_is(client, before):
+    """What another tab did before the reloaded page's form arrives, and what that page is then told.
+
+    Mutations: ``page_left`` or ``page_told`` not asked in ``keep_working_copy`` -> red."""
+    first, second = SAMPLE["funnel"]
+    mine = _save(client, "funnel", first, name="Mine")["id"]
+    left = {**second, reports.SHOWN_KEY: mine, reports.TURN_KEY: reports.turn("funnel"),
+            reports.PAGE_KEY: f"left-{before}", reports.PAGE_LEFT_KEY: True}
+    if before == "saved":
+        _save(client, "funnel", {**first, "funnel_window_days": 9})
+    if before.startswith("deleted"):
+        reports.delete(mine)
+    if before == "deleted-undone":
+        reports.undo_delete(mine)
+    if "opened" in before:
+        _save(client, "funnel", {**first, "funnel_window_days": 9}, name="Elsewhere", as_new=True)
+    if before == "opened-told":
+        left[reports.PAGE_TOLD_KEY] = reports.MOVED_ON
+    said = client.post("/api/funnel/save", json=left).json().get("error", "")
+    assert said == {
+        "saved": "", "deleted-undone": "", "opened": reports.NOT_KEPT, "opened-told": reports.MOVED_ON,
+    }.get(before, reports.CHANGED_ELSEWHERE)
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_revert_in_a_tab_left_behind_is_refused(client, kind):
     """Mutation: Revert does not ask which report the page shows -> red."""

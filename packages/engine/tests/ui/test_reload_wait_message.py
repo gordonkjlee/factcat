@@ -1,0 +1,408 @@
+"""What a page reloaded just after a change says while it waits for the save of that change.
+
+The save is held inside the app (``hold(shut)``), so the wait is as long as the test needs.
+"Heard" is what the browser gives a screen reader: its accessibility tree, not the HTML.
+
+Mutations that must fail:
+- the message area back inside ``.app`` (base.html) -> test_a_page_that_waits_says_so_and_is_heard
+- no message, or one before a second has gone (``FC_WAIT_SAYS`` in save.js) -> the same
+- the clock not stopped once saved (``fcWaitSaid`` out of ``fcReadAgain``) -> test_a_stopped_reload_says_how_to_go_on
+- a page read again starts the clock (``over``) -> test_a_page_that_only_has_to_be_read_again_never_says_saving
+- one wait ends the other (``who`` ignored in ``fcBlock``) -> test_the_page_is_usable_only_when_both_waits_have_ended
+- the form is sent without ``keepalive``, or a large one not again (``lasting`` in reports.js)
+  -> test_leaving_by_the_menu_does_not_cancel_the_save, test_a_form_too_large_for_keepalive_is_still_put_back
+- the refusal already shown is said again (``page_told``) -> test_a_refusal_already_shown_is_not_said_again
+- Setup's rings turn before their request goes (``.app[inert]`` in setup.html)
+  -> test_setup_shows_no_check_that_has_not_started
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+
+import pytest
+from fastapi.responses import HTMLResponse
+from starlette.requests import Request
+
+import factcat_app.main as app_main
+from factcat_app import reports, saves
+from factcat_app.config import load
+
+from .combo import pick
+from .test_reload_keeps_edit import KEPT, PICK, _no_answer, _open, _ready, _shows
+from .test_report_layout import MAPPING, _Fake
+from .test_reports import _wait_state
+from .test_settings_reload_keeps_edit import Settings
+
+pytestmark = pytest.mark.ui
+pytest.importorskip("playwright.sync_api")
+
+REPORTS = ("events", "funnel", "retention")
+SETTINGS = ("setup", "preferences")
+SCREENS = REPORTS + SETTINGS
+SAVING = "Saving your last change. You can use this page once it is saved."
+STILL = "Your last change is still being saved. You can wait or reload this page. Neither loses the change."
+SAVED = "Your change is saved. Reload this page to see it."
+NO_ANSWER = "Factcat did not answer, so your last change may not be saved. Reload this page to check."
+CHECK_IT = {
+    "setup": "Could not save Setup. Check your last change, and make it again if it is missing.",
+    "preferences": "Could not save your preferences. Check your last change, and make it again if it is missing.",
+}
+
+# Tells the test each message as it appears on a page that waits, and how long after the page was blocked.
+# With ``soon``, a wait of 12 s is over in 3.
+LISTEN = """(() => {
+  const real = window.setTimeout;
+  window.setTimeout = (run, ms, ...more) => real(run, SOON && ms === 12000 ? 3000 : ms, ...more);
+  let since = 0, last = "";
+  const look = () => {
+    const app = document.querySelector(".app"), el = document.getElementById("status");
+    if (app && app.inert && !since) since = performance.now();
+    const text = el && !el.hidden && el.classList.contains("show") ? el.firstChild.data : "";
+    if (since && text !== last) window.heard(text, performance.now() - since);
+    last = text;
+    requestAnimationFrame(look);
+  };
+  look();
+})()"""
+
+
+@pytest.fixture()
+def hold(monkeypatch):
+    """``hold(shut)``: every save of a form from here on waits for that before it is handled."""
+    waits: list = []
+    real = Request.json
+
+    async def slow(self):
+        body = await real(self)
+        if waits and (self.url.path.endswith("/save") or self.url.path == "/api/preferences") \
+                and set(body) != {"catalog_lists"}:
+            await waits[0]()
+        return body
+
+    monkeypatch.setattr(Request, "json", slow)
+    return waits.append
+
+
+class Changed:
+    """A screen with a change made on it, and what it says from its next reload on."""
+
+    def __init__(self, new_page, base_url, monkeypatch, screen, soon=True):
+        self.screen, self.heard = screen, []
+        if screen in REPORTS:
+            monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: _Fake(kind))
+            self.s = _open(new_page, base_url, screen)
+            self.field = PICK[screen]
+        else:
+            self.s = Settings(new_page, base_url, screen)
+            self.field = self.s.field
+        self.page, self.url = self.s.page, self.s.url
+        self.page.expose_function("heard", lambda text, ms: self.heard.append((text, ms)))
+        self.page.add_init_script(LISTEN.replace("SOON", "true" if soon else "false"))
+
+    def edit(self):
+        if self.screen in REPORTS:
+            pick(self.page, self.field, "workspace_created")
+        else:
+            self.s.edit()
+
+    def reload(self):
+        self.page.reload(wait_until="commit")
+
+    def says(self, text, kind=None):
+        self.page.wait_for_function(
+            "text => { const el = document.getElementById('status'); return el && el.classList.contains('show')"
+            " && el.firstChild.data === text; }", arg=text)
+        if kind:
+            shown = self.page.get_attribute("#status", "class").split()
+            assert [k for k in ("saving", "fail") if k in shown] == ([] if kind == "saved" else [kind])
+
+    def shows_change(self):
+        _shows(self.page, self.field, "workspace_created" if self.screen in REPORTS else self.s.new)
+        _ready(self.page)
+
+    def blocked(self):
+        return self.page.evaluate("document.querySelector('.app').inert")
+
+    def tree(self):
+        """Every text a screen reader is given, and the roles around it."""
+        nodes = self.page.context.new_cdp_session(self.page).send("Accessibility.getFullAXTree")["nodes"]
+        shown = [n for n in nodes if not n.get("ignored")]
+        return {(n["role"]["value"], (n.get("name") or {}).get("value", "")) for n in shown}
+
+
+@pytest.fixture()
+def changed(new_page, base_url, monkeypatch):
+    return lambda screen, soon=True: Changed(new_page, base_url, monkeypatch, screen, soon)
+
+
+@pytest.mark.parametrize("screen", SCREENS)
+def test_a_page_that_waits_says_so_and_is_heard(changed, hold, shut, screen):
+    c = changed(screen)
+    hold(shut)
+    c.edit()
+    c.reload()
+    for text in (SAVING, STILL):
+        c.says(text, "saving")
+        c.page.wait_for_timeout(250)  # it fades in
+        assert c.blocked() is True
+        tree = c.tree()
+        assert ("StaticText", text) in tree and "status" in {role for role, _ in tree}
+        # The page itself is not given to a screen reader meanwhile, so the message must not be in it.
+        assert not {role for role, _ in tree} & {"combobox", "checkbox", "main"}
+        assert ("link", "Reports") in tree
+    assert [text for text, _ in c.heard] == [SAVING, STILL]
+    assert 990 < c.heard[0][1] < 2900 < c.heard[1][1], c.heard
+    shut.open()
+    c.shows_change()
+    c.page.wait_for_timeout(300)
+    assert SAVED not in [text for text, _ in c.heard] and c.s.errors == []
+
+
+def test_the_second_message_comes_after_twelve_seconds(changed, hold, shut):
+    """The other tests shorten this wait."""
+    c = changed("preferences", soon=False)
+    hold(shut)
+    c.edit()
+    c.reload()
+    c.says(SAVING)
+    c.page.wait_for_function("t => document.getElementById('status').firstChild.data === t", arg=STILL, timeout=20000)
+    assert 11990 < c.heard[1][1] < 14000, c.heard
+
+
+@pytest.mark.parametrize("screen", SCREENS)
+def test_a_normal_reload_says_nothing(changed, screen):
+    c = changed(screen)
+    c.edit()
+    c.reload()
+    c.shows_change()
+    c.page.wait_for_timeout(1300)
+    ours = {SAVING, STILL, SAVED, NO_ANSWER}
+    assert not ours & {text for text, _ in c.heard} and c.s.errors == []
+
+
+def _stop_own_reloads(c):
+    """What Esc does to a load of this page that is still on its way. Returns the loads stopped."""
+    stopped = []
+    c.page.route(c.url, lambda route: (stopped.append(1), route.abort("aborted")))
+    return stopped
+
+
+@pytest.mark.parametrize("screen", SCREENS)
+def test_a_stopped_reload_says_how_to_go_on(changed, hold, shut, screen):
+    c = changed(screen)
+    hold(shut)
+    c.edit()
+    c.reload()
+    c.page.wait_for_load_state("load")
+    stopped = _stop_own_reloads(c)
+    shut.open()
+    c.says(SAVED, "saved")
+    assert stopped and SAVING not in [text for text, _ in c.heard[-1:]]
+    # Still the old form, so still blocked, but nothing is running any more.
+    assert c.blocked() is True and c.page.evaluate("document.documentElement.style.cursor") == ""
+    c.page.wait_for_timeout(3500)  # past the second message's time
+    assert c.heard[-1][0] == SAVED
+    assert ("button", "Reload") in c.tree()
+    c.page.unroute(c.url)
+    c.page.get_by_role("button", name="Reload", exact=True).click()
+    c.shows_change()
+    assert c.s.errors == []
+
+
+@pytest.mark.parametrize("screen", ("funnel", "setup", "preferences"))
+def test_a_page_that_only_has_to_be_read_again_never_says_saving(changed, screen):
+    """The save was answered while this page was on its way, so it is saved from the start."""
+    c = changed(screen)
+    loads = []
+
+    def late(route):
+        loads.append(1)
+        if len(loads) > 1:
+            return route.abort("aborted")
+        answer = route.fetch()
+        c.page.wait_for_timeout(1200)
+        route.fulfill(response=answer)
+
+    c.page.route(c.url, late)
+    c.edit()
+    c.page.wait_for_timeout(50)
+    c.reload()
+    c.says(SAVED, "saved")
+    assert [text for text, _ in c.heard] == [SAVED] and c.blocked() is True and len(loads) == 2
+
+
+@pytest.mark.parametrize("screen", SETTINGS)
+def test_a_settings_save_that_ended_without_a_reason_says_what_to_do(changed, hold, shut, monkeypatch, screen):
+    monkeypatch.setattr(saves, "ARRIVE_S", 1.6)
+    c = changed(screen)
+    hold(shut)
+    c.edit()
+    c.reload()
+    c.says(SAVING, "saving")
+    c.says(CHECK_IT[screen], "fail")
+    assert c.blocked() is False
+    c.page.wait_for_timeout(1500)
+    assert c.heard[-1][0] == CHECK_IT[screen], c.heard  # nothing of the wait comes after it
+
+
+@pytest.mark.parametrize("screen", SCREENS)
+def test_no_answer_is_said_and_the_page_can_be_used(changed, monkeypatch, screen):
+    c = changed(screen)
+    if screen in REPORTS:
+        _no_answer(monkeypatch)
+    else:
+        c.page.route("**/api/settled", lambda route: route.abort())
+    c.edit()
+    c.reload()
+    c.says(NO_ANSWER, "fail")
+    assert c.blocked() is False
+
+
+def test_a_refused_save_is_not_called_saved_when_the_reload_is_stopped(changed, hold, shut, monkeypatch):
+    """An earlier change did land, so the page has to be read again; the last one was refused."""
+    c = changed("setup")
+    monkeypatch.setattr("factcat_app.main.job_access_from_form", lambda form: {
+        "status": "denied" if form["project"] == "denied-project" else "ok", "project": form["project"]})
+    monkeypatch.setattr("factcat_app.main._JOB_VERDICTS", {})
+    c.page.route("**/api/job_access", lambda route: None)
+    c.page.evaluate("jobAccess.state = 'ok'")
+    arrived = []
+
+    async def in_turn():
+        arrived.append(1)
+        later = 0.5 * (len(arrived) - 1)
+        await shut()
+        await asyncio.sleep(later)
+
+    hold(in_turn)
+    with c.page.expect_request("**/api/save"):
+        c.edit()
+    c.page.locator("#project").fill("denied-project")
+    c.reload()
+    c.page.wait_for_load_state("load")
+    stopped = _stop_own_reloads(c)
+    shut.open()
+    c.page.locator("#status.fail").wait_for()
+    text = c.page.locator("#status").inner_text()
+    assert text.startswith("Could not save Setup. This login cannot run queries in denied-project.")
+    assert stopped and c.blocked() is True and c.page.get_by_role("button", name="Reload", exact=True).is_visible()
+    assert load()["project"] == "synthetic-project" and str(load()["query_row_limit"]) == c.s.new
+
+
+def test_a_refusal_already_shown_is_not_said_again(changed):
+    c = changed("funnel")
+    c.page.click("#report-save")
+    _wait_state(c.page, "Saved ")
+    reports.save_current("funnel", {**MAPPING, "funnel_window_days": 14}, "Elsewhere", as_new=True)
+    c.edit()
+    c.says(reports.MOVED_ON, "fail")
+    c.reload()
+    _ready(c.page)
+    c.page.wait_for_timeout(1500)
+    assert c.page.input_value("#report-name") == "Elsewhere"
+    assert not c.page.locator("#status").is_visible() and c.s.errors == []
+
+
+def test_the_page_is_usable_only_when_both_waits_have_ended(changed, hold, shut, monkeypatch):
+    """A report page that waits for a settings save and for its own form."""
+    monkeypatch.setattr(saves, "ARRIVE_S", 0.3)
+    c = changed("funnel")
+    hold(shut)
+    c.edit()
+    c.page.evaluate("""() => sessionStorage.setItem("fcLeftSave", JSON.stringify(
+      {page: "gone", order: 1, boot: fcBoot, failed: "Could not save Setup."}))""")
+    c.reload()
+    c.says(CHECK_IT["setup"], "fail")
+    assert c.blocked() is True and c.page.evaluate("document.documentElement.style.cursor") == "progress"
+    shut.open()
+    c.shows_change()
+    assert KEPT["funnel"](load()) == "workspace_created" and c.s.errors == []
+
+
+# Every post of a form handed over, and whether it outlives its page.
+WATCH_SENDS = """(() => { const send = window.fetch; window.__sent = [];
+  window.fetch = (url, init) => {
+    if (init && String(init.body).includes('"page_left":true')) window.__sent.push([!!init.keepalive, init.body.length]);
+    return send(url, init); }; })()"""
+
+
+@pytest.mark.parametrize("screen", REPORTS)
+def test_leaving_by_the_menu_does_not_cancel_the_save(changed, monkeypatch, hold, shut, screen):
+    c = changed(screen)
+    c.page.add_init_script(WATCH_SENDS)
+    real = app_main._reports_call
+
+    async def only_the_waiting_page(request, action):
+        if request.url.path.endswith(f"/{screen}/save") and not (await request.json()).get(reports.PAGE_LEFT_KEY):
+            return HTMLResponse("gone", status_code=502)
+        return await real(request, action)
+
+    monkeypatch.setattr(app_main, "_reports_call", only_the_waiting_page)
+    c.edit()
+    hold(shut)
+    c.reload()
+    c.says(SAVING)
+    assert [alive for alive, _ in c.page.evaluate("window.__sent")] == [True]
+    c.page.click(".rail a[href='/preferences']")
+    c.page.wait_for_url("**/preferences")
+    assert KEPT[screen](load()) != "workspace_created"
+    shut.open()
+    for _ in range(50):
+        if KEPT[screen](load()) == "workspace_created":
+            break
+        c.page.wait_for_timeout(100)
+    assert KEPT[screen](load()) == "workspace_created"
+
+
+def test_a_form_too_large_for_keepalive_is_still_put_back(changed):
+    c = changed("funnel")
+    c.page.add_init_script(WATCH_SENDS)
+    c.edit()
+    # As the page leaves, its form is larger than a browser sends with keepalive.
+    c.page.evaluate("""() => { const put = sessionStorage.setItem.bind(sessionStorage);
+      Storage.prototype.setItem = function (key, value) {
+        if (key === "fcLeftForm") { const left = JSON.parse(value); if (left.form) left.form.padding = "x".repeat(70000); value = JSON.stringify(left); }
+        return put(key, value); }; }""")
+    c.page.route("**/api/funnel/save", lambda route: route.abort())
+    c.page.fill("#window_days", "21")
+    # The page's own reload would clear the list of sends.
+    c.page.route(c.url, lambda route: route.fallback(), times=1)
+    c.reload()
+    c.page.unroute("**/api/funnel/save")
+    c.page.wait_for_function("() => { const el = document.querySelector('#window_days'); return el && el.value === '21'; }")
+    assert str(load()["funnel_window_days"]) == "21"
+
+
+def test_setup_shows_no_check_that_has_not_started(changed, hold, shut, monkeypatch):
+    monkeypatch.setattr(saves, "ARRIVE_S", 1.6)
+    c = changed("setup")
+    c.page.route(re.compile("/api/(layout|write_access|job_access|managed|tables|datasets|columns)$"), lambda route: None)
+    hold(shut)
+    c.edit()
+    c.reload()
+    c.says(SAVING)
+    on = "() => [...document.querySelectorAll('.app .loading, .app .layout-checking')].filter(el => el.offsetParent).length"
+    assert c.page.evaluate(on) == 0
+    c.says(CHECK_IT["setup"])
+    assert c.page.evaluate(on) > 3  # asked now, and not answered
+
+
+@pytest.mark.parametrize("size", [(720, 450), (390, 800)])
+@pytest.mark.parametrize("screen", ("events", "setup"))
+def test_the_long_message_stays_inside_a_small_window(changed, hold, shut, screen, size):
+    c = changed(screen)
+    c.page.set_viewport_size({"width": size[0], "height": size[1]})
+    c.page.emulate_media(reduced_motion="reduce")
+    hold(shut)
+    c.edit()
+    c.reload()
+    c.says(STILL)
+    box = c.page.evaluate("""() => { const el = document.getElementById("status"), r = el.getBoundingClientRect();
+      const mark = getComputedStyle(el, "::before");
+      return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, cut: el.scrollWidth > el.clientWidth,
+              mark: [parseFloat(mark.width), parseFloat(mark.height)], turn: mark.animationDuration,
+              rail: document.querySelector(".rail").getBoundingClientRect().right}; }""")
+    assert box["rail"] <= box["left"] and box["right"] <= size[0] and box["top"] >= 0 and box["bottom"] <= size[1] and not box["cut"]
+    assert box["mark"][0] == box["mark"][1] > 0 and box["turn"] == "1.2s", box

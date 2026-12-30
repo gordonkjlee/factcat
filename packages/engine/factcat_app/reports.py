@@ -67,12 +67,16 @@ TURN_KEY = "page_turn"
 PAGE_KEY = "page_id"
 PAGE_ORDER_KEY = "page_order"
 PAGE_LEFT_KEY = "page_left"
+# Why its last save was refused, as that page already said.
+PAGE_TOLD_KEY = "page_told"
 # The pages this one replaced whose saves may still be on the way.
 PAGE_BEFORE_KEY = "page_before"
 MOVED_ON = (
     "Another tab opened a different report here, so changes in this tab are kept only when you press Save. "
     "Reload the page to see the other report."
 )
+# The same on a page reloaded since, which shows the other report and not that change.
+NOT_KEPT = "Another tab opened a different report here, so your last change was not kept."
 CHANGED_ELSEWHERE = (
     "This report was changed or deleted in another tab, so it was not saved. "
     "Use Save as new report to keep what is on this page."
@@ -731,7 +735,8 @@ def keep_working_copy(kind: str, form: dict[str, Any]) -> dict[str, Any]:
             open_id = state(kind)["id"]
             if _left_behind(kind, form, open_id):
                 late = _changed_elsewhere(_read(), kind, str(form[SHOWN_KEY]), form)
-                raise ReportsError(CHANGED_ELSEWHERE if late else MOVED_ON)
+                told = form.get(PAGE_LEFT_KEY) is not True or form.get(PAGE_TOLD_KEY) == MOVED_ON
+                raise ReportsError(CHANGED_ELSEWHERE if late else MOVED_ON if told else NOT_KEPT)
         _save_mapping({key: form[key] for key in REPORT_KEYS[kind] if form.get(key) is not None})
         _saved_from(str(form.get(PAGE_KEY) or ""), _place(form))
         for one in _pages_before(form):

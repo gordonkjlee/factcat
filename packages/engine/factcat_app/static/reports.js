@@ -359,14 +359,17 @@ function fcReportStrip(opts) {
     ++sending;
     const sent = { ...form, ...about(), page_order: ++order };
     try {
-      return await post(opts.saveUrl, sent, init).catch((err) => {
-        // A browser refuses to send a large body with keepalive.
-        if (!(err instanceof TypeError) || !init || !init.keepalive) throw err;
-        return post(opts.saveUrl, sent);
-      });
+      return await (init && init.keepalive ? lasting(sent) : post(opts.saveUrl, sent, init));
     } finally {
       --sending;
     }
+  }
+  // Outlives the page that sends it. A browser refuses to send a large body so.
+  function lasting(sent) {
+    return post(opts.saveUrl, sent, { keepalive: true }).catch((err) => {
+      if (!(err instanceof TypeError)) throw err;
+      return post(opts.saveUrl, sent);
+    });
   }
   // The server may have ended this page's saves: carry on as another page that follows it.
   function renew() {
@@ -383,28 +386,28 @@ function fcReportStrip(opts) {
   // Until the handed-over form is in, this page shows the one before it: an edit made
   // now would write that back, so nothing can be used until the answer.
   async function putBack(left) {
-    const app = document.querySelector(".app");
-    outdated = app.inert = true;
+    outdated = true;
+    fcBlock("form", true);
     if (!left.form) {
       fcDropLeft();
-      return location.reload();
+      return fcReadAgain();
     }
-    document.documentElement.style.cursor = "progress";
     let data = null;
     try {
-      data = await post(opts.saveUrl, {
-        ...left.form, shown_report: left.report, page_turn: left.turn, page_id: left.page, page_before: pageBefore, page_left: true,
+      data = await lasting({
+        ...left.form, shown_report: left.report, page_turn: left.turn, page_id: left.page, page_before: pageBefore,
+        page_left: true, page_told: left.refusal,
       });
     } catch (err) {
       /* no answer, or this page is being reloaded too: the next reload sends it again */
     }
     if (data) fcDropLeft();
-    if (data && data.ok) return location.reload();
+    if (data && data.ok) return fcReadAgain();
     // Of another report, once something else was opened: its Save must not count as an older one of this.
     if (fcSameTurn(left.turn, turn, following(left.page))) pageBefore = following(left.page);
-    outdated = app.inert = false;
-    document.documentElement.style.cursor = "";
-    if (!data || data.error !== left.refusal) fcReportFail(data);
+    outdated = false;
+    fcBlock("form", false);
+    if (!data || data.error !== left.refusal) fcReportFail(data || { error: FC_NO_ANSWER });
     // Nothing here was edited, so checking it must not save it over the form still handed over.
     kept = JSON.stringify(keepable());
     check();
