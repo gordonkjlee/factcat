@@ -221,11 +221,15 @@ def test_a_stopped_reload_says_how_to_go_on(changed, hold, shut, screen):
     c.says(SAVING)
     stopped, before = _stop_own_reloads(c), len(c.heard)
     shut.open()
+    for _ in range(200):
+        if stopped:
+            break
+        c.page.wait_for_timeout(20)
+    c.page.evaluate("twelveSeconds()")  # saved: the second message must not come any more
     c.says(SAVED, "saved")
     assert stopped and [text for text, _ in c.heard[before:] if text] == [SAVED]
     # Still the old form, so still blocked, but nothing is running any more.
     assert c.blocked() is True and c.page.evaluate("document.documentElement.style.cursor") == ""
-    c.page.evaluate("twelveSeconds()")
     c.page.wait_for_timeout(300)
     assert c.heard[-1][0] == SAVED
     assert ("button", "Reload") in c.tree()
