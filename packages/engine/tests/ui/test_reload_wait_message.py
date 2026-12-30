@@ -59,10 +59,16 @@ CHECK_IT = {
 }
 
 # Tells the test each message as it appears on a page that waits, and how long after the page was blocked.
-# With ``soon``, a wait of 12 s is over in 3.
+# ``twelveSeconds()`` ends a wait of 12 s that is still running.
 LISTEN = """(() => {
-  const real = window.setTimeout;
-  window.setTimeout = (run, ms, ...more) => real(run, SOON && ms === 12000 ? 3000 : ms, ...more);
+  const start = window.setTimeout, clear = window.clearTimeout, long = new Map();
+  window.setTimeout = (run, ms, ...more) => {
+    const id = start(run, ms, ...more);
+    if (ms === 12000) long.set(id, run);
+    return id;
+  };
+  window.clearTimeout = (id) => { long.delete(id); clear(id); };
+  window.twelveSeconds = () => long.forEach((run, id) => { window.clearTimeout(id); run(); });
   let since = 0, last = "";
   // From the moment it is blocked, not the next frame: that one comes late on a busy PC.
   const inert = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "inert");
@@ -101,7 +107,7 @@ def hold(monkeypatch):
 class Changed:
     """A screen with a change made on it, and what it says from its next reload on."""
 
-    def __init__(self, new_page, base_url, monkeypatch, screen, soon=True):
+    def __init__(self, new_page, base_url, monkeypatch, screen):
         self.screen, self.heard = screen, []
         if screen in REPORTS:
             monkeypatch.setattr("factcat_app.main.connect", lambda kind, **kw: _Fake(kind))
@@ -112,7 +118,7 @@ class Changed:
             self.field = self.s.field
         self.page, self.url = self.s.page, self.s.url
         self.page.expose_function("heard", lambda text, ms: self.heard.append((text, ms)))
-        self.page.add_init_script(LISTEN.replace("SOON", "true" if soon else "false"))
+        self.page.add_init_script(LISTEN)
 
     def edit(self):
         if self.screen in REPORTS:
@@ -124,6 +130,8 @@ class Changed:
         self.page.reload(wait_until="commit")
 
     def says(self, text, kind=None):
+        if text == STILL:
+            self.page.evaluate("twelveSeconds()")
         self.page.wait_for_function(
             "text => { const el = document.getElementById('status'); return el && el.classList.contains('show')"
             " && el.firstChild.data === text; }", arg=text)
@@ -147,7 +155,7 @@ class Changed:
 
 @pytest.fixture()
 def changed(new_page, base_url, monkeypatch):
-    return lambda screen, soon=True: Changed(new_page, base_url, monkeypatch, screen, soon)
+    return lambda screen: Changed(new_page, base_url, monkeypatch, screen)
 
 
 @pytest.mark.parametrize("screen", SCREENS)
@@ -166,7 +174,7 @@ def test_a_page_that_waits_says_so_and_is_heard(changed, hold, shut, screen):
         assert not {role for role, _ in tree} & {"combobox", "checkbox", "main"}
         assert ("link", "Reports") in tree
     assert [text for text, _ in c.heard] == [SAVING, STILL]
-    assert c.heard[0][1] > 990 and c.heard[1][1] > 2990, c.heard
+    assert c.heard[0][1] > 990, c.heard
     shut.open()
     c.shows_change()
     c.page.wait_for_timeout(300)
@@ -174,8 +182,8 @@ def test_a_page_that_waits_says_so_and_is_heard(changed, hold, shut, screen):
 
 
 def test_the_second_message_comes_after_twelve_seconds(changed, hold, shut):
-    """The other tests shorten this wait."""
-    c = changed("preferences", soon=False)
+    """The other tests end this wait themselves."""
+    c = changed("preferences")
     hold(shut)
     c.edit()
     c.reload()
@@ -191,8 +199,10 @@ def test_a_normal_reload_says_nothing(changed, screen):
     c.reload()
     c.shows_change()
     c.page.wait_for_timeout(1300)
-    ours = {SAVING, STILL, SAVED, NO_ANSWER}
-    assert not ours & {text for text, _ in c.heard} and c.s.errors == []
+    # On a slow PC the save itself may take over a second, and then it is right to say so.
+    early = {text for text, ms in c.heard if ms < 990 or text not in (SAVING, STILL)}
+    assert not early & {SAVING, STILL, SAVED, NO_ANSWER} and c.s.errors == []
+    assert c.page.text_content("#status") not in (SAVING, STILL) or not c.page.locator("#status").is_visible()
 
 
 def _stop_own_reloads(c):
@@ -215,7 +225,8 @@ def test_a_stopped_reload_says_how_to_go_on(changed, hold, shut, screen):
     assert stopped and [text for text, _ in c.heard[before:] if text] == [SAVED]
     # Still the old form, so still blocked, but nothing is running any more.
     assert c.blocked() is True and c.page.evaluate("document.documentElement.style.cursor") == ""
-    c.page.wait_for_timeout(3500)  # past the second message's time
+    c.page.evaluate("twelveSeconds()")
+    c.page.wait_for_timeout(300)
     assert c.heard[-1][0] == SAVED
     assert ("button", "Reload") in c.tree()
     c.page.unroute(c.url)
@@ -385,12 +396,15 @@ def test_a_load_stopped_half_way_says_how_to_go_on(new_page, base_url, left, tex
             pass
 
         def do_GET(self):
+            if self.path == "/":
+                loads.append(1)
+                if len(loads) > 1:
+                    asked.wait(20)  # the page's own reload may slip past the stop: it stays on its way
             self.send_response(200)
             self.send_header("Content-Type", "text/javascript" if self.path == "/save.js" else "text/html")
             self.end_headers()
             if self.path != "/":
                 return self.wfile.write(script if self.path == "/save.js" else b"<p>first")
-            loads.append(1)
             self.wfile.write(b'<html data-saves="b:1"><div id="status" hidden></div><div class="app">'
                              b'<script src="/save.js"></script>' + b"x" * 2000)
             self.wfile.flush()
@@ -400,7 +414,7 @@ def test_a_load_stopped_half_way_says_how_to_go_on(new_page, base_url, left, tex
         def do_POST(self):
             over.wait(20)  # the save has not ended
 
-    over = threading.Event()
+    over, asked = threading.Event(), threading.Event()
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Half)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -413,17 +427,23 @@ def test_a_load_stopped_half_way_says_how_to_go_on(new_page, base_url, left, tex
         assert len(loads) == 1 and page.evaluate("document.readyState") == "loading"
         page.context.new_cdp_session(page).send("Page.stopLoading")
         page.wait_for_function("text => document.getElementById('status').textContent.startsWith(text)", arg=text, timeout=8000)
-        assert page.evaluate("document.querySelector('.app').inert") is True and len(loads) == 1
-        page.get_by_role("button", name="Reload", exact=True).click()
-        for _ in range(60):
-            if len(loads) > 1:
+        page.wait_for_timeout(200)
+        assert page.evaluate("document.querySelector('.app').inert") is True
+        assert page.evaluate("document.documentElement.style.cursor") == ""
+        page.evaluate("window.old = true")
+        before = len(loads)
+        page.get_by_role("button", name="Reload", exact=True).click(no_wait_after=True)
+        for _ in range(200):
+            if len(loads) > before:
                 break
             page.wait_for_timeout(50)
-        assert len(loads) == 2
+        assert len(loads) > before
+        asked.set()
         # Asked again on the next page: that one must still know what it waits for.
-        assert page.evaluate("sessionStorage.getItem('fcLeftSave')") is not None
+        page.wait_for_function("() => !window.old && sessionStorage.getItem('fcLeftSave') !== null")
     finally:
         over.set()
+        asked.set()
         server.shutdown()
         server.server_close()
 
@@ -682,6 +702,7 @@ def test_the_long_message_stays_inside_a_small_window(changed, hold, shut, scree
     hold(shut)
     c.edit()
     c.reload()
+    c.says(SAVING)
     c.says(STILL)
     box = c.page.evaluate("""() => { const el = document.getElementById("status"), r = el.getBoundingClientRect();
       const mark = getComputedStyle(el, "::before");

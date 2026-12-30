@@ -47,7 +47,7 @@ const FC_WAIT_SAYS = [
 const FC_RELOAD_MS = 3000;
 // The one owner of a page that cannot be used yet. `who` waits: a report page can wait for
 // a settings save and for its own form at once, and is usable when both have ended.
-const fcWaits = { who: new Set(), timers: [], said: false, over: false };
+const fcWaits = { who: new Set(), timers: [], said: false, over: false, stuck: false };
 function fcBlock(who, on) {
   const app = document.querySelector(".app");
   if (!app) return;
@@ -56,7 +56,7 @@ function fcBlock(who, on) {
   else fcWaits.who.delete(who);
   const blocked = fcWaits.who.size > 0;
   app.inert = blocked;
-  document.documentElement.style.cursor = blocked ? "progress" : "";
+  document.documentElement.style.cursor = blocked && !fcWaits.stuck ? "progress" : "";
   if (blocked && !was && !fcWaits.over) {
     fcWaits.timers = FC_WAIT_SAYS.map(([ms, text]) => setTimeout(() => {
       fcWaits.said = true;
@@ -88,7 +88,7 @@ async function fcReadAgain(failed) {
 }
 // Nothing more comes by itself, and the page stays blocked: say how to go on.
 function fcStuck(failed) {
-  fcWaits.over = true;
+  fcWaits.over = fcWaits.stuck = true;
   fcWaitSaid();
   document.documentElement.style.cursor = "";
   fcFailStays = false; // an older failure must not hide the way on
