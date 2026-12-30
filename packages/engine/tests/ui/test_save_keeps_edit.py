@@ -28,7 +28,7 @@ from factcat_app.config import load
 
 from .combo import pick
 from .test_reload_keeps_edit import KEPT, PICK, SCREENS, _open, _ready, _reload, _shows, fake_warehouse  # noqa: F401
-from .test_reports import _said, _stored, _wait_state
+from .test_reports import _said, _settle, _stored, _wait_state
 from .test_run_keeps_edit import EDIT, FIRST, _no_timers, _until, hold  # noqa: F401
 
 pytestmark = pytest.mark.ui
@@ -196,6 +196,7 @@ def test_a_change_and_back_does_not_move_a_tab_to_another_report(new_page, base_
     assert page.input_value("#report-name") == "Mine"
     assert page.text_content("#report-state").startswith("Saved ")
     pick(page, PICK[screen], EDIT)
+    _settle(page)
     _said(page, reports.MOVED_ON)
     assert page.input_value("#report-name") == "Mine"
     assert {key: load()[key] for key in config.REPORT_KEYS[screen]} == before
@@ -274,6 +275,7 @@ def test_new_after_a_reload_during_the_first_save_is_about_no_report(new_page, b
     assert KEPT[screen](load()) == EDIT and not load()[config.OPEN_REPORT_KEYS[screen]]
     pick(page, PICK[screen], LATER)
     _kept(page, screen, LATER)
+    _settle(page)
     _wait_state(page, "Not saved")
     assert page.input_value("#report-name") != "Mine"
     assert _saved(screen) == {"Mine": FIRST} and s.errors == []
@@ -294,6 +296,7 @@ def test_an_edit_after_a_reload_during_save_as_new_is_kept(new_page, base_url, h
     _until(page, lambda: len(_stored()) == 2, "Save was never written")
     pick(page, PICK["funnel"], EDIT)
     _kept(page, "funnel", EDIT)
+    _wait_state(page, "Unsaved changes")
     assert page.input_value("#report-name") == "Mine"
     assert _saved("funnel") == {"Mine": FIRST, "Mine (copy)": FIRST} and s.errors == []
 

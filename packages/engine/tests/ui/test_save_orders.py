@@ -28,7 +28,7 @@ from factcat_app.config import load
 from .combo import pick
 from .conftest import another_tab
 from .test_reload_keeps_edit import KEPT, PICK, SCREENS, _open, _ready, _reload, _shows, fake_warehouse  # noqa: F401
-from .test_reports import _said, _stored, _wait_state
+from .test_reports import _said, _settle, _stored, _wait_state
 from .test_run_keeps_edit import EDIT, FIRST, _until, hold  # noqa: F401
 from .test_save_keeps_edit import LATER, _elsewhere, _kept, _opened_before, _save_as_mine, _saved
 
@@ -43,6 +43,11 @@ def _menu(page, action):
 
 def _working(screen):
     return {key: load()[key] for key in (*config.REPORT_KEYS[screen], config.OPEN_REPORT_KEYS[screen])}
+
+
+def _named(page, name):
+    """The answer to the edit has reached the page, a moment after the file has the edit."""
+    page.wait_for_function("(n) => document.getElementById('report-name').value === n", arg=name)
 
 
 def _start_with_elsewhere(new_page, base_url, screen, first):
@@ -126,7 +131,8 @@ def test_a_save_that_lands_after_new_was_saved_too_keeps_both(new_page, base_url
     _until(page, lambda: _saved(screen) == {"After": EDIT, "Mine": FIRST}, "Save was never written")
     pick(page, PICK[screen], LATER)
     _kept(page, screen, LATER)
-    assert page.input_value("#report-name") == "After" and s.errors == []
+    _named(page, "After")
+    assert s.errors == []
 
 
 ACTIONS = ["save", "save-as", "new", "revert", "delete"]
@@ -169,6 +175,7 @@ def test_the_next_action_waits_for_the_save(new_page, base_url, hold, shut, scre
     # Whatever it shows now, the next edit is kept.
     pick(page, PICK[screen], EDIT if action not in ("revert", "delete") else FIRST)
     _kept(page, screen, EDIT if action not in ("revert", "delete") else FIRST)
+    _settle(page)
     assert "fail" not in (page.get_attribute("#status", "class") or "") and s.errors == []
 
 
@@ -285,7 +292,8 @@ def test_two_first_saves_on_their_way_make_one_report(new_page, base_url, hold, 
     page.wait_for_timeout(300)
     pick(page, PICK["funnel"], EDIT)
     _kept(page, "funnel", EDIT)
-    assert len(_stored()) == 1 and page.input_value("#report-name") == "Mine"
+    _named(page, "Mine")
+    assert len(_stored()) == 1
     assert "fail" not in (page.get_attribute("#status", "class") or "") and s.errors == []
 
 
@@ -300,6 +308,7 @@ def test_a_report_deleted_and_undone_is_not_written_by_the_next_save(new_page, b
     _kept(page, screen, LATER)
     page.get_by_role("button", name="Undo").click()
     _until(page, lambda: "Mine" in _saved(screen), "never undone")
+    _settle(page)
     assert page.inner_text("#report-state") == "Not saved"
     reports.open_report(next(r["id"] for r in _stored() if r["name"] == "Elsewhere"), force=True)
     other = _working(screen)
