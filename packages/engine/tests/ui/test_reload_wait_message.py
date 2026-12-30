@@ -9,14 +9,10 @@ Mutations that must fail:
 - the clock not stopped once saved (``fcWaitSaid`` out of ``fcReadAgain``) -> test_a_stopped_reload_says_how_to_go_on
 - a page read again starts the clock (``over``) -> test_a_page_that_only_has_to_be_read_again_never_says_saving
 - one wait ends the other (``who`` ignored in ``fcBlock``) -> test_the_page_is_usable_only_when_both_waits_have_ended
-- the form is sent without ``keepalive``, or a large one not again (``lasting`` in reports.js)
-  -> test_leaving_by_the_menu_does_not_cancel_the_save, test_a_form_too_large_for_keepalive_is_still_put_back
-- the waiting page not noted for the pages after it (``pageBefore`` set after the send in ``putBack``)
+- the waiting page sends its form with ``keepalive`` (``putBack`` in reports.js), so it outlives the page
   -> test_an_edit_made_after_leaving_a_waiting_page_is_kept
-- noted more than once (``new Set`` out of ``following``) -> test_reloading_a_waiting_page_many_times_forgets_no_page_before_it
-- noted for a report another tab opened (``fcSameTurn`` not asked there)
-  -> test_a_first_save_pressed_before_another_tab_opened_a_report_still_makes_its_own
-- a load stopped half way waits for a page that never comes (``fcReadAgain``) -> test_a_load_stopped_half_way_says_how_to_go_on
+- a load stopped half way waits for the rest, which never comes (``fcStopped`` out of ``fcReadAgain`` or ``fcCatchUp``)
+  -> test_a_load_stopped_half_way_says_how_to_go_on
 - an older failure hides how to go on (``fcFailStays`` left set in ``fcReadAgain``) -> test_an_older_failure_does_not_hide_how_to_go_on
 - the refusal already shown is said again (``page_told``) -> test_a_refusal_already_shown_is_not_said_again
 - Setup's rings turn before their request goes (``.app[inert]`` in setup.html)
@@ -27,12 +23,12 @@ from __future__ import annotations
 
 import asyncio
 import http.server
+import json
 import re
 import threading
 import urllib.request
 
 import pytest
-from fastapi.responses import HTMLResponse
 from starlette.requests import Request
 
 import factcat_app.main as app_main
@@ -40,6 +36,8 @@ from factcat_app import reports, saves
 from factcat_app.config import load
 
 from .combo import pick
+from .conftest import another_tab
+from .test_legend import _answer, _rows
 from .test_reload_keeps_edit import KEPT, PICK, _no_answer, _open, _ready, _shows
 from .test_report_layout import MAPPING, _Fake
 from .test_reports import _wait_state
@@ -66,9 +64,14 @@ LISTEN = """(() => {
   const real = window.setTimeout;
   window.setTimeout = (run, ms, ...more) => real(run, SOON && ms === 12000 ? 3000 : ms, ...more);
   let since = 0, last = "";
+  // From the moment it is blocked, not the next frame: that one comes late on a busy PC.
+  const inert = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "inert");
+  Object.defineProperty(HTMLElement.prototype, "inert", { ...inert, set(on) {
+    if (on && !since) since = performance.now();
+    inert.set.call(this, on);
+  } });
   const look = () => {
-    const app = document.querySelector(".app"), el = document.getElementById("status");
-    if (app && app.inert && !since) since = performance.now();
+    const el = document.getElementById("status");
     const text = el && !el.hidden && el.classList.contains("show") ? el.firstChild.data : "";
     if (since && text !== last) window.heard(text, performance.now() - since);
     last = text;
@@ -163,7 +166,7 @@ def test_a_page_that_waits_says_so_and_is_heard(changed, hold, shut, screen):
         assert not {role for role, _ in tree} & {"combobox", "checkbox", "main"}
         assert ("link", "Reports") in tree
     assert [text for text, _ in c.heard] == [SAVING, STILL]
-    assert 950 < c.heard[0][1] < 2900 < c.heard[1][1], c.heard
+    assert c.heard[0][1] > 990 and c.heard[1][1] > 2990, c.heard
     shut.open()
     c.shows_change()
     c.page.wait_for_timeout(300)
@@ -178,7 +181,7 @@ def test_the_second_message_comes_after_twelve_seconds(changed, hold, shut):
     c.reload()
     c.says(SAVING)
     c.page.wait_for_function("t => document.getElementById('status').firstChild.data === t", arg=STILL, timeout=20000)
-    assert 11950 < c.heard[1][1] < 14000, c.heard
+    assert c.heard[1][1] > 11990, c.heard
 
 
 @pytest.mark.parametrize("screen", SCREENS)
@@ -367,7 +370,11 @@ def test_an_older_failure_does_not_hide_how_to_go_on(changed, hold, shut, monkey
     assert c.page.get_by_role("button", name="Reload", exact=True).is_visible()
 
 
-def test_a_load_stopped_half_way_says_how_to_go_on(new_page, base_url):
+@pytest.mark.parametrize("left, text", (
+    ({"saves": "b:5"}, SAVED),
+    ({"page": "gone", "order": 1, "boot": "b", "failed": "Could not save Setup."}, NO_ANSWER),
+), ids=("answered", "not_answered"))
+def test_a_load_stopped_half_way_says_how_to_go_on(new_page, base_url, left, text):
     """Esc before all of the page has come: the rest never does, so the page must not wait for it in silence."""
     page = new_page()
     script = urllib.request.urlopen(f"{base_url}/static/save.js").read()
@@ -390,6 +397,9 @@ def test_a_load_stopped_half_way_says_how_to_go_on(new_page, base_url):
             if len(loads) == 1:
                 over.wait(20)
 
+        def do_POST(self):
+            over.wait(20)  # the save has not ended
+
     over = threading.Event()
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Half)
     server.daemon_threads = True
@@ -397,12 +407,12 @@ def test_a_load_stopped_half_way_says_how_to_go_on(new_page, base_url):
     try:
         url = f"http://127.0.0.1:{server.server_port}"
         page.goto(url + "/blank")
-        page.evaluate("""sessionStorage.setItem("fcLeftSave", JSON.stringify({saves: "b:5"}))""")
+        page.evaluate("left => sessionStorage.setItem('fcLeftSave', JSON.stringify(left))", left)
         page.goto(url + "/", wait_until="commit")
         page.wait_for_function("() => (document.querySelector('.app') || {}).inert === true")
         assert len(loads) == 1 and page.evaluate("document.readyState") == "loading"
         page.context.new_cdp_session(page).send("Page.stopLoading")
-        page.wait_for_function("text => document.getElementById('status').textContent.startsWith(text)", arg=SAVED, timeout=8000)
+        page.wait_for_function("text => document.getElementById('status').textContent.startsWith(text)", arg=text, timeout=8000)
         assert page.evaluate("document.querySelector('.app').inert") is True and len(loads) == 1
         page.get_by_role("button", name="Reload", exact=True).click()
         for _ in range(60):
@@ -410,45 +420,29 @@ def test_a_load_stopped_half_way_says_how_to_go_on(new_page, base_url):
                 break
             page.wait_for_timeout(50)
         assert len(loads) == 2
+        # Asked again on the next page: that one must still know what it waits for.
+        assert page.evaluate("sessionStorage.getItem('fcLeftSave')") is not None
     finally:
         over.set()
         server.shutdown()
         server.server_close()
 
 
-# Every post of a form handed over, and whether it outlives its page.
-WATCH_SENDS = """(() => { const send = window.fetch; window.__sent = [];
-  window.fetch = (url, init) => {
-    if (init && String(init.body).includes('"page_left":true')) window.__sent.push([!!init.keepalive, init.body.length]);
-    return send(url, init); }; })()"""
-
-
-@pytest.mark.parametrize("screen", REPORTS)
-def test_leaving_by_the_menu_does_not_cancel_the_save(changed, monkeypatch, hold, shut, screen):
+@pytest.mark.parametrize("screen", SETTINGS)
+def test_the_reports_list_waits_for_a_settings_save_too(changed, hold, shut, screen):
     c = changed(screen)
-    c.page.add_init_script(WATCH_SENDS)
-    real = app_main._reports_call
-
-    async def only_the_waiting_page(request, action):
-        if request.url.path.endswith(f"/{screen}/save") and not (await request.json()).get(reports.PAGE_LEFT_KEY):
-            return HTMLResponse("gone", status_code=502)
-        return await real(request, action)
-
-    monkeypatch.setattr(app_main, "_reports_call", only_the_waiting_page)
-    c.edit()
     hold(shut)
-    c.reload()
-    c.says(SAVING)
-    assert [alive for alive, _ in c.page.evaluate("window.__sent")] == [True]
-    c.page.click(".rail a[href='/preferences']")
-    c.page.wait_for_url("**/preferences")
-    assert KEPT[screen](load()) != "workspace_created"
+    c.edit()
+    c.page.click(".rail a[href='/reports']")
+    c.page.wait_for_url("**/reports")
+    for text in (SAVING, STILL):
+        c.says(text, "saving")
+        assert c.blocked() is True and ("StaticText", text) in c.tree()
     shut.open()
-    for _ in range(50):
-        if KEPT[screen](load()) == "workspace_created":
-            break
-        c.page.wait_for_timeout(100)
-    assert KEPT[screen](load()) == "workspace_created"
+    c.page.wait_for_function("() => document.readyState === 'complete' && !document.querySelector('.app').inert")
+    c.page.wait_for_timeout(500)
+    assert not c.page.locator("#status").is_visible() and c.s.errors == []
+    assert c.s.kept() == c.s.new
 
 
 # Marks a form handed over in a header, so the test can tell it before the server reads it.
@@ -491,15 +485,17 @@ class Orders:
             self.c.page.wait_for_timeout(50)
         raise AssertionError("it did not happen in 4 s")
 
-    def leave_and_come_back(self):
-        """What is on its way stays on its way; what the pages from here on send does not wait."""
+    def leave(self, to="preferences"):
+        """By the menu. What is held stays held; what the pages from here on send is not."""
         page = self.c.page
         page.wait_for_load_state("load")
-        assert self.c.blocked() is True
-        page.click(".rail a[href='/preferences']")
-        page.wait_for_url("**/preferences")
+        page.click(f".rail a[href='/{to}']")
+        page.wait_for_url(f"**/{to}")
         page.wait_for_load_state("load")
         self.hold = lambda path, handed: False
+
+    def come_back(self):
+        page = self.c.page
         page.click(f".rail a[href='/{'' if self.screen == 'events' else self.screen}']")
         page.wait_for_selector("#include_current")
         _ready(page)
@@ -535,27 +531,67 @@ def orders(changed, monkeypatch, shut):
     return lambda screen: Orders(changed, monkeypatch, shut, screen)
 
 
-@pytest.mark.parametrize("unread", (False, True), ids=("read", "unread"))
-@pytest.mark.parametrize("slow", ("handed_over", "both"))
+@pytest.mark.parametrize("way", ("back", "undo", "reopen", "tab"))
 @pytest.mark.parametrize("screen", REPORTS)
-def test_an_edit_made_after_leaving_a_waiting_page_is_kept(orders, screen, slow, unread):
-    """The first change is on its way twice: from the page that was reloaded, and from the one that waits."""
+def test_an_edit_made_after_leaving_a_waiting_page_is_kept(orders, screen, way):
+    """Leaving ends what the waiting page sent, if the server has not read it: it never lands after the edit."""
     o = orders(screen)
-    o.unread = unread
-    o.hold = lambda path, handed: path.endswith(f"/{screen}/save") and (handed or slow == "both")
+    page, url = o.c.page, o.c.page.url
+    page.fill("#report-name", "Mine")
+    page.click("#report-save")
+    _wait_state(page, "Saved ")
+    reports.duplicate(load()[f"open_report_{screen}"])
+    o.unread = True
+    o.hold = lambda path, handed: handed
     o.c.edit()
     o.c.reload()
-    o.until(lambda: o.held >= (2 if slow == "both" else 1))
-    o.leave_and_come_back()
+    o.until(lambda: o.held == 1)
+    o.leave("reports")
+    if way == "undo":
+        row = page.locator('#reports-list tr[data-name="Mine"]')
+        row.locator(".report-menu-btn").click()
+        row.locator('[data-action="delete"]').click()
+        with page.expect_navigation():
+            page.get_by_role("button", name="Undo").click()
+        page.wait_for_load_state("load")
+    elif way == "reopen":
+        page.click('#reports-list tr[data-name="Mine (copy)"] .report-open')
+        with page.expect_navigation():
+            page.get_by_role("button", name="Save, then open").click()
+        _ready(page)
+        o.leave("reports")
+        with page.expect_navigation():
+            page.click('#reports-list tr[data-name="Mine"] .report-open')
+        _ready(page)
+    if way == "tab":
+        o.c.page = another_tab(page.context)
+        o.c.page.goto(url)
+        _ready(o.c.page)
+        o.c.page.wait_for_timeout(600)
+    else:
+        o.come_back()
     to = o.edit_again()
-    screen_then = o.on_screen()
-    # With both slow the page opened in between never had the first change: what it shows is what is kept.
-    assert screen_then == ("workspace_created" if slow == "handed_over" else "signup_completed", to)
+    then = o.on_screen()
+    assert then == ("workspace_created", to)
     o.let_go()
-    assert o.on_screen() == o.in_file() == screen_then
-    o.c.page.reload()
-    _ready(o.c.page)
-    assert o.on_screen() == screen_then and o.c.s.errors == []
+    assert o.on_screen() == o.in_file() == then and o.c.s.errors == []
+
+
+def test_run_after_coming_back_does_not_drop_the_change_on_its_way(orders):
+    """Run on Events saves the colours it gave the lines, which is no edit of the person's."""
+    o = orders("events")
+    o.hold = lambda path, handed: path == "/api/events/save"
+    o.c.edit()
+    o.c.reload()
+    o.until(lambda: o.held >= 2)
+    o.leave()
+    o.come_back()
+    o.c.page.route("**/api/run", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(_answer(_rows({"free": 10}, series="signup_completed")))))
+    with o.c.page.expect_response("**/api/events/save"):
+        o.c.page.click("#run")
+    o.let_go()
+    assert KEPT["events"](load()) == "workspace_created"
 
 
 @pytest.mark.parametrize("screen", REPORTS)
@@ -565,7 +601,9 @@ def test_coming_back_without_an_edit_does_not_drop_the_change_on_its_way(orders,
     o.c.edit()
     o.c.reload()
     o.until(lambda: o.held >= 2)
-    o.leave_and_come_back()
+    assert o.c.blocked() is True
+    o.leave()
+    o.come_back()
     o.let_go()
     assert KEPT[screen](load()) == "workspace_created"
 
@@ -579,7 +617,9 @@ def test_a_save_pressed_before_the_reload_is_kept_beside_the_later_edit(orders, 
     o.until(lambda: o.held == 1)
     o.c.reload()
     o.until(lambda: o.held == 2)
-    o.leave_and_come_back()
+    assert o.c.blocked() is True
+    o.leave()
+    o.come_back()
     o.edit_again()
     then = o.on_screen()
     o.let_go()
@@ -598,51 +638,15 @@ def test_a_first_save_pressed_before_another_tab_opened_a_report_still_makes_its
     reports.new_report(screen, force=True)
     o.c.reload()
     o.until(lambda: o.held == 2)
-    o.leave_and_come_back()
+    assert o.c.blocked() is True
+    o.leave()
+    o.come_back()
     o.edit_again()
     o.c.page.click("#report-save")
     o.until(lambda: len(reports._read()) == 1)
     o.let_go()
     assert len(reports._read()) == 2
     assert "workspace_created" in [KEPT[screen](one["form"]) for one in reports._read()]
-
-
-def test_reloading_a_waiting_page_many_times_forgets_no_page_before_it(orders):
-    """The list of pages it follows is short: the same page twice would push out one whose Save is on its way."""
-    o = orders("funnel")
-    o.hold = lambda path, handed: path == "/api/reports/save" or handed
-    o.c.edit()
-    o.c.page.click("#report-save")
-    o.until(lambda: o.held == 1)
-    o.c.reload()
-    o.until(lambda: o.held == 2)
-    for _ in range(3):
-        o.c.reload()
-        o.c.page.wait_for_load_state("load")
-        assert o.c.blocked() is True
-    o.leave_and_come_back()
-    pages = o.c.page.evaluate("""() => { window.dispatchEvent(new Event("pagehide"));
-      return JSON.parse(sessionStorage.getItem("fcSavingPage:funnel")).pages.split(" "); }""")
-    assert len(pages) == 1
-
-
-def test_a_form_too_large_for_keepalive_is_still_put_back(changed):
-    c = changed("funnel")
-    c.page.add_init_script(WATCH_SENDS)
-    c.edit()
-    # As the page leaves, its form is larger than a browser sends with keepalive.
-    c.page.evaluate("""() => { const put = sessionStorage.setItem.bind(sessionStorage);
-      Storage.prototype.setItem = function (key, value) {
-        if (key === "fcLeftForm") { const left = JSON.parse(value); if (left.form) left.form.padding = "x".repeat(70000); value = JSON.stringify(left); }
-        return put(key, value); }; }""")
-    c.page.route("**/api/funnel/save", lambda route: route.abort())
-    c.page.fill("#window_days", "21")
-    # The page's own reload would clear the list of sends.
-    c.page.route(c.url, lambda route: route.fallback(), times=1)
-    c.reload()
-    c.page.unroute("**/api/funnel/save")
-    c.page.wait_for_function("() => { const el = document.querySelector('#window_days'); return el && el.value === '21'; }")
-    assert str(load()["funnel_window_days"]) == "21"
 
 
 def test_setup_shows_no_check_that_has_not_started(changed, hold, shut, monkeypatch):

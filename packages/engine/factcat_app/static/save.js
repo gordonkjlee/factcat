@@ -84,12 +84,16 @@ async function fcReadAgain(failed) {
   // A reload stopped before the page is all here leaves half of it.
   if (document.readyState === "loading") await Promise.race([fcDrawn, fcStopped]);
   location.reload();
-  setTimeout(() => {
-    document.documentElement.style.cursor = "";
-    fcFailStays = false; // an older failure must not hide the way on
-    showToast(failed || "Your change is saved. Reload this page to see it.", failed ? "fail" : "saved",
-      { label: "Reload", run: () => location.reload() });
-  }, FC_RELOAD_MS);
+  setTimeout(() => fcStuck(failed), FC_RELOAD_MS);
+}
+// Nothing more comes by itself, and the page stays blocked: say how to go on.
+function fcStuck(failed) {
+  fcWaits.over = true;
+  fcWaitSaid();
+  document.documentElement.style.cursor = "";
+  fcFailStays = false; // an older failure must not hide the way on
+  showToast(failed || "Your change is saved. Reload this page to see it.", failed ? "fail" : "saved",
+    { label: "Reload", run: () => location.reload() });
 }
 function fcCatchUp() {
   let left = null;
@@ -123,7 +127,9 @@ function fcCatchUp() {
         return fcReadAgain(data.ok ? "" : why());
       }
       if (data) fcLeaveSave(null);
-      await fcDrawn;
+      const whole = await Promise.race([fcDrawn.then(() => true), fcStopped.then(() => false)]);
+      // Half a form must not be usable, or it would save itself so.
+      if (!whole) return fcStuck(data ? (data.ok ? "" : why()) : FC_NO_ANSWER);
       fcBehind = null;
       fcBlock("settings", false);
       if (!data || !data.ok) {
