@@ -71,11 +71,14 @@ function fcWaitSaid() {
   if (fcWaits.said) hideToast();
   fcWaits.said = false;
 }
+const fcDrawn = new Promise((resolve) => document.addEventListener("DOMContentLoaded", resolve));
 // The file is newer than this page, which stays blocked until it is read again. Esc stops
 // that, and then the page says how to go on. `failed` is why the last change is not in it.
-function fcReadAgain(failed) {
+async function fcReadAgain(failed) {
   fcWaits.over = true;
   fcWaitSaid();
+  // A reload stopped before the page is all here leaves half of it.
+  if (document.readyState === "loading") await fcDrawn;
   location.reload();
   setTimeout(() => {
     document.documentElement.style.cursor = "";
@@ -93,17 +96,11 @@ function fcCatchUp() {
   // A save already answered: a server started since then drew this page after it.
   if (left && left.saves && (!fcNewer(left.saves) || left.saves.split(":")[0] !== fcBoot)) left = null;
   if (!left) return fcLeaveSave(null);
-  const drawn = new Promise((resolve) => document.addEventListener("DOMContentLoaded", resolve));
   fcBehind = new Promise((resume) => {
     const settle = async () => {
       // The note stays until a page is seen to be new enough: the person may be reloading too,
       // and then the browser drops our reload and shows one more old page.
-      // Read again only once it is all here: a reload that Esc stops leaves half a page before that.
-      if (left.saves) {
-        fcWaits.over = true;
-        await drawn;
-        return fcReadAgain();
-      }
+      if (left.saves) return fcReadAgain();
       let data = null;
       const why = () => {
         const text = withReason(left.failed, data.error || "Check your last change, and make it again if it is missing.");
@@ -118,11 +115,10 @@ function fcCatchUp() {
       }
       if (data && fcNewer(data.saves)) {
         if (data.ok) fcLeaveSave({ saves: data.saves });
-        await drawn;
         return fcReadAgain(data.ok ? "" : why());
       }
       if (data) fcLeaveSave(null);
-      await drawn;
+      await fcDrawn;
       fcBehind = null;
       fcBlock("settings", false);
       if (!data || !data.ok) {
@@ -140,7 +136,7 @@ function fcCatchUp() {
     if (document.readyState === "loading") requestAnimationFrame(block);
   };
   block();
-  drawn.then(block);
+  fcDrawn.then(block);
 }
 fcCatchUp();
 
