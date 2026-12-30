@@ -72,15 +72,17 @@ function fcWaitSaid() {
   fcWaits.said = false;
 }
 const fcDrawn = new Promise((resolve) => document.addEventListener("DOMContentLoaded", resolve));
+// Esc while the page is still arriving: it is as complete as it will be, and never "drawn".
+const fcStopped = new Promise((resolve) => document.addEventListener("readystatechange", () => {
+  if (document.readyState === "complete") resolve();
+}));
 // The file is newer than this page, which stays blocked until it is read again. Esc stops
 // that, and then the page says how to go on. `failed` is why the last change is not in it.
 async function fcReadAgain(failed) {
   fcWaits.over = true;
   fcWaitSaid();
-  // A reload stopped before the page is all here leaves half of it. Esc ends "loading" too.
-  if (document.readyState === "loading") {
-    await new Promise((resolve) => document.addEventListener("readystatechange", resolve, { once: true }));
-  }
+  // A reload stopped before the page is all here leaves half of it.
+  if (document.readyState === "loading") await Promise.race([fcDrawn, fcStopped]);
   location.reload();
   setTimeout(() => {
     document.documentElement.style.cursor = "";
