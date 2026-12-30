@@ -1022,23 +1022,26 @@ def _replace(
     working = cfg if form is None else form
     behind = _left_behind(kind, page or {}, open_id)
     shown = _shown_by(kind, page or {}, open_id)
-    mine = shown or "new " + (str((page or {}).get(TURN_KEY) or "") if behind else turn(kind)).partition(" ")[0]
-    about, own = mine, (form, name, page)
+    # Its own first Save can give an unsaved report its id while the question shows.
+    unsaved = "new " + (str((page or {}).get(TURN_KEY) or "") if behind else turn(kind)).partition(" ")[0]
+    about, own, mine = shown or unsaved, (form, name, page), (shown, unsaved)
+    goes_by = mine
     if behind:
         # The other tab's work first; with none to lose, what this tab shows.
         question = _question(kind, opened, cfg)
         if question:
             form, name, page = None, "", None
             about = open_id or "new " + turn(kind).partition(" ")[0]
+            goes_by = (about,)
         else:
             question = _question(kind, _of_kind(_read(), kind, shown), working)
     else:
         question = _question(kind, opened, working)
-    if question and asked and asked != about and (save_first or force):
+    if question and asked and asked not in goes_by:
         # Another tab put its own work there while the question showed: the answer was not
-        # about that. What it was about is still saved if it said so.
-        saved = save_current(kind, own[0], own[1], page=own[2]) if save_first and asked == mine else None
-        return {"ask": {**_ask(question, target), "about": about}, "saved": saved["id"] if saved else ""}
+        # about that. What it was about is still saved if it said so, and nothing else is done.
+        saved = save_current(kind, own[0], own[1], page=own[2])["id"] if save_first and asked in mine else ""
+        return {"moved": True, "saved": saved, "error": MOVED_ON if behind else ""}
     if question and save_first:
         # The last Save of this page: one of its own still on the way is older.
         save_current(kind, form, name, page={**(page or {}), PAGE_LEFT_KEY: True})

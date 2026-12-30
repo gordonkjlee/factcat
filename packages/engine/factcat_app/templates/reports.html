@@ -155,6 +155,8 @@ async function openReport(tr) {
   });
   if (!data) return;
   if (!data.ok) return fcReportFail(data);
+  // Something else is open there now: show the list as it is, and open nothing.
+  if (data.moved) return location.reload();
   location.assign(data.url);
 }
 function renameReport(tr) {

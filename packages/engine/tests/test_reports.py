@@ -1993,9 +1993,27 @@ def test_an_answer_about_an_unsaved_report_is_not_used_for_another_one(client):
     asked = client.post("/api/reports/open", json={"id": target}).json()["ask"]["about"]
     reports.new_report("funnel", force=True)
     client.post("/api/funnel/save", json=second)
-    again = client.post("/api/reports/open", json={"id": target, "force": True, "asked": asked}).json()
-    assert again["ask"]["about"] not in ("", asked) and reports.same_form("funnel", load(), second)
-    assert client.post("/api/reports/open", json={"id": target, "force": True, "asked": again["ask"]["about"]}).json()["url"]
+    for answer in ("force", "save_first"):
+        moved = client.post("/api/reports/open", json={"id": target, answer: True, "asked": asked}).json()
+        assert moved["moved"] and "url" not in moved and "ask" not in moved
+        assert reports.same_form("funnel", load(), second) and len(reports.listing()["rows"]) == 1
+    # Asked again, it is about what is there now, and goes ahead.
+    asked = client.post("/api/reports/open", json={"id": target}).json()["ask"]["about"]
+    assert client.post("/api/reports/open", json={"id": target, "force": True, "asked": asked}).json()["url"]
+
+
+def test_an_answer_holds_when_the_pages_own_first_save_lands_meanwhile(client):
+    """The question said "not saved", then the report got its id: it is the same report.
+
+    Mutation: the answer is compared with the report's id alone -> red."""
+    first, second = SAMPLE["funnel"]
+    turn = reports.turn("funnel")
+    page = {"kind": "funnel", "form": second, "shown_report": "", reports.SHOWN_AT_KEY: "", reports.TURN_KEY: turn,
+            reports.PAGE_KEY: "redrawn", reports.PAGE_BEFORE_KEY: "pressed", reports.PAGE_ORDER_KEY: 1}
+    asked = client.post("/api/reports/new", json=page).json()["ask"]["about"]
+    mine = _page_save(client, "funnel", first, "pressed", 1, turn=turn)["report"]["id"]
+    assert client.post("/api/reports/new", json={**page, "save_first": True, "asked": asked}).json()["url"]
+    assert reports.same_form("funnel", _stored(mine)["form"], second) and len(reports.listing()["rows"]) == 1
 
 
 @pytest.mark.parametrize("kind", KINDS)

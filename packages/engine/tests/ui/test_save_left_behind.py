@@ -14,7 +14,7 @@ Mutations that must fail:
 - New asks nothing about this tab's own form (the second ``_question`` out of ``_replace``)
   -> test_new_asks_about_this_tabs_report_when_the_other_has_nothing_unsaved
 - the answer does not say what it was asked about, or the server does not compare it, or what
-  it was about is not saved -> test_an_answer_is_only_about_the_report_the_question_named
+  it was about is not saved, or the page does not show that it was -> test_an_answer_is_only_about_the_report_the_question_named
 - Revert is not refused there, or the check after it says something else over its message
   (``quiet`` out of ``check``) -> test_revert_is_refused_and_touches_neither_report
 """
@@ -283,22 +283,29 @@ def test_an_answer_is_only_about_the_report_the_question_named(new_page, base_ur
     _settle(b)
     before = _working(screen)
     button.click()
-    a.get_by_text('"Elsewhere" has unsaved changes.').wait_for()
+    _said(a, reports.MOVED_ON)
+    _settle(a)
+    _said(a, reports.MOVED_ON)
+    assert a.is_hidden("#report-ask .callout") and a.input_value(PICK[screen]) == EDIT
     mine = EDIT if answer.startswith("Save") else FIRST
     assert _saved(screen) == {"Mine": mine, "Elsewhere": LATER} and _working(screen) == before
     if answer.startswith("Save"):
         _wait_state(a, "Saved ")
-        # Changing one's mind: this tab is still about its own report, and still saves it.
-        a.get_by_role("button", name="Cancel").click()
+        # This tab is still about its own report, and still saves it.
         pick(a, PICK[screen], LATER)
         _said(a, reports.MOVED_ON)
         a.click("#report-save")
         _until(a, lambda: _saved(screen)["Mine"] == LATER, "the next Save wrote nothing")
         assert _working(screen) == before
     else:
-        with a.expect_navigation():
-            a.get_by_role("button", name=answer).click()
-        assert _saved(screen) == {"Mine": FIRST, "Elsewhere": LATER}
+        _wait_state(a, "Unsaved changes")
+    # New asks afresh, about what is there now, and goes ahead on the answer.
+    stored = _stored()
+    _menu(a, "new")
+    a.get_by_text('"Elsewhere" has unsaved changes.').wait_for()
+    with a.expect_navigation():
+        a.get_by_role("button", name="Start new without saving").click()
+    assert _stored() == stored and load()[config.OPEN_REPORT_KEYS[screen]] == ""
     assert s.errors == []
 
 

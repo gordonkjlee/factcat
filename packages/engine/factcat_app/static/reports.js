@@ -68,6 +68,28 @@ function fcMenu(btn, list, onPick) {
   return { open, close, isOpen };
 }
 
+// One press, one answer. The second half of a double click or a double Enter was aimed at
+// what was there before the question came or went, here or on the page before this one.
+const fcPress = { spent: true, key: -Infinity };
+const FC_DOUBLE_MS = 500;
+function fcSwallow(e) {
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}
+for (const type of ["mousedown", "click", "dblclick"]) {
+  window.addEventListener(type, (e) => {
+    if (e.detail > 1 && fcPress.spent) fcSwallow(e);
+    else if (type === "mousedown") fcPress.spent = false;
+  }, true);
+}
+// A browser counts clicks but not key presses, so those go by their own time stamps.
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  if (fcPress.spent && (e.repeat || e.timeStamp - fcPress.key < FC_DOUBLE_MS)) return fcSwallow(e);
+  fcPress.spent = false;
+  fcPress.key = e.timeStamp;
+}, true);
+
 // The one question the app asks before it replaces a form: in the page, never
 // a browser dialog. `answer` gets {save_first: true}, {force: true} or null.
 // Cancel and Escape hand focus back to `back`, the control that asked.
@@ -80,6 +102,7 @@ function fcAsk(box, ask, answer, back) {
   const row = document.createElement("div");
   row.className = "report-ask-actions";
   const done = (choice) => () => {
+    fcPress.spent = true;
     box.hidden = true;
     box.textContent = "";
     box.onkeydown = null;
@@ -104,6 +127,7 @@ function fcAsk(box, ask, answer, back) {
   button(ask.skip, "secondary", { force: true });
   button("Cancel", "linkish", null);
   box.append(line, row);
+  fcPress.spent = true;
   box.hidden = false;
   first.focus();
 }
@@ -111,20 +135,20 @@ function fcAsk(box, ask, answer, back) {
 // Posts an action that may come back with the question, and re-posts it with
 // the answer. Resolves with the final answer, or null when cancelled.
 // `body` makes each post: the form can be edited while the question shows. The answer
-// says what it was asked about: if another tab changed that, the question comes again.
+// says what it was asked about: if another tab put something else there since, it answers
+// `moved`, and only a Save of what was named was done.
 function fcAskThenPost(url, body, box, back, onAsk) {
   return new Promise((resolve) => {
     const failed = () => resolve({ ok: false });
-    const send = (choice) => post(url, { ...body(), ...choice }).then((data) => {
+    post(url, body()).then((data) => {
       if (!data.ok || !data.ask) return resolve(data);
-      if (onAsk) onAsk(true, data);
-      fcAsk(box, data.ask, (picked) => {
+      if (onAsk) onAsk(true);
+      fcAsk(box, data.ask, (choice) => {
         if (onAsk) onAsk(false);
-        if (!picked) return resolve(null);
-        send({ ...picked, asked: data.ask.about });
+        if (!choice) return resolve(null);
+        post(url, { ...body(), ...choice, asked: data.ask.about }).then(resolve, failed);
       }, back);
     }, failed);
-    send({});
   });
 }
 
@@ -560,14 +584,13 @@ function fcReportStrip(opts) {
       outdated = true;
       const data = await fcAskThenPost(
         "/api/reports/new", () => body({ name: nameEl.value, page_order: ++order }), askBox,
-        document.getElementById("report-menu-btn"), (asking, data) => {
-          outdated = !asking;
-          if (asking && data.report) paint(data.report);
-        }
+        document.getElementById("report-menu-btn"), (asking) => { outdated = !asking; }
       );
-      if (!data || !data.ok) carryOn();
+      const stays = !data || !data.ok || data.moved;
+      if (data && data.report) paint(data.report);
+      if (stays) carryOn(!!data);
       if (!data) return;
-      if (!data.ok) return fcReportFail(data);
+      if (stays) return fcReportFail(data);
       fcDropLeft();
       location.assign(data.url);
     }

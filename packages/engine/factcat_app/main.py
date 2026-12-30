@@ -1606,7 +1606,7 @@ async def api_reports_open(request: Request) -> JSONResponse:
 async def api_reports_new(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         made = reports_mod.new_report(body.get("kind"), **_report_replace(body), page=body)
-        if "ask" not in made:
+        if "url" in made:
             reports_mod.finish_page(body)
         if made.get("saved"):
             made.update(_report_state(body.get("kind"), {**body, reports_mod.SHOWN_KEY: made["saved"]}))
