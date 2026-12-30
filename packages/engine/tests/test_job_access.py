@@ -334,6 +334,22 @@ def test_denied_billing_project_cannot_be_saved(monkeypatch, tmp_path):
     assert not (tmp_path / "cfg.json").exists()
 
 
+@pytest.mark.parametrize("body, verdict, says", [
+    ({"kind": "bigquery", "project": "p"}, {"project": "p"}, "This login cannot run queries in p."),
+    ({"kind": "bigquery"}, {}, "This login cannot run queries in this project."),
+    ({"kind": "snowflake", "role": "R", "warehouse": "WH"}, {"role": "R", "warehouse": "WH"},
+     "R has no USAGE on WH, so it cannot run queries there."),
+    ({"kind": "snowflake", "warehouse": "WH"}, {"role": "", "warehouse": "WH"},
+     "The default role has no USAGE on WH, so it cannot run queries there."),
+], ids=("bigquery", "bigquery-no-project", "snowflake", "snowflake-no-role"))
+def test_the_refusal_gives_the_reason_and_nothing_about_what_was_saved(monkeypatch, tmp_path, body, verdict, says):
+    """An earlier change may have been saved, and Setup also saves by itself: any word on that can be untrue."""
+    client = _client(monkeypatch, tmp_path)
+    monkeypatch.setattr(main_mod, "job_access_from_form", lambda form: {"status": "denied", **verdict})
+    client.post("/api/job_access", json=body)
+    assert client.post("/api/save", json=body).json()["error"] == says
+
+
 def test_a_grant_clears_the_refusal_without_a_restart(monkeypatch, tmp_path):
     client = _client(monkeypatch, tmp_path)
     body = {"kind": "bigquery", "project": "p", "dataset": "d"}

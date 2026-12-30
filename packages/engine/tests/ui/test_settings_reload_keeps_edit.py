@@ -401,7 +401,7 @@ def test_a_project_not_checked_yet_is_checked_before_it_is_saved(new_page, base_
         s.page.wait_for_function("() => document.querySelector('#status').classList.contains('fail')")
         s.page.locator("#status").wait_for()  # it fades in: no text until then
         text = s.page.locator("#status").inner_text()
-        assert text.startswith("Could not save Setup. This login cannot run queries in denied-project.")
+        assert text == "Could not save Setup. This login cannot run queries in denied-project."
         # Setup's own save as it loads does not take it down, and it is said once.
         s.settle()
         s.page.wait_for_timeout(1500)

@@ -318,7 +318,7 @@ def test_a_refused_save_is_not_called_saved_when_the_reload_is_stopped(changed, 
     shut.open()
     c.page.locator("#status.fail").wait_for()
     text = c.page.locator("#status").inner_text()
-    assert text.startswith("Could not save Setup. This login cannot run queries in denied-project.")
+    assert text.removesuffix("Reload").strip() == "Could not save Setup. This login cannot run queries in denied-project."
     assert stopped and c.blocked() is True and c.page.get_by_role("button", name="Reload", exact=True).is_visible()
     assert load()["project"] == "synthetic-project" and str(load()["query_row_limit"]) == c.s.new
 
