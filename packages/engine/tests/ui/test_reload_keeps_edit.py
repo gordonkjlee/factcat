@@ -451,7 +451,7 @@ def test_a_page_brought_back_whole_keeps_saving(new_page, base_url):
         pick(page, sel, "workspace_created")
     page.wait_for_timeout(800)
     # A later page put this one's form back, which ended its saves.
-    reports.finish_page(sent.value.post_data_json[reports.PAGE_KEY])
+    reports.finish_page({reports.PAGE_KEY: sent.value.post_data_json[reports.PAGE_KEY]})
     page.evaluate(back)
     pick(page, sel, "invoice_paid")
     page.wait_for_timeout(1200)

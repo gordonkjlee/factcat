@@ -1492,17 +1492,23 @@ def _report_form(body: dict[str, Any]) -> dict[str, Any] | None:
     return form if isinstance(form, dict) else None
 
 
+def _reports_kind(body: dict[str, Any]) -> str:
+    """The Reports page deletes without saying which screen it is on: it is on none."""
+    return body.get("kind") if body.get("kind") in REPORT_KEYS else next(iter(REPORT_KEYS))
+
+
 def _report_replace(body: dict[str, Any]) -> dict[str, Any]:
     return {
         "form": _report_form(body),
         "name": body.get("name"),
         "force": _bool(body, "force"),
         "save_first": _bool(body, "save_first"),
+        "asked": str(body.get("asked") or ""),
     }
 
 
 def _report_state(kind: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
-    return {"report": reports_mod.state(kind, form=_report_form(body or {}))}
+    return {"report": reports_mod.state(kind, form=_report_form(body or {}), page=body)}
 
 
 def _screen_save(kind: str, body: dict[str, Any], layout_keys: tuple[str, ...]) -> dict[str, Any]:
@@ -1538,9 +1544,9 @@ async def api_reports_state(request: Request) -> JSONResponse:
 async def api_reports_save(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         saved = reports_mod.save_current(
-            body.get("kind"), _report_form(body), body.get("name"), _bool(body, "as_new")
+            body.get("kind"), _report_form(body), body.get("name"), _bool(body, "as_new"), page=body
         )
-        return _report_state(saved["kind"])
+        return _report_state(saved["kind"], {**body, reports_mod.SHOWN_KEY: saved["id"]})
 
     return await _reports_call(request, action)
 
@@ -1566,8 +1572,12 @@ async def api_reports_duplicate(request: Request) -> JSONResponse:
 @app.post("/api/reports/delete")
 async def api_reports_delete(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
-        gone = reports_mod.delete(body.get("id"))
-        return {"id": gone["id"], "name": gone.get("name") or "", **_report_state(gone["kind"], body)}
+        kept = reports_mod.up_to_date(body, _reports_kind(body))
+        gone = reports_mod.delete(body.get("id"), body)
+        page = {**body, reports_mod.SHOWN_KEY: ""} if reports_mod.SHOWN_KEY in body else body
+        # This page's own doing: it stays with its screen.
+        page = {**page, reports_mod.TURN_KEY: reports_mod.turn(gone["kind"])} if kept else page
+        return {"id": gone["id"], "name": gone.get("name") or "", **_report_state(gone["kind"], page)}
 
     return await _reports_call(request, action)
 
@@ -1576,7 +1586,9 @@ async def api_reports_delete(request: Request) -> JSONResponse:
 async def api_reports_undo(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
         back = reports_mod.undo_delete(body.get("id"))
-        return {"id": back["id"], "name": back.get("name") or "", **_report_state(back["kind"], body)}
+        open_again = load().get(reports_mod.OPEN_REPORT_KEYS[back["kind"]]) == back["id"]
+        page = {**body, reports_mod.SHOWN_KEY: back["id"]} if open_again else body
+        return {"id": back["id"], "name": back.get("name") or "", **_report_state(back["kind"], page)}
 
     return await _reports_call(request, action)
 
@@ -1593,9 +1605,11 @@ async def api_reports_open(request: Request) -> JSONResponse:
 @app.post("/api/reports/new")
 async def api_reports_new(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
-        made = reports_mod.new_report(body.get("kind"), **_report_replace(body))
-        if "ask" not in made:
-            reports_mod.finish_page(body.get(reports_mod.PAGE_KEY))
+        made = reports_mod.new_report(body.get("kind"), **_report_replace(body), page=body)
+        if "url" in made:
+            reports_mod.finish_page(body)
+        if made.get("saved"):
+            made.update(_report_state(body.get("kind"), {**body, reports_mod.SHOWN_KEY: made["saved"]}))
         return made
 
     return await _reports_call(request, action)
@@ -1604,8 +1618,8 @@ async def api_reports_new(request: Request) -> JSONResponse:
 @app.post("/api/reports/revert")
 async def api_reports_revert(request: Request) -> JSONResponse:
     def action(body: dict[str, Any]) -> dict[str, Any]:
-        kind = reports_mod.revert(body.get("kind"))["kind"]
-        reports_mod.finish_page(body.get(reports_mod.PAGE_KEY))
+        kind = reports_mod.revert(body.get("kind"), page=body)["kind"]
+        reports_mod.finish_page(body)
         return _report_state(kind)
 
     return await _reports_call(request, action)

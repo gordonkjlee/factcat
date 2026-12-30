@@ -150,11 +150,13 @@ const rowsOf = () => (listEl ? [...listEl.tBodies[0].rows] : []);
 
 async function openReport(tr) {
   // One question at a time: asking about another report moves it and its mark.
-  const data = await fcAskThenPost("/api/reports/open", { id: tr.dataset.id }, askBox, tr.querySelector(".report-open"), (asking) => {
+  const data = await fcAskThenPost("/api/reports/open", () => ({ id: tr.dataset.id }), askBox, tr.querySelector(".report-open"), (asking) => {
     for (const row of rowsOf()) row.classList.toggle("asked", asking && row === tr);
   });
   if (!data) return;
   if (!data.ok) return fcReportFail(data);
+  // Something else is open there now: show the list as it is, and open nothing.
+  if (data.moved) return location.reload();
   location.assign(data.url);
 }
 function renameReport(tr) {
@@ -195,7 +197,7 @@ async function duplicateReport(tr) {
   location.reload();
 }
 async function deleteReport(tr) {
-  const data = await post("/api/reports/delete", { id: tr.dataset.id });
+  const data = await post("/api/reports/delete", { id: tr.dataset.id, page_before: fcSavingPages(tr.dataset.kindKey) });
   if (!data.ok) return fcReportFail(data);
   const shown = rowsOf().filter((row) => !row.hidden);
   const next = shown[shown.indexOf(tr) + 1] || shown[shown.indexOf(tr) - 1];
