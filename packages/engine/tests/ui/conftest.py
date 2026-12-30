@@ -152,6 +152,32 @@ def browser(request):
         b.close()
 
 
+def deal(files, groups):
+    """Which group runs each test, given each test's file: the smallest so far. The gallery stays
+    whole, because its last test writes the index of them all."""
+    whole = "test_gallery.py"
+    sizes = [files.count(whole)] + [0] * (groups - 1)
+    out = []
+    for file in files:
+        to = 0 if file == whole else sizes.index(min(sizes))
+        sizes[to] += file != whole
+        out.append(to + 1)
+    return out
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config, items):
+    """FC_UI_GROUP=2/6 runs the second of six groups, as CI does. After -m has picked the tests."""
+    group = os.environ.get("FC_UI_GROUP")
+    if not group:
+        return
+    mine, groups = map(int, group.split("/"))
+    assert 1 <= mine <= groups, f"no group {group}"
+    to = deal([item.path.name for item in items], groups)
+    config.hook.pytest_deselected(items=[i for i, g in zip(items, to) if g != mine])
+    items[:] = [i for i, g in zip(items, to) if g == mine]
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_call(item):
     # Checked in the call phase so a stray request fails the test itself, not its teardown.

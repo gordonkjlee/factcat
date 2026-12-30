@@ -347,7 +347,7 @@ def test_undo_on_the_reports_list_brings_back_a_save_that_landed_after_the_delet
     row.locator("button[aria-haspopup]").click()
     page.locator('[role="option"][data-action="delete"]:visible').click()
     _until(page, lambda: "Mine" not in _saved("funnel"), "never deleted")
-    gone = next(iter(reports._deleted.values()))[1]
+    gone = [*reports._deleted.values()][-1][1]  # earlier tests may have deleted some
     shut.open()
     _until(page, lambda: KEPT["funnel"](gone["form"]) == EDIT, "the held Save never landed")
     page.get_by_role("button", name="Undo").click()
