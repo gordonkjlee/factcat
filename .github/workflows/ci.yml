@@ -129,11 +129,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # The groups' own artifacts stay: re-running one failed group merges them all again.
       - uses: actions/upload-artifact/merge@v7
         with:
           name: ui-screenshots
           pattern: ui-group-*
-          delete-merged: true
 
       - name: All groups passed
         if: always()
