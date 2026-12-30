@@ -188,11 +188,12 @@ def test_a_click_from_assistive_software_counts(new_page, base_url):
     """It carries no click count, and may come right after another press."""
     s, page, _ = _asked(new_page, base_url, "funnel")
     menu, box = page.locator("#report-menu"), page.locator("#report-ask .callout")
-    count = page.evaluate("""() => new Promise((done) => {
-      const cancel = [...document.querySelectorAll("#report-ask button")].pop();
-      document.addEventListener("click", (e) => done(e.detail), { once: true });
-      cancel.click();
-    })""")
+    count = page.evaluate("""() => {
+      let count = null;
+      document.addEventListener("click", (e) => { count = e.detail; }, { once: true });
+      [...document.querySelectorAll("#report-ask button")].pop().click();
+      return count;
+    }""")
     assert count == 0 and box.is_hidden()
     page.evaluate("document.getElementById('report-menu-btn').click()")
     assert menu.is_visible()
