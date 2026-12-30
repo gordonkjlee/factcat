@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.18.1](https://github.com/gordonkjlee/factcat/compare/v0.18.0...v0.18.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **app:** compare each hour with the same clock hour across a clock change ([#255](https://github.com/gordonkjlee/factcat/issues/255)) ([6c24035](https://github.com/gordonkjlee/factcat/commit/6c2403548acec7321cba4e71eb6f969697c82c2a))
+* **app:** keep a blank name blank when Setup is opened, and ask the timezone only when it applies ([#253](https://github.com/gordonkjlee/factcat/issues/253)) ([be39063](https://github.com/gordonkjlee/factcat/commit/be3906341e21e255efdfde4a88cf3d5867a395ca))
+* **app:** keep an edit made while a slow Run is on its way ([#252](https://github.com/gordonkjlee/factcat/issues/252)) ([3f0e13a](https://github.com/gordonkjlee/factcat/commit/3f0e13a5bd8f32b57e3bf4d332bc59e61ae5cf87))
+* **app:** Save writes the report its own page shows, and keeps newer edits ([#261](https://github.com/gordonkjlee/factcat/issues/261)) ([bb7417b](https://github.com/gordonkjlee/factcat/commit/bb7417b611dafb6ebfaaaaf5f0fe9be4c5aa41e2))
+* **app:** show the highlighted row and the chosen option in Windows High Contrast ([#246](https://github.com/gordonkjlee/factcat/issues/246)) ([848f1d9](https://github.com/gordonkjlee/factcat/commit/848f1d9e7e70156d647c38480902ac5bfb00626d))
+* run Retention on a table with a column named like one of its own ([#254](https://github.com/gordonkjlee/factcat/issues/254)) ([b0057e2](https://github.com/gordonkjlee/factcat/commit/b0057e2b559bb7fe645e09f1b6aa410b731b58e6))
+
 ## [0.18.0](https://github.com/gordonkjlee/factcat/compare/v0.17.0...v0.18.0) (2026-12-29)
 
 
