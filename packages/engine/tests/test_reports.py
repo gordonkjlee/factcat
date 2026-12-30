@@ -1962,7 +1962,9 @@ def test_a_reloaded_page_that_never_heard_of_its_report_saves_no_second_one(clie
 
 @pytest.mark.parametrize("press", ["save", "new"])
 def test_a_tab_that_never_heard_of_its_report_does_not_save_over_another_tabs_save(client, press):
-    """Mutation: only a report the page names is checked for a newer save -> red."""
+    """It still says "Not saved", so its Save makes a report of its own.
+
+    Mutation: the other tab's newer save is not looked at -> red."""
     first, second = SAMPLE["funnel"]
     turn = reports.turn("funnel")
     page = {"shown_report": "", reports.SHOWN_AT_KEY: "", reports.TURN_KEY: turn, reports.PAGE_KEY: f"unanswered-{press}"}
@@ -1973,9 +1975,27 @@ def test_a_tab_that_never_heard_of_its_report_does_not_save_over_another_tabs_sa
     reports.new_report("funnel", force=True)
     again = {**body, reports.PAGE_ORDER_KEY: 2, **({"save_first": True} if press == "new" else {})}
     answer = client.post(f"/api/reports/{press}", json=again).json()
-    assert not answer["ok"] and answer["error"] == reports.CHANGED_ELSEWHERE
+    assert answer["ok"] and "ask" not in answer
     assert reports.same_form("funnel", _stored(mine)["form"], second)
-    assert len(reports.listing()["rows"]) == 1
+    own = [row["id"] for row in reports.listing()["rows"] if row["id"] != mine]
+    assert len(own) == 1 and reports.same_form("funnel", _stored(own[0])["form"], first)
+
+
+def test_an_answer_about_an_unsaved_report_is_not_used_for_another_one(client):
+    """Both are not saved, so neither has an id: the turn tells them apart.
+
+    Mutations: what an unsaved question is about leaves out the turn, or the Reports list does
+    not pass it on -> red."""
+    first, second = SAMPLE["funnel"]
+    target = reports.save_current("funnel", first, "Target")["id"]
+    reports.new_report("funnel", force=True)
+    client.post("/api/funnel/save", json=second)
+    asked = client.post("/api/reports/open", json={"id": target}).json()["ask"]["about"]
+    reports.new_report("funnel", force=True)
+    client.post("/api/funnel/save", json=second)
+    again = client.post("/api/reports/open", json={"id": target, "force": True, "asked": asked}).json()
+    assert again["ask"]["about"] not in ("", asked) and reports.same_form("funnel", load(), second)
+    assert client.post("/api/reports/open", json={"id": target, "force": True, "asked": again["ask"]["about"]}).json()["url"]
 
 
 @pytest.mark.parametrize("kind", KINDS)
