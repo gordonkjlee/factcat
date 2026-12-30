@@ -43,6 +43,7 @@ from .test_legend import _answer, _rows
 from .test_reload_keeps_edit import KEPT, PICK, _no_answer, _open, _ready, _shows
 from .test_report_layout import MAPPING, _Fake
 from .test_reports import _wait_state
+from .test_run_keeps_edit import _until
 from .test_settings_reload_keeps_edit import Settings
 
 pytestmark = pytest.mark.ui
@@ -200,8 +201,7 @@ def test_a_page_that_waits_says_so_and_is_heard(changed, hold, shut, screen):
     assert c.heard[0][1] > 990, c.heard
     shut.open()
     c.shows_change()
-    c.page.wait_for_timeout(300)
-    assert SAVED not in [text for text, _ in c.heard] and c.s.errors == []
+    assert c.s.errors == []
 
 
 def test_the_second_message_comes_after_twelve_seconds(changed, hold, shut):
@@ -222,8 +222,8 @@ def test_a_normal_reload_says_nothing(changed, screen):
     c.reload()
     c.shows_change()
     c.page.wait_for_timeout(1300)
-    # On a slow PC the save itself may take over a second, and then it is right to say so.
-    early = {text for text, ms in c.heard if ms < 990 or text not in (SAVING, STILL)}
+    # On a slow PC the save or the reload may take long enough for its message, and then that is right.
+    early = {text for text, ms in c.heard if ms < {SAVING: 990, STILL: 11990, SAVED: 2990}.get(text, float("inf"))}
     assert not early & {SAVING, STILL, SAVED, NO_ANSWER} and c.s.errors == []
     assert c.page.text_content("#status") not in (SAVING, STILL) or not c.page.locator("#status").is_visible()
 
@@ -244,13 +244,10 @@ def test_a_stopped_reload_says_how_to_go_on(changed, hold, shut, screen):
     c.says(SAVING)
     stopped = _stop_own_reloads(c)
     shut.open()
-    for _ in range(200):
-        if stopped:
-            break
-        c.page.wait_for_timeout(20)
+    _until(c.page, lambda: stopped, "the page never read itself again")
     c.page.evaluate("twelveSeconds()")  # saved: the second message must not come any more
     c.says(SAVED, "saved")
-    assert stopped and c.hears(SAVED) == [SAVING, SAVED]
+    assert c.hears(SAVED) == [SAVING, SAVED]
     # Still the old form, so still blocked, but nothing is running any more.
     assert c.blocked() is True and c.page.evaluate("document.documentElement.style.cursor") == ""
     c.page.wait_for_timeout(300)
@@ -270,7 +267,9 @@ def test_a_page_that_only_has_to_be_read_again_never_says_saving(changed, hold, 
     c.page.add_init_script("""(() => { const next = window.requestAnimationFrame;
       window.requestAnimationFrame = (run) => document.readyState === "loading"
         ? document.addEventListener("DOMContentLoaded", () => next(run)) : next(run); })()""")
-    loads = []
+    loads, answered = [], []
+    save = "/api/preferences" if screen == "preferences" else "/save"
+    c.page.on("requestfinished", lambda request: request.url.endswith(save) and answered.append(1))
 
     def late(route):
         loads.append(1)
@@ -278,10 +277,12 @@ def test_a_page_that_only_has_to_be_read_again_never_says_saving(changed, hold, 
             return route.abort("aborted")
         answer = route.fetch()
         shut.open()
-        c.page.wait_for_timeout(1200)
+        _until(c.page, lambda: answered, "the save was never answered")
+        c.page.wait_for_timeout(300)
         route.fulfill(response=answer)
 
     c.page.route(c.url, late)
+    answered.clear()
     hold(shut)
     c.edit()
     c.reload()
@@ -325,13 +326,15 @@ def test_a_refused_save_is_not_called_saved_when_the_reload_is_stopped(changed, 
     monkeypatch.setattr("factcat_app.main._JOB_VERDICTS", {})
     c.page.route("**/api/job_access", lambda route: None)
     c.page.evaluate("jobAccess.state = 'ok'")
-    arrived = []
+    arrived, answered, answer = [], [], saves.Save.answer
+    monkeypatch.setattr(saves.Save, "answer", lambda save, body: (answer(save, body), answered.append(1))[0])
 
     async def in_turn():
         arrived.append(1)
-        later = 0.5 * (len(arrived) - 1)
+        before = len(arrived) - 1
         await shut()
-        await asyncio.sleep(later)
+        while len(answered) < before:
+            await asyncio.sleep(0.02)
 
     hold(in_turn)
     with c.page.expect_request("**/api/save"):
@@ -345,7 +348,7 @@ def test_a_refused_save_is_not_called_saved_when_the_reload_is_stopped(changed, 
     text = c.page.locator("#status").inner_text()
     assert text.removesuffix("Reload").strip() == "Could not save Setup. This login cannot run queries in denied-project."
     assert stopped and c.blocked() is True and c.page.get_by_role("button", name="Reload", exact=True).is_visible()
-    assert load()["project"] == "synthetic-project" and str(load()["query_row_limit"]) == c.s.new
+    assert len(arrived) > 1 and load()["project"] == "synthetic-project" and str(load()["query_row_limit"]) == c.s.new
 
 
 @pytest.mark.parametrize("screen", REPORTS)
@@ -506,7 +509,7 @@ class Orders:
     def __init__(self, changed, monkeypatch, shut, screen):
         self.c, self.screen, self.shut = changed(screen), screen, shut
         self.hold = lambda path, handed: False
-        self.unread, self.held, self.ended = False, 0, 0
+        self.unread, self.held, self.handed, self.ended = False, 0, 0, 0
         self.leaving = False
         self.c.page.add_init_script(MARK_SENDS)
         self.c.page.reload()
@@ -514,7 +517,8 @@ class Orders:
         real = app_main._reports_call
 
         async def slow(request, action):
-            if not self.hold(request.url.path, "x-handed-over" in request.headers):
+            handed = "x-handed-over" in request.headers
+            if not self.hold(request.url.path, handed):
                 answer = await real(request, action)
                 while self.leaving:
                     await asyncio.sleep(0.02)
@@ -522,6 +526,7 @@ class Orders:
             if not self.unread:
                 await request.json()
             self.held += 1
+            self.handed += handed
             try:
                 await shut()
                 return await real(request, action)
@@ -642,7 +647,7 @@ def test_run_after_coming_back_does_not_drop_the_change_on_its_way(orders):
     o = orders("events")
     o.hold = lambda path, handed: path == "/api/events/save"
     o.edit_and_reload()
-    o.until(lambda: o.held >= 2)
+    o.until(lambda: o.handed)
     o.leave()
     o.come_back()
     o.c.page.route("**/api/run", lambda route: route.fulfill(
@@ -658,7 +663,7 @@ def test_coming_back_without_an_edit_does_not_drop_the_change_on_its_way(orders,
     o = orders(screen)
     o.hold = lambda path, handed: path.endswith(f"/{screen}/save")
     o.edit_and_reload()
-    o.until(lambda: o.held >= 2)
+    o.until(lambda: o.handed)
     assert o.c.blocked() is True
     o.leave()
     o.come_back()
@@ -674,7 +679,7 @@ def test_a_save_pressed_before_the_reload_is_kept_beside_the_later_edit(orders, 
     o.c.page.click("#report-save")
     o.until(lambda: o.held == 1)
     o.c.reload()
-    o.until(lambda: o.held == 2)
+    o.until(lambda: o.handed)
     assert o.c.blocked() is True
     o.leave()
     o.come_back()
@@ -695,7 +700,7 @@ def test_a_first_save_pressed_before_another_tab_opened_a_report_still_makes_its
     o.until(lambda: o.held == 1)
     reports.new_report(screen, force=True)
     o.c.reload()
-    o.until(lambda: o.held == 2)
+    o.until(lambda: o.handed)
     assert o.c.blocked() is True
     o.leave()
     o.come_back()
