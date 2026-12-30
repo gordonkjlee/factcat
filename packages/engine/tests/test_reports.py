@@ -1960,6 +1960,24 @@ def test_a_reloaded_page_that_never_heard_of_its_report_saves_no_second_one(clie
     assert len(reports.listing()["rows"]) == (0 if deleted else 1)
 
 
+@pytest.mark.parametrize("press", ["save", "new"])
+def test_a_tab_that_never_heard_of_its_report_does_not_save_over_another_tabs_save(client, press):
+    """Mutation: only a report the page names is checked for a newer save -> red."""
+    first, second = SAMPLE["funnel"]
+    turn = reports.turn("funnel")
+    page = {"shown_report": "", reports.SHOWN_AT_KEY: "", reports.TURN_KEY: turn, reports.PAGE_KEY: f"unanswered-{press}"}
+    body = {"kind": "funnel", "form": first, **page, reports.PAGE_ORDER_KEY: 1}
+    mine = client.post("/api/reports/save", json=body).json()["report"]["id"]
+    other = {"shown_report": mine, reports.SHOWN_AT_KEY: _stored(mine)["saved_at"], reports.TURN_KEY: reports.turn("funnel")}
+    reports.save_current("funnel", second, page={**other, reports.PAGE_KEY: f"other-{press}", reports.PAGE_ORDER_KEY: 1})
+    reports.new_report("funnel", force=True)
+    again = {**body, reports.PAGE_ORDER_KEY: 2, **({"save_first": True} if press == "new" else {})}
+    answer = client.post(f"/api/reports/{press}", json=again).json()
+    assert not answer["ok"] and answer["error"] == reports.CHANGED_ELSEWHERE
+    assert reports.same_form("funnel", _stored(mine)["form"], second)
+    assert len(reports.listing()["rows"]) == 1
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_delete_leaves_the_other_tabs_behind(client, kind):
     """What stays on the screen is the unsaved form of the tab that deleted.

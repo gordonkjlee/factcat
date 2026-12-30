@@ -851,7 +851,8 @@ def save_current(
         # Two tabs on the open report save over each other; one left behind cannot see it is
         # late, and one that does not say what it knows may be.
         unsaid = shown and page.get(SHOWN_AT_KEY) is None
-        if behind and not as_new and (unsaid or _changed_elsewhere(reports, kind, shown, page)):
+        about = shown or (source["id"] if source else "")
+        if behind and not as_new and (unsaid or _changed_elsewhere(reports, kind, about, page)):
             gone = _deleted.get(shown)
             if gone and page_id in gone[3] and page.get(SHOWN_AT_KEY) == gone[1].get("saved_at"):
                 # Pressed before the delete, by a page no longer there to be told: Undo brings it back.
