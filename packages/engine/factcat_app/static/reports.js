@@ -414,10 +414,10 @@ function fcReportStrip(opts) {
     fcBlock("form", true);
     const refused = left && await putBack(left);
     if (left && !refused) return fcReadAgain();
-    // Refused for a turn this page has too: it shows what another tab has replaced since, and
-    // reading it again would take that off the screen.
-    const replaced = left && refused.answer && fcSameTurn(left.turn, turn, following(left.page));
-    const landed = fcLate && !replaced ? await fcLanded() : {};
+    const same = left && left.report === (report.id || "") && fcSameTurn(left.turn, turn, following(left.page));
+    // Refused though this page shows the same report: another tab has replaced it since, and
+    // reading this page again would take it off the screen.
+    const landed = fcLate && !(same && refused.answer) ? await fcLanded() : {};
     // The form is still handed over, so the next page sends it again and says what came of it.
     if (landed.outdated) return fcReadLate();
     if (left && refused.answer) fcDropLeft();

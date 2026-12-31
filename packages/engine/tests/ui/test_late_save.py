@@ -360,13 +360,22 @@ def test_a_server_started_again_is_asked_for_the_page_once(orders, monkeypatch):
     assert len(loads) == 2 and asked == [1] and o.on_screen()[0] == "signup_completed"
 
 
-@ALL_SCREENS
-def test_a_refused_change_does_not_let_the_page_miss_another_tabs_save(orders, screen):
-    """Another tab started a new report and changed it, that save is out, and this tab, left behind, is
-    reloaded with a change of its own: refused, but the page now shows the new report without that save."""
+@pytest.mark.parametrize("screen, how", [*((screen, "new") for screen in REPORTS), ("funnel", "undo")])
+def test_a_refused_change_does_not_let_the_page_miss_another_tabs_save(orders, screen, how):
+    """Another tab started a new report, or brought a deleted one back, and changed it. That save is out, and
+    this tab, left behind, is reloaded with a change of its own: refused, but the page now shows that report
+    without the save."""
     o = orders(screen)
     first = o.c.page
-    reports.new_report(screen, force=True)
+    if how == "new":
+        reports.new_report(screen, force=True)
+    else:
+        _named(o)
+        gone = load()[f"open_report_{screen}"]
+        reports.delete(gone)
+        with o.looked_over():
+            first.reload()
+        reports.undo_delete(gone)
     _tab(o, first.url)
     _ready(o.c.page)
     second = o.c.page
