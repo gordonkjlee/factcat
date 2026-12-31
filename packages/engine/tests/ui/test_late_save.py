@@ -11,8 +11,10 @@ Mutations that must fail:
 - the wait ends the other page's saves (``finish_page``) -> test_a_tab_still_edited_keeps_its_change
 - a page whose handed-over form was refused does not wait for another tab's save (``fcLate`` out of
   ``catchUp``) -> test_a_refused_change_does_not_let_the_page_miss_another_tabs_save
-- such a page is read again although another tab replaced what it shows (``replaced`` in ``catchUp``)
+- such a page is read again although another tab replaced what it shows (``same`` in ``catchUp``)
   -> test_a_page_whose_report_was_replaced_keeps_showing_it
+- a refused form stays handed over (``putBack``), or its refusal is said only by a page left waiting
+  -> test_a_refused_change_is_said_at_once_and_never_sent_again
 - a refused save counts as written -> test_a_save_that_was_not_written_does_not_read_the_page_again
 - the list says what was done on a page that is read again (``fcToast``) -> test_the_reports_list_still_says_what_was_done_before_it_waited
 - no limit on how often a page reads itself again (``fcReadLate``) -> test_a_tab_that_never_stops_saving
@@ -47,7 +49,7 @@ from .test_reload_wait_message import (  # noqa: F401 (fixtures)
     orders,
 )
 from .combo import pick
-from .test_reports import _wait_state
+from .test_reports import _said, _wait_state
 
 pytestmark = pytest.mark.ui
 pytest.importorskip("playwright.sync_api")
@@ -228,6 +230,7 @@ def test_a_server_that_stands_still_keeps_both(orders, monkeypatch, screen, way)
 
     monkeypatch.setattr(app_main, "_reports_call", see)
     o.edit_again()
+    first.evaluate("() => { window.before = true; }")
     then = another_tab(first.context) if way == "tab" else first
     go_on = threading.Event()
     loop[0].call_soon_threadsafe(go_on.wait, 25)
@@ -242,6 +245,7 @@ def test_a_server_that_stands_still_keeps_both(orders, monkeypatch, screen, way)
         go_on.set()
     o.c.page = then
     then.wait_for_url(first.url)
+    then.wait_for_function("() => !window.before")
     then.wait_for_selector("#include_current")
     _ready(then)
     then.wait_for_timeout(600)
@@ -273,7 +277,24 @@ def test_the_reports_list_still_says_what_was_done_before_it_waited(orders):
     o.c.page.evaluate("sessionStorage.setItem('fcToast', 'Restored \"Mine\"')")
     o.leave("reports")
     o.lands()
-    o.c.says('Restored "Mine"', "saved")
+    _said(o.c.page, 'Restored "Mine"')
+
+
+def test_the_reports_list_does_not_keep_a_message_for_a_later_visit(orders, monkeypatch):
+    o = orders("funnel")
+    _named(o)
+    _change_and_reload(o)
+    o.c.page.evaluate("sessionStorage.setItem('fcToast', 'Restored \"Mine\"')")
+    o.leave("reports")
+
+    def full(data):
+        raise reports.refused(reports.config_path(), OSError(28, "No space left on device"))
+
+    monkeypatch.setattr(reports, "save", full)
+    o.shut.open()
+    o.c.page.locator("#status.fail.show").wait_for()
+    _until(o.c.page, lambda: o.c.page.evaluate("sessionStorage.getItem('fcToast')") is None, "still kept")
+    assert "No space left" in o.c.page.locator("#status").inner_text()
 
 
 @ALL_SCREENS
@@ -392,6 +413,37 @@ def test_a_refused_change_does_not_let_the_page_miss_another_tabs_save(orders, s
     assert o.on_screen()[0] == "invoice_paid"
     to = o.edit_again()
     assert o.on_screen() == o.in_file() == ("invoice_paid", to) and o.c.s.errors == []
+
+
+@ALL_SCREENS
+def test_a_refused_change_is_said_at_once_and_never_sent_again(orders, screen):
+    """The report was deleted in another tab, whose save of something else is out, so this tab's change is refused
+    and the page waits. Undo opens the report again and it is written there: the refused change must not undo that."""
+    o = orders(screen)
+    _named(o)
+    first, gone = o.c.page, load()[f"open_report_{screen}"]
+    reports.delete(gone)
+    _tab(o, first.url)
+    _ready(o.c.page)
+    second = o.c.page
+    o.hold = lambda path, handed: path == f"/api/{screen}/save" and o.c.page is second
+    with second.expect_request(f"**/api/{screen}/save"):
+        pick(second, PICK[screen], "invoice_paid")
+    o.until(lambda: o.out)
+    o.c.page = first
+    o.edit_and_reload()
+    first.wait_for_load_state("load")
+    why = reports.NOT_KEPT[reports.CHANGED_ELSEWHERE]
+    assert why in o.c.hears(why) and o.c.blocked() is True
+    reports.undo_delete(gone)
+    form = reports.form_of(screen, load())
+    reports.keep_working_copy(screen, {**form, reports.TURN_KEY: reports.turn(screen)})
+    o.lands()
+    # The page was read again, and says it once more: the message went with the page before.
+    o.c.says(why, "fail")
+    assert o.on_screen()[0] == o.in_file()[0] == "signup_completed"
+    to = o.edit_again()
+    assert o.on_screen() == o.in_file() == ("signup_completed", to) and o.c.s.errors == []
 
 
 @ALL_SCREENS

@@ -248,11 +248,12 @@ for (const tr of rowsOf()) {
   });
 }
 (async () => {
-  if (fcLate && !(await fcAwaitLate())) return;
+  const late = fcLate ? await fcAwaitLate() : {};
+  if (late.outdated) return;
   const said = sessionStorage.getItem("fcToast");
   if (!said) return;
   sessionStorage.removeItem("fcToast");
-  showToast(said, "saved");
+  if (!late.failed) showToast(said, "saved");
 })();
 if (listEl) {
   for (const th of listEl.tHead.rows[0].cells) {
