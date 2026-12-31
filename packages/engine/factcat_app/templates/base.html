@@ -206,6 +206,10 @@
       display: inline-flex;
       align-items: center;
       gap: 0.5rem;
+      /* Long ones wrap inside the window; a failure can carry a file path. */
+      max-width: calc(100vw - 7.5rem);
+      box-sizing: border-box;
+      overflow-wrap: anywhere;
       padding: 0.5rem 0.9rem;
       border-radius: 0.35rem;
       background: var(--fc-ink);
@@ -223,8 +227,6 @@
     .save-toast[hidden] { display: none !important; }
     .save-toast.saving { background: var(--fc-slate-deep); font-weight: 500; }
     .save-toast.fail { background: var(--fc-alert); }
-    /* A failure can carry a file path: keep it inside the window. */
-    .save-toast.fail { max-width: calc(100vw - 7.5rem); box-sizing: border-box; overflow-wrap: anywhere; white-space: normal; }
     /* A toast that offers an action (Undo) takes clicks; the rest let them through. */
     .save-toast.has-action { pointer-events: auto; }
     .save-toast button.linkish { margin: 0; color: inherit; font-size: inherit; font-weight: 600; }
@@ -234,6 +236,8 @@
     }
     .save-toast::before {
       content: "";
+      /* A toast that wraps must not squeeze its mark. */
+      flex: none;
       box-sizing: border-box;
       width: 0.6em;
       height: 0.34em;
@@ -252,8 +256,6 @@
     }
     .save-toast.fail::before {
       content: "!";
-      /* A toast that wraps must not squeeze the ring into an oval. */
-      flex: none;
       width: 1.1em;
       height: 1.1em;
       border: 1.5px solid currentColor;
@@ -266,9 +268,8 @@
       transform: none;
     }
     @media (max-width: 56rem) {
-      .save-toast { left: 1.25rem; }
-      /* One that takes clicks stays off the rail, whose entries it would cover. */
-      .save-toast.has-action { left: calc(4.5rem + 0.75rem); right: 1.25rem; width: fit-content; }
+      /* Off the rail: its entries are what a page that waits still offers. */
+      .save-toast { left: calc(4.5rem + 0.75rem); right: 1.25rem; width: fit-content; }
     }
     @media (prefers-reduced-motion: reduce) {
       /* Progress spinners are status, not decoration: keep turning, slowly.
@@ -333,6 +334,8 @@
     </a>
   </nav>
 </aside>
+{# Beside .app, not in it: a page that waits is inert, and what is inert is not read out. #}
+<div role="status"><div id="status" class="save-toast" hidden></div></div>
 <div class="app">
 <div id="stale-build" class="stale-build" hidden role="status">
   This page is from an older build of Factcat. <button type="button" id="stale-reload" class="linkish">Reload</button>

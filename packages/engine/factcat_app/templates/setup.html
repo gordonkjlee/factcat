@@ -109,6 +109,8 @@
       font-weight: 400;
       color: var(--fc-ochre-deep);
     }
+    /* No check has been sent yet while the page waits for the save before it. */
+    .app[inert] .loading, .app[inert] .layout-checking { display: none; }
     /* Managed tables. #managed-wrap owns the section; .mt owns
        the list geometry; .mt-acts owns action spacing. */
     #managed-wrap[hidden] { display: none !important; }
@@ -372,7 +374,6 @@
   </div>
 
   <p id="error"></p>
-  <div id="status" class="save-toast" role="status" aria-live="polite" hidden></div>
 
   <details id="bq-advanced">
     <summary>Sign in with a key file instead</summary>
@@ -491,10 +492,6 @@ function setError(text) {
   el.textContent = "";
   appendMarked(el, text);
   if (text) showToast(unmarked(text), "fail");
-}
-// What did not happen, then the warehouse's or the server's reason when there is one.
-function withReason(lead, reason) {
-  return reason ? lead + " " + reason : lead;
 }
 function kindName(kind) {
   const opt = document.querySelector('#kind option[value="' + kind + '"]');
