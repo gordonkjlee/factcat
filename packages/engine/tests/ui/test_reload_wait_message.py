@@ -9,7 +9,7 @@ Mutations that must fail:
 - the clock not stopped once saved (``fcWaitSaid`` out of ``fcReadAgain``) -> test_a_stopped_reload_says_how_to_go_on
 - a page read again starts the clock (``over``) -> test_a_page_that_only_has_to_be_read_again_never_says_saving
 - one wait ends the other (``who`` ignored in ``fcBlock``) -> test_the_page_is_usable_only_when_both_waits_have_ended
-- the waiting page sends its form with ``keepalive`` (``putBack`` in reports.js), so it outlives the page
+- the waiting page sends its form with ``keepalive`` (``putBack`` in reports.js), so it is written though the page went
   -> test_an_edit_made_after_leaving_a_waiting_page_is_kept
 - a load stopped half way waits for the rest, which never comes (``fcStopped`` out of ``fcReadAgain`` or ``fcCatchUp``)
   -> test_a_load_stopped_half_way_says_how_to_go_on
@@ -38,7 +38,7 @@ from factcat_app import reports, saves
 from factcat_app.config import load
 
 from .combo import pick
-from .conftest import another_tab
+from .conftest import Shut, another_tab
 from .test_legend import _answer, _rows
 from .test_reload_keeps_edit import KEPT, PICK, _no_answer, _open, _ready
 from .test_report_layout import MAPPING, _Fake
@@ -508,13 +508,14 @@ MARK_SENDS = """(() => { const send = window.fetch;
 
 
 class Orders:
-    """A changed screen reloaded and left by the menu while it waits, with what the server
-    does with the form it sent, and with a Save, decided by the test."""
+    """A changed screen reloaded and left while it waits. The test says which saves the server holds:
+    ``hold(path, handed)`` answers with True for ``shut``, or with a gate of the test's own."""
 
     def __init__(self, changed, monkeypatch, shut, screen):
         self.c, self.screen, self.shut = changed(screen), screen, shut
         self.hold = lambda path, handed: False
-        self.unread, self.held, self.handed, self.ended = False, 0, 0, 0
+        self.unread, self.handed = False, 0
+        self.out: list = []  # the gate of each save held now
         self.leaving = False
         self.c.page.add_init_script(MARK_SENDS)
         with self.looked_over():
@@ -524,20 +525,22 @@ class Orders:
 
         async def slow(request, action):
             handed = "x-handed-over" in request.headers
-            if not self.hold(request.url.path, handed):
+            gate = self.hold(request.url.path, handed)
+            if not gate:
                 answer = await real(request, action)
                 while self.leaving:
                     await asyncio.sleep(0.02)
                 return answer
+            gate = shut if gate is True else gate
             if not self.unread:
                 await request.json()
-            self.held += 1
+            self.out.append(gate)
             self.handed += handed
             try:
-                await shut()
+                await gate()
                 return await real(request, action)
             finally:
-                self.ended += 1
+                self.out.remove(gate)
 
         monkeypatch.setattr(app_main, "_reports_call", slow)
 
@@ -555,20 +558,32 @@ class Orders:
 
     def leave(self, to="preferences"):
         """By the menu. What is held stays held; what the pages from here on send is not."""
-        page = self.c.page
-        page.wait_for_load_state("load")
-        page.click(f".rail a[href='/{to}']")
-        page.wait_for_url(f"**/{to}")
-        page.wait_for_load_state("load")
+        self.click_away(to)
         self.hold = lambda path, handed: False
 
-    def come_back(self):
+    def click_away(self, to):
         page = self.c.page
-        with self.looked_over():
-            page.click(f".rail a[href='/{'' if self.screen == 'events' else self.screen}']")
-        page.wait_for_selector("#include_current")
+        page.wait_for_load_state("load")
+        with page.expect_navigation():
+            page.click(f".rail a[href='/{to}']")
+
+    def go_home(self):
+        self.click_away("" if self.screen == "events" else self.screen)
+
+    def come_back(self):
+        """By the menu, while a save of this form is out."""
+        self.go_home()
+        assert self.c.blocked() is True
+
+    def lands(self):
+        """What ``shut`` holds is let go, and the page that waited for it can be used."""
+        page = self.c.page
+        if page.url.endswith("/reports"):
+            self.let_go()
+        else:
+            with self.looked_over():
+                self.let_go()
         _ready(page)
-        page.wait_for_timeout(600)  # for anything it might send without an edit
 
     def looked_over(self):
         """The page has asked about its form as it opened it: before that it does not see an edit as one."""
@@ -586,9 +601,10 @@ class Orders:
         assert self.included() is to
         return to
 
-    def let_go(self):
-        self.shut.open()
-        self.until(lambda: self.ended == self.held)  # one that arrives only now counts too
+    def let_go(self, gate=None):
+        gate = gate or self.shut
+        gate.open()
+        self.until(lambda: gate not in self.out)  # one that arrives only now ends too
         self.c.page.wait_for_timeout(300)
 
     def on_screen(self):
@@ -597,58 +613,88 @@ class Orders:
     def in_file(self):
         return KEPT[self.screen](load()), self.included()
 
+    def both_kept(self):
+        """A second edit joins the change made before the reload: on screen and in the file."""
+        to = self.edit_again()
+        self.c.page.wait_for_timeout(300)
+        assert self.on_screen() == self.in_file() == ("workspace_created", to) and self.c.s.errors == []
+
 
 @pytest.fixture()
 def orders(changed, monkeypatch, shut):
     return lambda screen: Orders(changed, monkeypatch, shut, screen)
 
 
-@pytest.mark.parametrize("way", ("back", "undo", "reopen", "tab"))
-@pytest.mark.parametrize("screen", REPORTS)
-def test_an_edit_made_after_leaving_a_waiting_page_is_kept(orders, screen, way):
-    """Leaving ends what the waiting page sent, if the server has not read it: it never lands after the edit."""
-    o = orders(screen)
-    page, url = o.c.page, o.c.page.url
+@pytest.fixture()
+def button():
+    """A gate for the Save button's request, apart from the form's own saves."""
+    gate = Shut()
+    yield gate
+    gate.open()
+
+
+def _named(o):
+    """The screen's report saved as "Mine", with a copy beside it on the Reports list."""
+    page = o.c.page
     page.fill("#report-name", "Mine")
     page.click("#report-save")
     _wait_state(page, "Saved ")
-    reports.duplicate(load()[f"open_report_{screen}"])
+    reports.duplicate(load()[f"open_report_{o.screen}"])
+
+
+def _delete_and_undo(o):
+    page = o.c.page
+    row = page.locator('#reports-list tr[data-name="Mine"]')
+    row.locator(".report-menu-btn").click()
+    row.locator('[data-action="delete"]').click()
+    with page.expect_navigation():
+        page.get_by_role("button", name="Undo").click()
+    with o.looked_over():
+        o.go_home()
+    _ready(page)
+
+
+def _open_the_copy_and_come_back(o):
+    """The question on the way there is asked only when the list knows of the change."""
+    page = o.c.page
+    page.click('#reports-list tr[data-name="Mine (copy)"] .report-open')
+    with page.expect_navigation():
+        page.get_by_role("button", name="Save, then open").click()
+    _ready(page)
+    o.click_away("reports")
+    with o.looked_over(), page.expect_navigation():
+        page.click('#reports-list tr[data-name="Mine"] .report-open')
+    _ready(page)
+
+
+@pytest.mark.parametrize("way", ("back", "undo", "reopen", "tab"))
+@pytest.mark.parametrize("screen", REPORTS)
+def test_an_edit_made_after_leaving_a_waiting_page_is_kept(orders, screen, way):
+    """Leaving ends what the waiting page sent, if the server has not read it: it is never written."""
+    o = orders(screen)
+    page, url = o.c.page, o.c.page.url
+    _named(o)
     o.unread = True
     o.hold = lambda path, handed: handed
     o.edit_and_reload()
-    o.until(lambda: o.held == 1)
-    # A page opened before the edit is in shows the old form, and its next save writes that back.
+    o.until(lambda: o.handed == 1)
     o.until(lambda: KEPT[screen](load()) == "workspace_created")
     o.leave("reports")
-    if way == "undo":
-        row = page.locator('#reports-list tr[data-name="Mine"]')
-        row.locator(".report-menu-btn").click()
-        row.locator('[data-action="delete"]').click()
-        with page.expect_navigation():
-            page.get_by_role("button", name="Undo").click()
-        page.wait_for_load_state("load")
-    elif way == "reopen":
-        page.click('#reports-list tr[data-name="Mine (copy)"] .report-open')
-        with page.expect_navigation():
-            page.get_by_role("button", name="Save, then open").click()
-        _ready(page)
-        o.leave("reports")
-        with page.expect_navigation():
-            page.click('#reports-list tr[data-name="Mine"] .report-open')
-        _ready(page)
+    assert o.c.blocked() is True
+    written = saves.ended()
     if way == "tab":
         o.c.page = another_tab(page.context)
-        with o.looked_over():
-            o.c.page.goto(url)
-        _ready(o.c.page)
-        o.c.page.wait_for_timeout(600)
-    else:
+        o.c.page.goto(url)
+        assert o.c.blocked() is True
+    elif way == "back":
         o.come_back()
-    to = o.edit_again()
-    then = o.on_screen()
-    assert then == ("workspace_created", to)
-    o.let_go()
-    assert o.on_screen() == o.in_file() == then and o.c.s.errors == []
+    o.lands()
+    assert saves.ended() == written
+    if way == "undo":
+        _delete_and_undo(o)
+    elif way == "reopen":
+        _open_the_copy_and_come_back(o)
+    o.both_kept()
 
 
 def test_run_after_coming_back_does_not_drop_the_change_on_its_way(orders):
@@ -659,12 +705,12 @@ def test_run_after_coming_back_does_not_drop_the_change_on_its_way(orders):
     o.until(lambda: o.handed)
     o.leave()
     o.come_back()
+    o.lands()
     o.c.page.route("**/api/run", lambda route: route.fulfill(
-        status=200, content_type="application/json", body=json.dumps(_answer(_rows({"free": 10}, series="signup_completed")))))
+        status=200, content_type="application/json", body=json.dumps(_answer(_rows({"free": 10}, series="workspace_created")))))
     with o.c.page.expect_response("**/api/events/save"):
         o.c.page.click("#run")
-    o.let_go()
-    assert KEPT["events"](load()) == "workspace_created"
+    assert o.on_screen()[0] == KEPT["events"](load()) == "workspace_created"
 
 
 @pytest.mark.parametrize("screen", REPORTS)
@@ -676,48 +722,55 @@ def test_coming_back_without_an_edit_does_not_drop_the_change_on_its_way(orders,
     assert o.c.blocked() is True
     o.leave()
     o.come_back()
-    o.let_go()
-    assert KEPT[screen](load()) == "workspace_created"
+    assert o.on_screen()[0] == KEPT[screen](load()) == "signup_completed"
+    o.lands()
+    o.c.page.wait_for_timeout(600)  # for anything it might send without an edit
+    assert o.on_screen() == o.in_file() and o.in_file()[0] == "workspace_created"
 
 
 @pytest.mark.parametrize("screen", REPORTS)
-def test_a_save_pressed_before_the_reload_is_kept_beside_the_later_edit(orders, screen):
+def test_a_save_pressed_before_the_reload_is_kept_beside_the_later_edit(orders, button, screen):
+    """The Save lands last, after the later edit."""
     o = orders(screen)
-    o.hold = lambda path, handed: path == "/api/reports/save" or handed
+    o.hold = lambda path, handed: button if path == "/api/reports/save" else handed
     o.c.edit()
     o.c.page.click("#report-save")
-    o.until(lambda: o.held == 1)
+    o.until(lambda: button in o.out)
     o.c.reload()
     o.until(lambda: o.handed)
     assert o.c.blocked() is True
     o.leave()
     o.come_back()
-    o.edit_again()
+    o.lands()
+    o.both_kept()
+    assert button in o.out
     then = o.on_screen()
-    o.let_go()
-    assert o.in_file() == then
+    o.let_go(button)
+    assert o.in_file() == then == o.on_screen()
     assert len(reports._read()) == 1
     assert KEPT[screen](reports._read()[0]["form"]) == "workspace_created" and o.c.s.errors == []
 
 
 @pytest.mark.parametrize("screen", REPORTS)
-def test_a_first_save_pressed_before_another_tab_opened_a_report_still_makes_its_own(orders, screen):
+def test_a_first_save_pressed_before_another_tab_opened_a_report_still_makes_its_own(orders, button, screen):
     o = orders(screen)
-    o.hold = lambda path, handed: path == "/api/reports/save" or handed
+    o.hold = lambda path, handed: button if path == "/api/reports/save" else handed
     o.c.edit()
     o.c.page.click("#report-save")
-    o.until(lambda: o.held == 1)
+    o.until(lambda: button in o.out)
     reports.new_report(screen, force=True)
     o.c.reload()
     o.until(lambda: o.handed)
     assert o.c.blocked() is True
     o.leave()
     o.come_back()
+    o.lands()
     o.edit_again()
+    then = o.on_screen()
     o.c.page.click("#report-save")
     o.until(lambda: len(reports._read()) == 1)
-    o.let_go()
-    assert len(reports._read()) == 2
+    o.let_go(button)
+    assert len(reports._read()) == 2 and o.on_screen() == then and o.in_file()[1] == then[1]
     assert "workspace_created" in [KEPT[screen](one["form"]) for one in reports._read()]
 
 

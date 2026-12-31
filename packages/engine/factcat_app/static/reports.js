@@ -272,12 +272,18 @@ async function fcLanded() {
     return { failed: FC_NO_ANSWER }; /* or this page is going */
   }
 }
-// The same for the Reports list, which has no strip. False when nothing more may be done
+// Another tab can save without a pause, and each reading is outdated again: after the first
+// one, at most one a second.
+function fcReadLate() {
+  const nav = performance.getEntriesByType("navigation")[0];
+  setTimeout(fcReadAgain, nav && nav.type === "reload" ? 1000 - performance.now() : 0);
+}
+// Waits for the Reports list, which has no strip. False when nothing more may be done
 // or said here: the page is read again, or a save failed.
 async function fcAwaitLate() {
   fcBlock("form", true);
   const landed = await fcLanded();
-  if (landed.outdated) fcReadAgain();
+  if (landed.outdated) fcReadLate();
   else fcBlock("form", false);
   if (landed.failed) fcReportFail({ error: landed.failed });
   return !landed.outdated && !landed.failed;
@@ -413,7 +419,7 @@ function fcReportStrip(opts) {
     const replaced = left && refused.answer && fcSameTurn(left.turn, turn, following(left.page));
     const landed = fcLate && !replaced ? await fcLanded() : {};
     // The form is still handed over, so the next page sends it again and says what came of it.
-    if (landed.outdated) return fcReadAgain();
+    if (landed.outdated) return fcReadLate();
     if (left && refused.answer) fcDropLeft();
     // Of another report, once something else was opened: its Save must not count as an older one of this.
     if (left && fcSameTurn(left.turn, turn, following(left.page))) pageBefore = following(left.page);
