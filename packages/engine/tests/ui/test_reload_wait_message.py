@@ -341,8 +341,8 @@ def test_a_refused_save_is_not_called_saved_when_the_reload_is_stopped(changed, 
             await asyncio.sleep(0.02)
 
     hold(in_turn)
-    with c.page.expect_request("**/api/save"):
-        c.edit()
+    c.edit()
+    _until(c.page, lambda: arrived, "the first save never reached the app")  # a reload cuts off one on its way
     c.page.locator("#project").fill("denied-project")
     c.reload()
     c.page.wait_for_load_state("load")
