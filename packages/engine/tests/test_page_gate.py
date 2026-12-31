@@ -70,3 +70,27 @@ def test_drain_waits_for_a_request_already_running():
     gate.drain(page)
     assert calls == ["/api/funnel/save"]
     request.join()
+
+
+def test_a_late_save_is_late_inside_the_app(monkeypatch):
+    """Held in front of the app, the app could not know of it, as no real server does. Mutation: ``_held``
+    waits before it returns, for a save -> red."""
+    monkeypatch.setenv("FC_SAVE_DELAY_MS", "1")
+    seen = []
+
+    async def receive():
+        seen.append("read")
+        return {"type": "http.request", "body": b"{}", "more_body": False}
+
+    async def app(scope, receive, send):
+        seen.append("app")
+        assert (await receive())["body"] == b"{}"
+        await receive()  # what comes after the body: the page going away
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+
+    async def send(message):
+        seen.append(message["type"])
+
+    scope = {"type": "http", "path": "/api/funnel/save", "headers": []}
+    asyncio.run(PageGate().serving(app)(scope, receive, send))
+    assert seen == ["app", "read", "read", "http.response.start"]
