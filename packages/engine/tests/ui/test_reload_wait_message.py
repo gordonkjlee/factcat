@@ -13,7 +13,7 @@ Mutations that must fail:
   -> test_an_edit_made_after_leaving_a_waiting_page_is_kept
 - a load stopped half way waits for the rest, which never comes (``fcStopped`` out of ``fcReadAgain`` or ``fcCatchUp``)
   -> test_a_load_stopped_half_way_says_how_to_go_on
-- an older failure hides how to go on (``fcFailStays`` left set in ``fcReadAgain``) -> test_an_older_failure_does_not_hide_how_to_go_on
+- an older failure hides how to go on (``fcFailStays`` left set in ``fcStuck``) -> test_an_older_failure_does_not_hide_how_to_go_on
 - the refusal already shown is said again (``page_told``) -> test_a_refusal_already_shown_is_not_said_again
 - Setup's rings turn before their request goes (``.app[inert]`` in setup.html)
   -> test_setup_shows_no_check_that_has_not_started
