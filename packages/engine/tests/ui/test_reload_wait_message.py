@@ -322,7 +322,7 @@ def test_no_answer_is_said_and_the_page_can_be_used(changed, hold, shut, monkeyp
     assert c.blocked() is False
 
 
-def test_a_refused_save_is_not_called_saved_when_the_reload_is_stopped(changed, hold, shut, monkeypatch):
+def test_a_refused_save_is_not_called_saved_when_the_reload_is_stopped(changed, shut, monkeypatch):
     """An earlier change did land, so the page has to be read again; the last one was refused."""
     c = changed("setup")
     monkeypatch.setattr("factcat_app.main.job_access_from_form", lambda form: {
@@ -330,19 +330,23 @@ def test_a_refused_save_is_not_called_saved_when_the_reload_is_stopped(changed, 
     monkeypatch.setattr("factcat_app.main._JOB_VERDICTS", {})
     c.page.route("**/api/job_access", lambda route: None)
     c.page.evaluate("jobAccess.state = 'ok'")
-    arrived, answered, answer = [], [], saves.Save.answer
-    monkeypatch.setattr(saves.Save, "answer", lambda save, body: (answer(save, body), answered.append(1))[0])
+    arrived, real = [], Request.json
 
-    async def in_turn():
-        arrived.append(1)
-        before = len(arrived) - 1
-        await shut()
-        while len(answered) < before:
-            await asyncio.sleep(0.02)
+    async def in_turn(self):
+        form = await real(self)
+        if self.url.path == "/api/save" and "project" in form:
+            arrived.append(form["query_row_limit"])
+            await shut()
+            for _ in range(1000):  # the refused one comes after the other is in the file
+                if form["project"] != "denied-project" or str(load()["query_row_limit"]) == c.s.new:
+                    break
+                await asyncio.sleep(0.02)
+        return form
 
-    hold(in_turn)
+    monkeypatch.setattr(Request, "json", in_turn)
     c.edit()
-    _until(c.page, lambda: arrived, "the first save never reached the app")  # a reload cuts off one on its way
+    # Not just any save: Setup makes one by itself. And a reload cuts off one still on its way.
+    _until(c.page, lambda: c.s.new in arrived, "the edit never reached the app")
     c.page.locator("#project").fill("denied-project")
     c.reload()
     c.page.wait_for_load_state("load")
@@ -351,8 +355,9 @@ def test_a_refused_save_is_not_called_saved_when_the_reload_is_stopped(changed, 
     c.page.locator("#status.fail").wait_for()
     text = c.page.locator("#status").inner_text()
     assert text.removesuffix("Reload").strip() == "Could not save Setup. This login cannot run queries in denied-project."
-    assert stopped and c.blocked() is True and c.page.get_by_role("button", name="Reload", exact=True).is_visible()
-    assert len(arrived) > 1 and load()["project"] == "synthetic-project" and str(load()["query_row_limit"]) == c.s.new
+    assert c.blocked() is True and c.page.get_by_role("button", name="Reload", exact=True).is_visible()
+    _until(c.page, lambda: stopped, "the page never read itself again")
+    assert load()["project"] == "synthetic-project" and str(load()["query_row_limit"]) == c.s.new
 
 
 @pytest.mark.parametrize("screen", REPORTS)
