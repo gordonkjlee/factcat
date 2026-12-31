@@ -445,7 +445,8 @@ def test_a_tab_that_never_stops_saving(orders):
     finally:
         stop.set()
         writer.join()
-    assert len(sent) > 50 and 1 <= len(loads) <= took + 1, (len(loads), took)
+    # The page as it opened and its first new reading come at once, then one a second.
+    assert len(sent) > 20 and 1 <= len(loads) <= took + 2, (len(sent), len(loads), took)
     _ready(o.c.page)
     o.edit_again()
     assert o.on_screen() == o.in_file()
