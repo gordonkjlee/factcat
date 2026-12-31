@@ -173,7 +173,9 @@ def _install_no_store(application: FastAPI) -> None:
     @application.middleware("http")
     async def no_store_html(request: Request, call_next):
         request.state.saves = saves.mark()
-        response = await call_next(request)
+        request.state.ended = saves.ended()
+        with saves.arriving(request.url.path):
+            response = await call_next(request)
         if str(response.headers.get("content-type", "")).startswith("text/html"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -253,6 +255,7 @@ def _page(request: Request, template: str, screen: str, cfg: dict) -> HTMLRespon
             "title_key": TITLE_KEYS[screen],
             "layout_prefix": LAYOUT_PREFIX[screen],
             "layout_save_url": LAYOUT_SAVE_URL[screen],
+            "late": saves.late(request.state.ended, screen),  # last: after all that reads the file
         },
     )
 
@@ -300,6 +303,7 @@ def reports(request: Request) -> HTMLResponse:
             "mapping_ready": mapping_ready(cfg),
             "listing": reports_mod.listing(cfg, user),
             "kind_labels": reports_mod.KIND_LABELS,
+            "late": saves.late(request.state.ended, *REPORT_KEYS),
         },
     )
 
@@ -1524,6 +1528,13 @@ async def api_events_save(request: Request) -> JSONResponse:
     return await _reports_call(
         request, lambda body: {"report": reports_mod.keep_working_copy("events", body)}
     )
+
+
+@app.post("/api/reports/landed")
+async def api_reports_landed(request: Request) -> JSONResponse:
+    """Whether a page drawn while a save of its form was on the way is outdated, once that is known."""
+    body = await request.json()
+    return JSONResponse(await saves.landed(str(body.get("late") or "")))
 
 
 @app.post("/api/reports/state")

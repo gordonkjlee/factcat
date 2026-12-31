@@ -262,6 +262,27 @@ function fcSameTurn(then, now, pages) {
   return was === is && (wasBy === by || pages.split(" ").includes(by));
 }
 
+// Set on a page drawn while a save of a form it shows was on its way, from this tab or
+// another. It shows the form before that save, and its next save would write that one back.
+const fcLate = document.documentElement.dataset.late;
+async function fcLanded() {
+  try {
+    return await post("/api/reports/landed", { late: fcLate });
+  } catch (err) {
+    return { failed: FC_NO_ANSWER }; /* or this page is going */
+  }
+}
+// The same for the Reports list, which has no strip. False when nothing more may be done
+// or said here: the page is read again, or a save failed.
+async function fcAwaitLate() {
+  fcBlock("form", true);
+  const landed = await fcLanded();
+  if (landed.outdated) fcReadAgain();
+  else fcBlock("form", false);
+  if (landed.failed) fcReportFail({ error: landed.failed });
+  return !landed.outdated && !landed.failed;
+}
+
 // The strip above a report: name, state, Save and the menu. `opts.form()` is
 // the page's current form and `opts.title()` the name an unnamed report takes.
 // With `opts.saveUrl` the strip keeps the page's working copy itself: each
@@ -380,15 +401,35 @@ function fcReportStrip(opts) {
     renew();
     check(quiet);
   }
-  // Until the handed-over form is in, this page shows the one before it: an edit made
-  // now would write that back, so nothing can be used until the answer.
-  async function putBack(left) {
+  // Until the saves on their way are in, this page shows the form before them: an edit made
+  // now would write that back, so nothing can be used until then.
+  async function catchUp(left) {
     outdated = true;
     fcBlock("form", true);
-    if (!left.form) {
-      fcDropLeft();
-      return fcReadAgain();
-    }
+    const refused = left && await putBack(left);
+    if (left && !refused) return fcReadAgain();
+    // Refused for a turn this page has too: it shows what another tab has replaced since, and
+    // reading it again would take that off the screen.
+    const replaced = left && refused.answer && fcSameTurn(left.turn, turn, following(left.page));
+    const landed = fcLate && !replaced ? await fcLanded() : {};
+    // The form is still handed over, so the next page sends it again and says what came of it.
+    if (landed.outdated) return fcReadAgain();
+    if (left && refused.answer) fcDropLeft();
+    // Of another report, once something else was opened: its Save must not count as an older one of this.
+    if (left && fcSameTurn(left.turn, turn, following(left.page))) pageBefore = following(left.page);
+    outdated = false;
+    fcBlock("form", false);
+    const error = (left && refused.error) || landed.failed;
+    if (error) fcReportFail({ error: error });
+    // Still being filled in: it is checked once it has loaded.
+    if (kept === null) return;
+    // Nothing here was edited, so checking it must not save it over the form still handed over.
+    kept = JSON.stringify(keepable());
+    check();
+  }
+  // Sends the form the page before this one handed over.
+  async function putBack(left) {
+    if (!left.form) return void fcDropLeft();
     let data = null;
     try {
       // Without keepalive on purpose: landing after this page has gone, it could undo a newer edit.
@@ -399,16 +440,8 @@ function fcReportStrip(opts) {
     } catch (err) {
       /* no answer, or this page is being reloaded too: the next reload sends it again */
     }
-    if (data) fcDropLeft();
-    if (data && data.ok) return fcReadAgain();
-    // Of another report, once something else was opened: its Save must not count as an older one of this.
-    if (fcSameTurn(left.turn, turn, following(left.page))) pageBefore = following(left.page);
-    outdated = false;
-    fcBlock("form", false);
-    if (!data || data.error !== left.refusal) fcReportFail(data || { error: FC_NO_ANSWER });
-    // Nothing here was edited, so checking it must not save it over the form still handed over.
-    kept = JSON.stringify(keepable());
-    check();
+    if (data && data.ok) return void fcDropLeft();
+    return { answer: data, error: !data ? FC_NO_ANSWER : data.error === left.refusal ? "" : data.error };
   }
   async function check(quiet) {
     if (outdated || copying) return;
@@ -632,6 +665,6 @@ function fcReportStrip(opts) {
   document.addEventListener("click", leaveBy);
   sizeName();
   const left = fcTakeLeft(kind);
-  if (left) putBack(left);
+  if (left || fcLate) catchUp(left);
   return { check, loaded, run, state: () => report };
 }
