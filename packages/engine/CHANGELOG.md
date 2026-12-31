@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.2](https://github.com/gordonkjlee/factcat/compare/v0.18.1...v0.18.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **app:** say what a page reloaded just after a change is waiting for ([#264](https://github.com/gordonkjlee/factcat/issues/264)) ([78006d0](https://github.com/gordonkjlee/factcat/commit/78006d0d7d06c88db66ed0cba0c1d3fc2db030cc))
+
 ## [0.18.1](https://github.com/gordonkjlee/factcat/compare/v0.18.0...v0.18.1) (2026-12-30)
 
 
