@@ -587,9 +587,8 @@ class Orders:
         return to
 
     def let_go(self):
-        held = self.held
         self.shut.open()
-        self.until(lambda: self.ended == held)
+        self.until(lambda: self.ended == self.held)  # one that arrives only now counts too
         self.c.page.wait_for_timeout(300)
 
     def on_screen(self):
@@ -618,6 +617,8 @@ def test_an_edit_made_after_leaving_a_waiting_page_is_kept(orders, screen, way):
     o.hold = lambda path, handed: handed
     o.edit_and_reload()
     o.until(lambda: o.held == 1)
+    # A page opened before the edit is in shows the old form, and its next save writes that back.
+    o.until(lambda: KEPT[screen](load()) == "workspace_created")
     o.leave("reports")
     if way == "undo":
         row = page.locator('#reports-list tr[data-name="Mine"]')
