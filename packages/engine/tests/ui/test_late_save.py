@@ -14,6 +14,7 @@ Mutations that must fail:
 - such a page is read again although another tab replaced what it shows (``replaced`` in ``catchUp``)
   -> test_a_page_whose_report_was_replaced_keeps_showing_it
 - a refused save counts as written -> test_a_save_that_was_not_written_does_not_read_the_page_again
+- the list says what was done on a page that is read again (``fcToast``) -> test_the_reports_list_still_says_what_was_done_before_it_waited
 - no limit on how often a page reads itself again (``fcReadLate``) -> test_a_tab_that_never_stops_saving
 """
 
@@ -269,8 +270,8 @@ def test_the_reports_list_still_says_what_was_done_before_it_waited(orders):
     o = orders("funnel")
     _named(o)
     _change_and_reload(o)
-    o.leave("reports")
     o.c.page.evaluate("sessionStorage.setItem('fcToast', 'Restored \"Mine\"')")
+    o.leave("reports")
     o.lands()
     o.c.says('Restored "Mine"', "saved")
 
@@ -391,7 +392,12 @@ def test_a_page_whose_report_was_replaced_keeps_showing_it(orders, screen):
     o = orders(screen)
     o.edit_again()
     was = o.on_screen()
-    _change_and_reload(o)
+    o.hold = lambda path, handed: path == f"/api/{screen}/save"
+    o.c.edit()
+    o.until(lambda: o.out)  # or the page may be drawn before the save is there, and not wait for it
+    o.c.reload()
+    o.until(lambda: o.handed == 1)
+    assert o.c.page.evaluate("fcLate") != ""
     o.hold = lambda path, handed: False
     reports.new_report(screen, force=True)
     form = reports.form_of(screen, load())
