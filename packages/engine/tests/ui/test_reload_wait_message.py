@@ -40,10 +40,9 @@ from factcat_app.config import load
 from .combo import pick
 from .conftest import another_tab
 from .test_legend import _answer, _rows
-from .test_reload_keeps_edit import KEPT, PICK, _no_answer, _open, _ready, _shows
+from .test_reload_keeps_edit import KEPT, PICK, _no_answer, _open, _ready
 from .test_report_layout import MAPPING, _Fake
 from .test_reports import _wait_state
-from .test_run_keeps_edit import _until
 from .test_settings_reload_keeps_edit import Settings
 
 pytestmark = pytest.mark.ui
@@ -88,6 +87,14 @@ LISTEN = """(() => {
   };
   look();
 })()"""
+
+
+def _until(page, done, never):
+    for _ in range(600):
+        if done():
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(never)
 
 
 @pytest.fixture()
@@ -149,22 +156,22 @@ class Changed:
         if text == STILL:
             self.page.evaluate("twelveSeconds()")
         self.page.wait_for_function(
+            # Faded in as well: until then it is hidden, from a screen reader too.
             "text => { const el = document.getElementById('status'); return el && el.classList.contains('show')"
-            " && el.firstChild.data === text; }", arg=text)
+            " && el.firstChild.data === text && getComputedStyle(el).opacity === '1'; }", arg=text)
         if kind:
             shown = self.page.get_attribute("#status", "class").split()
             assert [k for k in ("saving", "fail") if k in shown] == ([] if kind == "saved" else [kind])
 
     def hears(self, text):
         """Every message so far, once ``text`` is among them: the page tells the test a moment after it shows one."""
-        for _ in range(100):
-            if text in [heard for heard, _ in self.heard]:
-                break
-            self.page.wait_for_timeout(50)
+        _until(self.page, lambda: text in [heard for heard, _ in self.heard], f"never heard: {text}")
         return [heard for heard, _ in self.heard if heard]
 
     def shows_change(self):
-        _shows(self.page, self.field, "workspace_created" if self.screen in REPORTS else self.s.new)
+        self.page.wait_for_function(
+            "([sel, value]) => { const el = document.querySelector(sel); return el && el.value === value; }",
+            arg=[self.field, "workspace_created" if self.screen in REPORTS else self.s.new])
         _ready(self.page)
 
     def blocked(self):
@@ -190,7 +197,6 @@ def test_a_page_that_waits_says_so_and_is_heard(changed, hold, shut, screen):
     c.reload()
     for text in (SAVING, STILL):
         c.says(text, "saving")
-        c.page.wait_for_timeout(250)  # it fades in
         assert c.blocked() is True
         tree = c.tree()
         assert ("StaticText", text) in tree and "status" in {role for role, _ in tree}
@@ -210,8 +216,6 @@ def test_the_second_message_comes_after_twelve_seconds(changed, hold, shut):
     hold(shut)
     c.edit()
     c.reload()
-    c.says(SAVING)
-    c.page.wait_for_function("t => document.getElementById('status').firstChild.data === t", arg=STILL, timeout=20000)
     assert c.hears(STILL) == [SAVING, STILL] and c.heard[1][1] > 11990, c.heard
 
 
@@ -278,7 +282,7 @@ def test_a_page_that_only_has_to_be_read_again_never_says_saving(changed, hold, 
         answer = route.fetch()
         shut.open()
         _until(c.page, lambda: answered, "the save was never answered")
-        c.page.wait_for_timeout(300)
+        c.page.wait_for_timeout(1000)  # the page reads the answer; one that has not yet asks, and says the same
         route.fulfill(response=answer)
 
     c.page.route(c.url, late)
@@ -299,7 +303,7 @@ def test_a_settings_save_that_ended_without_a_reason_says_what_to_do(changed, ho
     c.says(SAVING, "saving")
     give_up()
     c.says(CHECK_IT[screen], "fail")
-    assert c.blocked() is False
+    assert c.blocked() is False and c.hears(CHECK_IT[screen])[-1] == CHECK_IT[screen]
     c.page.wait_for_timeout(1500)
     assert c.heard[-1][0] == CHECK_IT[screen], c.heard  # nothing of the wait comes after it
 
@@ -457,18 +461,14 @@ def test_a_load_stopped_half_way_says_how_to_go_on(new_page, base_url, left, tex
         page.wait_for_function("() => (document.querySelector('.app') || {}).inert === true")
         assert len(loads) == 1 and page.evaluate("document.readyState") == "loading"
         page.context.new_cdp_session(page).send("Page.stopLoading")
-        page.wait_for_function("text => document.getElementById('status').textContent.startsWith(text)", arg=text, timeout=8000)
+        page.wait_for_function("text => document.getElementById('status').textContent.startsWith(text)", arg=text)
         page.wait_for_timeout(200)
         assert page.evaluate("document.querySelector('.app').inert") is True
         assert page.evaluate("document.documentElement.style.cursor") == ""
         page.evaluate("window.old = true")
         before = len(loads)
         page.get_by_role("button", name="Reload", exact=True).click(no_wait_after=True)
-        for _ in range(200):
-            if len(loads) > before:
-                break
-            page.wait_for_timeout(50)
-        assert len(loads) > before
+        _until(page, lambda: len(loads) > before, "the page was never asked for again")
         asked.set()
         # Asked again on the next page: that one must still know what it waits for.
         page.wait_for_function("() => !window.old && sessionStorage.getItem('fcLeftSave') !== null")
@@ -512,7 +512,8 @@ class Orders:
         self.unread, self.held, self.handed, self.ended = False, 0, 0, 0
         self.leaving = False
         self.c.page.add_init_script(MARK_SENDS)
-        self.c.page.reload()
+        with self.looked_over():
+            self.c.page.reload()
         _ready(self.c.page)
         real = app_main._reports_call
 
@@ -536,11 +537,7 @@ class Orders:
         monkeypatch.setattr(app_main, "_reports_call", slow)
 
     def until(self, done):
-        for _ in range(400):
-            if done():
-                return
-            self.c.page.wait_for_timeout(50)
-        raise AssertionError("it did not happen in 20 s")
+        _until(self.c.page, done, "it never happened")
 
     def edit_and_reload(self):
         """The edit's own save is not answered before the page goes, or nothing is handed over."""
@@ -562,10 +559,15 @@ class Orders:
 
     def come_back(self):
         page = self.c.page
-        page.click(f".rail a[href='/{'' if self.screen == 'events' else self.screen}']")
+        with self.looked_over():
+            page.click(f".rail a[href='/{'' if self.screen == 'events' else self.screen}']")
         page.wait_for_selector("#include_current")
         _ready(page)
-        page.wait_for_timeout(600)
+        page.wait_for_timeout(600)  # for anything it might send without an edit
+
+    def looked_over(self):
+        """The page has asked about its form as it opened it: before that it does not see an edit as one."""
+        return self.c.page.expect_response("**/api/reports/state")
 
     def included(self):
         kept = load()
@@ -630,7 +632,8 @@ def test_an_edit_made_after_leaving_a_waiting_page_is_kept(orders, screen, way):
         _ready(page)
     if way == "tab":
         o.c.page = another_tab(page.context)
-        o.c.page.goto(url)
+        with o.looked_over():
+            o.c.page.goto(url)
         _ready(o.c.page)
         o.c.page.wait_for_timeout(600)
     else:
