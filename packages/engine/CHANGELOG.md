@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.3](https://github.com/gordonkjlee/factcat/compare/v0.18.2...v0.18.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* **app:** wait for the last change before a report opened again can be used ([#269](https://github.com/gordonkjlee/factcat/issues/269)) ([8a4c93d](https://github.com/gordonkjlee/factcat/commit/8a4c93d122efa49e82906c3a0e105fedaaadbf35))
+
 ## [0.18.2](https://github.com/gordonkjlee/factcat/compare/v0.18.1...v0.18.2) (2026-12-31)
 
 
