@@ -194,7 +194,8 @@ function fcReportFail(data) {
 
 // A reload has fetched its page before the leaving page's last save can land. So the
 // leaving page also hands that form, in this tab's storage, to the page replacing it;
-// or, when that save was answered while the new page was on its way, just when.
+// or, when that save was answered while the new page was on its way, just when. A page read
+// again after that form was refused is handed only why.
 const FC_LEFT = "fcLeftForm";
 function fcHandOver(left) {
   try {
@@ -220,7 +221,7 @@ function fcTakeLeft(kind) {
     /* storage off */
   }
   const nav = performance.getEntriesByType("navigation")[0];
-  const before = left && (performance.timeOrigin <= left.at || (left.form && nav && nav.type === "reload"));
+  const before = left && (performance.timeOrigin <= left.at || ((left.form || "refused" in left) && nav && nav.type === "reload"));
   if (left && left.kind === kind && before) return left;
   fcDropLeft();
   return null;
@@ -260,6 +261,32 @@ function fcSameTurn(then, now, pages) {
   const [was, wasBy] = then.split(" ");
   const [is, by] = now.split(" ");
   return was === is && (wasBy === by || pages.split(" ").includes(by));
+}
+
+// Set on a page drawn while a save of a form it shows was on its way, from this tab or
+// another. It shows the form before that save, and its next save would write that one back.
+const fcLate = document.documentElement.dataset.late;
+async function fcLanded() {
+  try {
+    return await post("/api/reports/landed", { late: fcLate });
+  } catch (err) {
+    return { failed: FC_NO_ANSWER }; /* or this page is going */
+  }
+}
+// Another tab can save without a pause, and each reading is outdated again: after the first
+// one, at most one a second.
+function fcReadLate() {
+  const nav = performance.getEntriesByType("navigation")[0];
+  setTimeout(fcReadAgain, nav && nav.type === "reload" ? 1000 - performance.now() : 0);
+}
+// Waits for the Reports list, which has no strip. When it is outdated the page is read again.
+async function fcAwaitLate() {
+  fcBlock("form", true);
+  const landed = await fcLanded();
+  if (landed.outdated) fcReadLate();
+  else fcBlock("form", false);
+  if (landed.failed) fcReportFail({ error: landed.failed });
+  return landed;
 }
 
 // The strip above a report: name, state, Save and the menu. `opts.form()` is
@@ -380,15 +407,33 @@ function fcReportStrip(opts) {
     renew();
     check(quiet);
   }
-  // Until the handed-over form is in, this page shows the one before it: an edit made
-  // now would write that back, so nothing can be used until the answer.
-  async function putBack(left) {
+  // Until the saves on their way are in, this page shows the form before them: an edit made
+  // now would write that back, so nothing can be used until then.
+  async function catchUp(left) {
     outdated = true;
     fcBlock("form", true);
-    if (!left.form) {
-      fcDropLeft();
-      return fcReadAgain();
-    }
+    const refused = left && await putBack(left);
+    if (left && !refused) return fcReadAgain();
+    const same = left && left.report === (report.id || "") && fcSameTurn(left.turn, turn, following(left.page));
+    // Refused here though this page shows the same report: reading it again would take what it
+    // shows off the screen, after another tab has replaced it.
+    const landed = fcLate && !(same && refused.here) ? await fcLanded() : {};
+    if (landed.outdated) return fcReadLate();
+    if (left && refused.answer) fcDropLeft();
+    // Of another report, once something else was opened: its Save must not count as an older one of this.
+    if (left && fcSameTurn(left.turn, turn, following(left.page))) pageBefore = following(left.page);
+    outdated = false;
+    fcBlock("form", false);
+    const error = (left && refused.error) || landed.failed;
+    if (error) fcReportFail({ error: error });
+    // Nothing here was edited, so checking it must not save it over the form still handed over.
+    kept = JSON.stringify(keepable());
+    check();
+  }
+  // Sends the form the page before this one handed over.
+  async function putBack(left) {
+    if ("refused" in left) return { answer: true, error: left.refused };
+    if (!left.form) return void fcDropLeft();
     let data = null;
     try {
       // Without keepalive on purpose: landing after this page has gone, it could undo a newer edit.
@@ -399,16 +444,14 @@ function fcReportStrip(opts) {
     } catch (err) {
       /* no answer, or this page is being reloaded too: the next reload sends it again */
     }
-    if (data) fcDropLeft();
-    if (data && data.ok) return fcReadAgain();
-    // Of another report, once something else was opened: its Save must not count as an older one of this.
-    if (fcSameTurn(left.turn, turn, following(left.page))) pageBefore = following(left.page);
-    outdated = false;
-    fcBlock("form", false);
-    if (!data || data.error !== left.refusal) fcReportFail(data || { error: FC_NO_ANSWER });
-    // Nothing here was edited, so checking it must not save it over the form still handed over.
-    kept = JSON.stringify(keepable());
-    check();
+    if (data && data.ok) return void fcDropLeft();
+    if (!data) return { error: FC_NO_ANSWER };
+    const error = data.error === left.refusal ? "" : data.error;
+    // Only why, for the page read after this one: sent again, the form could undo a newer edit.
+    fcDropLeft();
+    fcHandOver({ ...left, form: null, refused: error });
+    if (error) fcReportFail({ error: error });
+    return { answer: true, here: true, error: error };
   }
   async function check(quiet) {
     if (outdated || copying) return;
@@ -632,6 +675,6 @@ function fcReportStrip(opts) {
   document.addEventListener("click", leaveBy);
   sizeName();
   const left = fcTakeLeft(kind);
-  if (left) putBack(left);
+  if (left || fcLate) catchUp(left);
   return { check, loaded, run, state: () => report };
 }

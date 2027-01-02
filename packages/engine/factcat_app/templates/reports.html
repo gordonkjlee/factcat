@@ -247,11 +247,14 @@ for (const tr of rowsOf()) {
     else if (action === "delete") deleteReport(tr);
   });
 }
-const said = sessionStorage.getItem("fcToast");
-if (said) {
+(async () => {
+  const late = fcLate ? await fcAwaitLate() : {};
+  if (late.outdated) return;
+  const said = sessionStorage.getItem("fcToast");
+  if (!said) return;
   sessionStorage.removeItem("fcToast");
-  showToast(said, "saved");
-}
+  if (!late.failed) showToast(said, "saved");
+})();
 if (listEl) {
   for (const th of listEl.tHead.rows[0].cells) {
     if (th.dataset.sort) th.querySelector("button").addEventListener("click", () => sortBy(th));

@@ -79,21 +79,27 @@ class PageGate:
 
 async def _held(scope, receive):
     """A loaded server, on request: FC_SAVE_DELAY_MS=300 FC_LOAD_DELAY_MS=600 make each save late
-    and each screen's load later still, so a save from an earlier page lands first."""
+    and each screen's load later still, so a save from an earlier page lands first. The app has
+    a late save from the start, as from a real server, and reads it late."""
     kind = "SAVE" if scope["path"].endswith("/save") else "" if "/" in scope["path"][1:] else "LOAD"
-    delay = float(os.environ.get(f"FC_{kind}_DELAY_MS") or 0) if kind else 0
-    if not delay:
+    delay = float(os.environ.get(f"FC_{kind}_DELAY_MS") or 0) / 1000 if kind else 0
+    if delay and kind == "LOAD":
+        await asyncio.sleep(delay)
+    if not delay or kind == "LOAD":
         return receive
-    # Read first: a save already received is written even if its page has gone.
-    messages = [await receive()]
-    while messages[-1].get("more_body"):
-        messages.append(await receive())
-    await asyncio.sleep(delay / 1000)
+    messages = []
 
-    async def replay():
-        return messages.pop(0) if messages else await receive()
+    async def late():
+        if not messages:
+            # Read first: a save already received is written even if its page has gone.
+            messages.append(await receive())
+            while messages[-1].get("more_body"):
+                messages.append(await receive())
+            await asyncio.sleep(delay)
+            messages.append(None)
+        return messages.pop(0) if messages[0] else await receive()
 
-    return replay
+    return late
 
 
 GATE = PageGate()

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from . import prefs as prefs_mod
+from . import saves
 from .config import (
     DEFAULTS,
     OPEN_REPORT_KEYS,
@@ -743,7 +744,12 @@ def keep_working_copy(kind: str, form: dict[str, Any]) -> dict[str, Any]:
                 if form.get(PAGE_LEFT_KEY) is True and form.get(PAGE_TOLD_KEY) != why:
                     why = NOT_KEPT[why]
                 raise ReportsError(why)
-        _save_mapping({key: form[key] for key in REPORT_KEYS[kind] if form.get(key) is not None})
+        try:
+            _save_mapping({key: form[key] for key in REPORT_KEYS[kind] if form.get(key) is not None})
+        except ReportsWriteError as exc:
+            saves.not_written(kind, str(exc))
+            raise
+        saves.wrote(kind)
         _saved_from(str(form.get(PAGE_KEY) or ""), _place(form))
         for one in _pages_before(form):
             _saved_from(one, _DONE)
